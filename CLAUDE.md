@@ -13,7 +13,7 @@ depends on it in the same piece of work.
 |---|---|
 | `spec/board.json` (memory map, registers, interrupts, syscalls, ABI) | `make gen` regenerates `generated/`; then the firmware, SDK, emulator and HDL that use it; then `docs/programmers-guide.md` and the user's guide chapters that quote addresses, registers or timings |
 | firmware behaviour (`fw/`): boot and POST messages, the banner, LED codes, monitor commands and keys, scripts, drives, the fault screen, the clock | `fw/README.md`, `docs/programmers-guide.md` where it applies, and `docs/users-guide/` |
-| the program list (`sdk/examples/`, what `make flash` puts on C: (`FLASHFS_PROGRAMS`, `flashfs/`), what `make card` puts in the card package (`CARD_PROGRAMS`, `cardfs/`), BASIC from `../polybasic`) or what a program does or takes on its command line | `docs/users-guide/` (the chapter on the programs with its card-package table, and the command reference), `cardfs/README.TXT`, `fw/README.md` |
+| the program list (`sdk/examples/`, what `make flash` puts on C: (`FLASHFS_PROGRAMS`, `flashfs/`), what `make card` puts in the card package (`CARD_PROGRAMS`, `cardfs/`), BASIC from `../polybasic`) or what a program does or takes on its command line | `docs/users-guide/` (the chapter on the programs with its card-package table, the command reference, and the quick-reference card), `cardfs/README.TXT`, `fw/README.md` |
 | the SDK (`sdk/`), system calls, libraries | `docs/programmers-guide.md`, `sdk/README.md` |
 | the board (`kicad/`): connectors, part positions, silkscreen | `kicad/ORDER.md`, the BOM flow (`parts.json`, `fab_export.py`), `enclosure/`, and the board tour, figures and pinouts in `docs/users-guide/` |
 | a program or system from `docs/experience-plan.md` is added | its section or chapter in `docs/users-guide/`, and its entry in the plan |
@@ -40,6 +40,11 @@ change to the firmware or the program list is not finished until the guide match
 - **Everything shown is real.** Each command, listing and screen in the guide is run in the
   emulator before it goes in, and again when the firmware or the program changes. Screens are
   captured, not typed from memory.
+- **Index and quick-reference card.** A new section, command, program or BASIC word gets
+  its index entries when it is written (the guide's README has the markup). The card on the
+  last leaf (`18-quick-reference.md`) repeats the monitor commands, the editor's keys, the
+  programs' command lines and the BASIC summary in short form: change it with them, and
+  keep each side to one page.
 - **Source and build:** one Markdown file per chapter, built to PDF by `make -C docs/users-guide`
   (see its README for the tools). The PDF is a build product: do not check it in. It is
   meant to be built and published by GitHub as a release, as the enclosure files will be, so

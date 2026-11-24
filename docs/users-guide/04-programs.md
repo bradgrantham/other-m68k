@@ -1,4 +1,4 @@
-# The programs
+# The programs {ix="programs!supplied"}
 
 The Griffin Jr. comes with a small set of programs. Some are there to be used, some show
 off one part of the machine, and a few are short examples left in place for people who
@@ -28,14 +28,14 @@ Several of the examples below use files from the guide's own SD card: a picture 
 `SUNSET.BMP` and a sound named `CHIME.PCM`. Your card will not have these, so put a
 picture or a sound of your own in their place. Each section says how to make one.
 
-## hello
+## hello {ix="`hello`"}
 
 `hello` is the smallest useful program on the drive. You met it in chapter 3. It prints
 the size of the picture, where the picture is kept in memory and how much room programs
 have, and then it waits for you to press a key. It is a quick way to check that programs
 load and run.
 
-## plasma
+## plasma {ix="`plasma`"}
 
 ```
 plasma
@@ -51,7 +51,7 @@ afresh for each new picture, about twelve times a second, which is a fair show o
 can do while the screen is being drawn.
 
 ::: curious
-**Two pages, and why the picture never tears**
+[]{.ix t="pages"}**Two pages, and why the picture never tears**
 
 The Griffin Jr. keeps two complete pictures in memory, called page 0 and page 1, and a
 switch chooses which one goes to the television. `plasma` always draws on the page you
@@ -62,7 +62,7 @@ Because you only ever see finished pictures, the movement is clean. Chapter 7 sh
 flip pages yourself.
 :::
 
-## bmpview
+## bmpview {ix="`bmpview`; BMP file; pictures!from a file; dithering"}
 
 ```
 bmpview D:SUNSET.BMP
@@ -92,7 +92,7 @@ To make a picture of your own, open it on another computer, save or export it as
 copy it to the SD card. A picture already cut down to 320 by 240 loads fastest, because
 the Griffin Jr. then has less to read.
 
-## tune
+## tune {ix="`tune`; music"}
 
 ```
 tune
@@ -109,7 +109,7 @@ program works out the shape of the sound wave as it plays, 15,700 values a secon
 hands them to the BIOS a small batch at a time. Chapter 8 explains how those numbers
 become sound.
 
-## sdplay
+## sdplay {ix="`sdplay`; sound!from a file; PCM file; `ffmpeg`"}
 
 ```
 sdplay -pcm D:CHIME.PCM
@@ -147,7 +147,7 @@ ffmpeg -i song.mp3 -ac 1 -ar 15707 -f u8 SONG.PCM
 | `sdplay -half FILE` | 8-bit sound at half that rate. The file is half the size and sounds duller |
 | `sdplay FILE` | A file already worked into the form the sound circuit uses, which leaves more of the processor free. Chapter 8 describes it |
 
-## joytest
+## joytest {ix="`joytest`; joystick!testing; paddles!testing"}
 
 `joytest` shows what the controller port is reading, a few times a second, until you press
 a key. Use it to check a joystick or a set of paddles, or to find out which way a
@@ -176,7 +176,7 @@ frames, so you can see how often readings arrive.
 The buttons on a pair of paddles show up as the left and right switches.
 
 ::: curious
-**Why the -j?**
+[]{.ix t="paddles!how they are read"}**Why the -j?**
 
 A joystick is five switches, and reading a switch is easy. A paddle is a knob that changes
 an electrical resistance, and the Griffin Jr. has no direct way to measure that. So it
@@ -189,7 +189,7 @@ and so a program has to choose one or the other. `-j` chooses the joystick. Chap
 through the port pin by pin.
 :::
 
-## sstv
+## sstv {ix="`sstv`; slow-scan television"}
 
 ```
 sstv D:SUNSET.BMP
@@ -230,7 +230,7 @@ and most apps have a setting to straighten it. A picture with smeared patches me
 the Griffin Jr. was interrupted while sending, which should not happen unless something
 else is using the machine.
 
-## term
+## term {ix="`term`; terminal"}
 
 ```
 term
@@ -251,7 +251,7 @@ typing as well, start it with `term -echo`.
 You need a serial cable to use `term`, and the other computer must be set to 38400 baud.
 Chapter 9 covers the cable and the settings.
 
-## The programmers' examples
+## The programmers' examples {ix="`abench`; examples for programmers"}
 
 Three programs are there mainly to be read. Their source code is part of the software for
 the Griffin Jr., and chapter 11 points you to it. Two of them, `ls` and `cat`, do what
@@ -277,7 +277,7 @@ writing a game, and chapter 8 explains what they mean.
 ```{.screen session=abench}
 ```
 
-## Adding and removing programs
+## Adding and removing programs {ix="programs!adding and removing"}
 
 A program is a file like any other, so you manage programs with the file commands from
 chapter 3.
@@ -301,7 +301,7 @@ del C:ABENCH.ELF
 Nothing is lost for good by doing this. The programs that came on drive C: are part of the
 software for the Griffin Jr., so you can copy any of them back from a card later.
 
-## The card package
+## The card package {ix="card package; `griffin-jr-card.zip`; `fstest`"}
 
 The software for the Griffin Jr. includes a folder of extra files meant for the SD card,
 which is also supplied as a single file named `griffin-jr-card.zip`. Copy its contents to

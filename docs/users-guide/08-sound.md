@@ -1,11 +1,11 @@
-# Sound
+# Sound {ix="sound"}
 
 The Griffin Jr. has no sound chip. It has one wire that can be switched on and off very
 quickly, a few small parts to smooth the result, and a processor with time to spare.
 Speech, music and three-part harmony all come out of that one wire. This chapter explains
 how.
 
-## From numbers to sound
+## From numbers to sound {ix="samples; sound!samples"}
 
 A loudspeaker makes sound by moving in and out. To play a recording, a computer sends the
 speaker a long list of numbers, each one saying how far out the speaker should be at that
@@ -16,7 +16,7 @@ The Griffin Jr. uses samples from 0 to 255, where 128 is the resting position, a
 sends out 15,707 of them every second. That rate is high enough for clear speech and
 pleasant music. It is about the quality of an AM radio.
 
-## One wire and eight bits
+## One wire and eight bits {ix="sound!how it is made; dithering"}
 
 A sample can have 256 values, but the wire has only two states, on and off. The Griffin
 Jr. gets from one to the other with a trick as old as the light dimmer: it switches the
@@ -39,7 +39,7 @@ a level between two patterns, it uses the lower pattern for some samples and the
 one for others, in the right proportion, and the smoothing blends them. This is the same
 idea as the dithering that `bmpview` uses to show a photograph in 256 colours.
 
-## Why 15,707?
+## Why 15,707? {ix="sound!sample rate; sound!cost to the processor"}
 
 The number is the count of lines the television draws each second. At the start of every
 line CPLD 2 sends the processor a signal, and the BIOS answers by handing over the pattern
@@ -50,7 +50,7 @@ It also means sound costs processor time. Answering that signal 15,707 times a s
 takes about a third of everything the 68000 can do, for as long as sound is playing. When
 nothing is playing, the BIOS switches the signal off and the cost is nothing.
 
-## Making sound from a program
+## Making sound from a program {ix="sound!from a program; BIOS!sound stream"}
 
 A program has three ways to make sound, in order of effort.
 
@@ -70,7 +70,7 @@ of turning samples into patterns has then been done ahead of time on another com
 which leaves the Griffin Jr. with more time for other things while it plays.
 
 ::: curious
-**Reading the abench numbers**
+[]{.ix t="`abench`"}**Reading the abench numbers**
 
 Chapter 4 showed the program `abench`, which measures the cost of sound. Here are its
 results again.
@@ -92,7 +92,7 @@ takes four tenths of a second to build when a program starts, which is the short
 before `tune` and `sdplay` begin.
 :::
 
-## Getting the best sound
+## Getting the best sound {ix="audio socket; sound!stutter"}
 
 The audio socket gives a signal at the level that amplified speakers, headphones and the
 audio input of a television expect. The same signal goes to both ears.

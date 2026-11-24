@@ -10,7 +10,7 @@ type a command and watch a light come on, or change one number in memory and see
 change colour on the screen. This guide starts with plugging things in, and by the last
 chapter it has given you the address of every part of the machine.
 
-## The machine at a glance
+## The machine at a glance {ix="specifications"}
 
 | | |
 |------|----------------|
@@ -27,7 +27,7 @@ chapter it has given you the address of every part of the machine.
 | Serial | Two ports, A and B |
 | Power | 5 volts through a USB-C socket |
 
-## What you need
+## What you need {ix="keyboard; television; power supply; SD card!choosing"}
 
 - **The Griffin Jr.** itself, as a bare board or in its case.
 - **A USB-C power supply and cable.** The board needs 5 volts and up to 1 amp, which a
@@ -47,14 +47,14 @@ You can start without the things below, but you will want them before long:
 - **A USB serial cable** of the "FTDI" kind with a six-pin socket, to connect the Griffin
   Jr. to another computer.
 
-## A tour of the board
+## A tour of the board {ix="board, tour of the"}
 
 Set the board down with the two push buttons nearest you. The edge by your hands is then
 the front, and the edge with the power socket is the back.
 
 ![The Griffin Jr. board seen from above.](figures/board.svg){width=100%}
 
-### The back edge
+### The back edge {ix="sockets"}
 
 | | | |
 |--|------|------------------------|
@@ -64,7 +64,7 @@ the front, and the edge with the power socket is the back.
 | 4 | Video | Composite video. Use this for most televisions |
 | 5 | S-video | The same picture, sharper, for a set with an S-video input |
 
-### The front edge
+### The front edge {ix="sockets"}
 
 | | | |
 |--|------|------------------------|
@@ -76,7 +76,7 @@ the front, and the edge with the power socket is the back.
 | 11 | RESET | Starts the computer again from the beginning |
 | 12 | NMI | Stops a program that will not stop and returns you to the prompt |
 
-### The left edge
+### The left edge {ix="JTAG; logic analyser"}
 
 | | | |
 |--|------|------------------------|
@@ -86,40 +86,40 @@ the front, and the edge with the power socket is the back.
 These two are for building and testing the board, and you will not need either of them to
 use the computer.
 
-### The chips
+### The chips {ix="chips"}
 
-**The 68000 processor** is the long chip across the middle, and it does all the computing.
+[]{.ix t="68000 processor"}**The 68000 processor** is the long chip across the middle, and it does all the computing.
 It reads instructions from memory one after another and carries them out, about a million
 of them each second.
 
-**The two RAM chips** hold 1 megabyte between them. RAM is the working memory: programs
+[]{.ix t="RAM"}**The two RAM chips** hold 1 megabyte between them. RAM is the working memory: programs
 run from it, and the picture on the screen is stored in it. It forgets everything when the
 power goes off.
 
-**The two ROM chips** hold the built-in software, called the BIOS, and also drive C:. They
+[]{.ix t="ROM; flash memory; BIOS"}**The two ROM chips** hold the built-in software, called the BIOS, and also drive C:. They
 are flash memory, which keeps its contents without power but can still be rewritten by the
 computer when you ask.
 
-**CPLD 1 and CPLD 2** are the two square chips. A CPLD is a chip full of simple logic that
+[]{.ix t="CPLD"}**CPLD 1 and CPLD 2** are the two square chips. A CPLD is a chip full of simple logic that
 is arranged by loading a design into it, and between them these two do the work of several
 dozen smaller chips. CPLD 1 decides which chip answers when the processor asks for an
 address, and it keeps the picture in step with the television. CPLD 2 looks after the
 keyboard, the SD card, the lights, the sound and the pixels of the picture.
 
-**The 68681** is the tall chip on the left. It runs the two serial ports, and its spare
+[]{.ix t="68681"}**The 68681** is the tall chip on the left. It runs the two serial ports, and its spare
 pins are put to work reading the joystick.
 
-**The video encoder** (15) takes the red, green and blue signals from CPLD 2 and turns
+[]{.ix t="video encoder"}**The video encoder** (15) takes the red, green and blue signals from CPLD 2 and turns
 them into a signal a television understands.
 
-**The two bus buffers** (16) pass data between the processor and the RAM. The picture and
+[]{.ix t="bus buffers"}**The two bus buffers** (16) pass data between the processor and the RAM. The picture and
 the processor both need the RAM several times in every millionth of a second, and the buffers
 let them take turns without getting in each other's way.
 
-**The 24 MHz oscillator** is the clock. Every chip on the board takes its timing from it.
+[]{.ix t="oscillator"}**The 24 MHz oscillator** is the clock. Every chip on the board takes its timing from it.
 
 ::: curious
-**Why are there two RAM chips and two ROM chips?**
+[]{.ix t="EVEN and ODD sockets; words (16 bits)"}**Why are there two RAM chips and two ROM chips?**
 
 The 68000 moves data 16 bits at a time, but each of these memory chips stores only 8 bits
 at each address. So the board uses them in pairs, with one chip holding the upper 8 bits
@@ -130,7 +130,7 @@ even address and the lower half the odd address after it. That is why the two RO
 are marked EVEN and ODD on the board.
 :::
 
-## Connecting it up
+## Connecting it up {ix="connecting up; switching on and off"}
 
 The Griffin Jr. has no power switch: it starts the moment you plug in the power cable. So
 connect everything else first and leave the power until last.
@@ -147,7 +147,7 @@ To switch off, unplug the power cable. There is nothing to shut down first, as l
 program is in the middle of writing a file.
 
 ::: careful
-**Put the SD card in before you connect the power, and leave it there.** The Griffin Jr.
+[]{.ix t="SD card!putting in and taking out"}**Put the SD card in before you connect the power, and leave it there.** The Griffin Jr.
 cannot tell when a card is removed, so if you pull the card out while the power is on,
 files that were being written can be damaged.
 
@@ -156,6 +156,6 @@ plugging and unplugging with the power on.
 :::
 
 ::: careful
-**Static electricity can damage the chips.** If you have a bare board, touch something
+[]{.ix t="static electricity"}**Static electricity can damage the chips.** If you have a bare board, touch something
 metal that is earthed before you pick the board up, and then hold it by its edges.
 :::

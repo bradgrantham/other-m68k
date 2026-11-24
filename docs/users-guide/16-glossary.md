@@ -1,4 +1,4 @@
-# Words used in this guide
+# Words used in this guide {ix="glossary"}
 
 Address
 :   The number that picks out one byte of memory or one register. Addresses in this guide

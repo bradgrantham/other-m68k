@@ -37,8 +37,103 @@
 
 #let key(body) = box(
   inset: (x: 3pt, y: 0pt), outset: (y: 2.5pt), radius: 2pt, stroke: 0.5pt + luma(90),
-  text(font: sans, size: 7.5pt, weight: "bold", body),
+  text(font: sans, size: 0.79em, weight: "bold", body),
 )
+
+// ---- the index ------------------------------------------------------------------------------
+// filter.lua turns {ix="..."} on a heading, []{.ix t="..."} and the first column of the
+// reference tables into #ix("term", ...).  A term is "main" or "main!sub"; backticks mark
+// code.  make-index() gathers them all with the pages they landed on.
+
+#let ix(..terms) = for t in terms.pos() { [#metadata(t)<ix>] }
+#let ix-key(t) = lower(t.replace("`", "").replace("$", "").replace("#", ""))
+#let ix-show(t) = for (i, part) in t.split("`").enumerate() {
+  if calc.odd(i) { raw(part) } else { part }
+}
+// (3, 4, 5, 9) -> "3–5, 9"
+#let ix-pages(pages) = {
+  let runs = ()
+  for p in pages.dedup().sorted() {
+    if runs.len() > 0 and runs.last().last() + 1 == p { runs.last().push(p) }
+    else { runs.push((p,)) }
+  }
+  runs.map(r => if r.len() > 1 { str(r.first()) + "–" + str(r.last()) } else { str(r.first()) }).join(", ")
+}
+#let make-index(see: ()) = context {
+  // main term -> (pages, subs: sub term -> pages)
+  let entries = (:)
+  for m in query(<ix>) {
+    let page = counter(page).at(m.location()).first()
+    let parts = m.value.split("!")
+    let e = entries.at(parts.first(), default: (pages: (), subs: (:)))
+    if parts.len() == 1 { e.pages.push(page) } else {
+      let sub = e.subs.at(parts.at(1), default: ())
+      sub.push(page)
+      e.subs.insert(parts.at(1), sub)
+    }
+    entries.insert(parts.first(), e)
+  }
+  for (from, to) in see {
+    entries.insert(from, (pages: (), subs: (:), see: to))
+  }
+  // A monitor command and a BASIC word can share a spelling (cls and CLS): say which is which.
+  let is-code(t) = t.starts-with("`") and t.ends-with("`")
+  let keys = entries.keys().filter(is-code).map(ix-key)
+  let label(t) = {
+    ix-show(t)
+    if is-code(t) and keys.filter(k => k == ix-key(t)).len() > 1 {
+      if t == upper(t) [ (BASIC)] else [ (monitor)]
+    }
+  }
+  set text(size: 7.6pt)
+  set par(leading: 0.45em, spacing: 0.5em, hanging-indent: 1.6em, justify: false)
+  show raw: set text(size: 7pt)
+  columns(2, gutter: 14pt, {
+    let letter = none
+    for t in entries.keys().sorted(key: t => (ix-key(t), t)) {
+      let e = entries.at(t)
+      let first = upper(ix-key(t).first())
+      if first.match(regex("[A-Z]")) == none { first = "0–9" }
+      if first != letter {
+        letter = first
+        block(above: 1.1em, below: 0.6em, sticky: true,
+          text(font: sans, size: 9pt, weight: "bold", fill: spot, first))
+      }
+      block(breakable: false, {
+        par({
+          label(t)
+          if "see" in e [, _see_ #ix-show(e.see)]
+          else if e.pages.len() > 0 [, #ix-pages(e.pages)]
+        })
+        for s in e.subs.keys().sorted(key: ix-key) {
+          pad(left: 0.8em, par[#ix-show(s), #ix-pages(e.subs.at(s))])
+        }
+      })
+    }
+  })
+}
+
+// ---- the quick-reference card (18-quick-reference.md) ---------------------------------------
+// One leaf, printed on both sides, at the very end where it can be cut out or copied.
+
+#let qr-title(title, sub) = block(width: 100%, fill: spot, inset: (x: 8pt, y: 6pt), radius: 2pt,
+  below: 0.9em,
+  grid(columns: (1fr, auto), align: horizon,
+    text(font: sans, fill: white, weight: "bold", size: 12pt, title),
+    text(font: sans, fill: white, size: 7pt, sub)))
+// qr-group("Title", [left], [right], [left], [right], ...); w is the width of the left column
+#let qr-group(title, w: 38%, ..cells) = block(breakable: false, width: 100%, below: 1.1em, {
+  block(below: 2.5pt, text(font: sans, size: 6.6pt, weight: "bold", fill: spot, tracking: 0.07em, upper(title)))
+  block(above: 0pt, below: 4pt, line(length: 100%, stroke: 0.4pt + spot))
+  grid(columns: (w, 1fr), column-gutter: 5pt, row-gutter: 0.56em, ..cells.pos())
+})
+#let qr-side(title, sub, body) = {
+  set text(size: 6.9pt)
+  set par(leading: 0.4em, spacing: 0.5em, justify: false)
+  show raw: set text(size: 6.5pt)
+  qr-title(title, sub)
+  columns(2, gutter: 12pt, body)
+}
 
 // ---- listings -----------------------------------------------------------------------------
 

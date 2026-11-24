@@ -5,7 +5,7 @@ parts get the processor's attention, and how a program asks the BIOS to do somet
 do not need any of it to use the Griffin Jr., but if you have ever wondered what a
 computer is really doing, this one is small enough to see whole.
 
-## The memory map
+## The memory map {ix="memory map; RAM!addresses; ROM!addresses; registers"}
 
 The 68000 can address 16 megabytes, and it does not know or care what is at any address.
 It puts an address on its pins and reads or writes whatever answers. CPLD 1 looks at each
@@ -30,7 +30,7 @@ If the processor asks for an address in one of the empty parts, nothing answers,
 1 tells the processor so. The result is the bus error you produced in chapter 3.
 
 ::: curious
-**The trick at address zero**
+[]{.ix t="address zero; reset, what the processor does at"}**The trick at address zero**
 
 When a 68000 is switched on, the first thing it does is read two numbers from addresses 0
 and 4. They tell it where to keep its stack and where its first instruction is. But
@@ -51,7 +51,7 @@ The first four bytes are `00008000`, the top of the BIOS's stack. The next four 
 address in the ROM where the BIOS begins.
 :::
 
-## The registers
+## The registers {ix="registers!of the machine; GPIO; INTSTAT; INTEN; ID register; `mw`; lights!register"}
 
 These are the registers you are most likely to meet. All but those of the 68681 are 16
 bits wide.
@@ -95,13 +95,13 @@ Type `mw f10002 0`. The screen switches to page 1. Typing blind, enter `mw f1000
 come back. This is what the `page` command does, and what BASIC's `PAGE` statement does.
 :::
 
-Three of these registers, INTEN, GPIO and AUDIO, can be written but not read back. There
+[]{.ix t="AUDIO register"}Three of these registers, INTEN, GPIO and AUDIO, can be written but not read back. There
 was not enough room in CPLD 2 for the extra logic. The BIOS keeps its own note of what it
 last wrote to each of them, and the `info` command prints its notes for INTEN and GPIO.
 
 The programmer's guide lists every register and every bit.
 
-## Interrupts
+## Interrupts {ix="interrupts; NMI button"}
 
 Much of what a computer does is wait. The keyboard may have a key for it, or the
 television may have finished a frame, and it would be wasteful for the processor to keep
@@ -126,7 +126,7 @@ second late makes no difference to anyone. The NMI button is at level 7, the one
 that can never be switched off, so that it works even when a program has gone badly
 wrong.
 
-## How a program talks to the BIOS
+## How a program talks to the BIOS {ix="system calls; `TRAP #15`; BIOS!system calls; supervisor and user modes"}
 
 A program could read the keyboard and draw its own letters by working the registers
 directly, but nearly all programs let the BIOS do it. The BIOS offers about forty services,
@@ -145,7 +145,7 @@ from chapter 3, with the monitor still alive to print it.
 
 The programmer's guide describes every system call.
 
-## Where the time goes
+## Where the time goes {ix="68000 processor!speed; speed"}
 
 It can help to know how busy the 68000 is. The clock ticks 12 million times a second, and
 each instruction takes from 4 to about 150 of those ticks, with most taking between 8 and

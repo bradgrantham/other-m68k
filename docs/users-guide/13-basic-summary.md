@@ -1,10 +1,11 @@
-# Griffin BASIC in brief
+# Griffin BASIC in brief {ix="BASIC!summary"}
 
 Square brackets mark something that can be left out. A colour is a number from 0 to 255.
 Where a colour can be left out, BASIC uses the one set by `COLOR`.
 
 ## Working on a program
 
+::: {.ixrows kind=basic}
 | You type | What happens |
 |----------|--------------------|
 | `RUN` | Carries out the program |
@@ -14,31 +15,35 @@ Where a colour can be left out, BASIC uses the one set by `COLOR`.
 | `LOAD "NAME"` | Reads a program from a file |
 | `CONT` | Carries on after `STOP` or [Ctrl]{.key} + [C]{.key} |
 | `QUIT` | Leaves BASIC |
+:::
 
 ## Statements
 
+::: {.ixrows kind=basic}
 | Statement | What it does |
 |----------|--------------------|
 | `PRINT things` | Shows numbers and text. A comma moves to the next column and a semicolon joins on |
 | `INPUT ["question";] name` | Asks for a value from the keyboard |
 | `GET name$` | Waits for one key and stores it |
-| `name = value` | Stores a value in a variable. `LET` may be written in front |
+| `name = value` | Stores a value in a variable. []{.ix t="`LET`"}`LET` may be written in front |
 | `IF test THEN ... [ELSE ...]` | Carries out one thing or the other. A line number alone after `THEN` jumps to that line |
 | `FOR name = a TO b [STEP c]` ... `NEXT name` | Repeats the lines between, counting from `a` to `b` |
 | `GOTO line` | Jumps to a line |
 | `GOSUB line` ... `RETURN` | Jumps to a line and comes back at `RETURN` |
-| `ON n GOTO line, line, ...` | Jumps to the first line if `n` is 1, the second if it is 2, and so on. `ON n GOSUB` works the same way |
+| `ON n GOTO line, line, ...` | Jumps to the first line if `n` is 1, the second if it is 2, and so on. []{.ix t="`GOSUB`"}`ON n GOSUB` works the same way |
 | `DIM name(size)` | Makes a numbered row of variables. `DIM grid(7, 7)` makes a table |
 | `DATA values` / `READ names` / `RESTORE` | Keeps a list of values in the program, reads them in turn, and goes back to the start of the list |
 | `DEF FN name(x) = formula` | Makes a function of your own, used as `FN name(3)` |
 | `RANDOMIZE` | Shuffles the random numbers |
 | `REM anything` | A remark, which BASIC ignores |
 | `STOP` / `END` | Stops the program. `CONT` carries on after `STOP` |
+:::
 
 Several statements can share a line with colons between them.
 
 ## Numbers and text
 
+::: {.ixrows kind=basic}
 | Function | What it gives |
 |----------|--------------------|
 | `ABS(x)` `SGN(x)` `INT(x)` | The size of a number without its sign; its sign as -1, 0 or 1; the whole number at or below it |
@@ -50,12 +55,14 @@ Several statements can share a line with colons between them.
 | `ASC(a$)` `CHR$(n)` | The code number of a character, and the character for a code |
 | `VAL(a$)` `STR$(x)` | A text turned into a number, and a number turned into text |
 | `a$ + b$` | Two texts joined |
+:::
 
 The sums are `+`, `-`, `*`, `/` and `^` for "to the power of". The tests are `=`, `<>`,
 `<`, `>`, `<=` and `>=`, joined by `AND`, `OR` and `NOT`.
 
 ## Pictures
 
+::: {.ixrows kind=basic}
 | Statement or function | What it does |
 |----------|--------------------|
 | `CLS [colour]` | Clears the page being drawn on |
@@ -64,8 +71,8 @@ The sums are `+`, `-`, `*`, `/` and `^` for "to the power of". The tests are `=`
 | `PSET x, y [, colour]` | One pixel |
 | `POINT(x, y)` | The colour of a pixel, or -1 if it is off the screen |
 | `LINE x1, y1, x2, y2 [, colour]` | A line |
-| `RECT x, y, w, h [, colour]` | The outline of a rectangle. `FRECT` fills it |
-| `CIRCLE x, y, r [, colour]` | The outline of a circle. `FCIRCLE` fills it |
+| `RECT x, y, w, h [, colour]` | The outline of a rectangle. []{.ix t="`FRECT`"}`FRECT` fills it |
+| `CIRCLE x, y, r [, colour]` | The outline of a circle. []{.ix t="`FCIRCLE`"}`FCIRCLE` fills it |
 | `GPRINT x, y, text$ [, colour]` | Text on the picture |
 | `SCRW` `SCRH` | The width and height of the screen: 320 and 240 |
 | `PAGE draw, show` | Which page (0 or 1) to draw on and which to show |
@@ -73,9 +80,11 @@ The sums are `+`, `-`, `*`, `/` and `^` for "to the power of". The tests are `=`
 | `SPRITE DEFINE n, x, y, w, h [, clear]` | Takes sprite `n` (0 to 31, up to 128 by 128 pixels) from the page. Pixels of the colour `clear` are left out when it is drawn |
 | `SPRITE n, x, y` | Draws sprite `n` |
 | `TEXT` | Goes back to the text screen |
+:::
 
 ## Sound, controllers and time
 
+::: {.ixrows kind=basic}
 | Statement or function | What it does |
 |----------|--------------------|
 | `BEEP` | A short tone |
@@ -89,8 +98,9 @@ The sums are `+`, `-`, `*`, `/` and `^` for "to the power of". The tests are `=`
 | `PADDLE(0)` `PADDLE(1)` | A paddle, 0 to 255, or -1 if there is none |
 | `TIMER` | Seconds since midnight |
 | `DATE$` `TIME$` | The date and the time as text |
+:::
 
-## Error messages
+## Error messages {ix="error messages!BASIC; BASIC!error messages"}
 
 | Message | What it usually means |
 |----------|--------------------|

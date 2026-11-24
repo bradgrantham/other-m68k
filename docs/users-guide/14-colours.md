@@ -1,4 +1,4 @@
-# The colour chart
+# The colour chart {ix="colours!chart"}
 
 Each square shows one colour with its byte in hex. The first digit of the byte is the row
 and the second is the column. Chapter 7 explains how the number is made up.

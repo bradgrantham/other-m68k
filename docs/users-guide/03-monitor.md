@@ -1,4 +1,4 @@
-# Talking to the monitor
+# Talking to the monitor {ix="monitor"}
 
 The program that prints `C:/>` and waits for you is called the monitor. It is part of the
 BIOS, so it is there from the moment the Griffin Jr. starts. You type a command and press
@@ -8,7 +8,7 @@ that it is ready for the next one.
 This chapter covers the commands you will use every day. Each is short enough to try as
 you read, and trying them is the quickest way to learn them.
 
-## Your first commands
+## Your first commands {ix="`help`; capital and small letters"}
 
 Type `help` and press [Enter]{.key}.
 
@@ -30,7 +30,7 @@ You cannot harm the Griffin Jr. by typing. Only three commands can erase what is
 a drive or in the ROM, which are `del`, `format` and `flash`, and the last two ask before
 they act.
 
-### Lights and sound
+### Lights and sound {ix="`beep`; `led`; `ticks`; frames; lights!switching"}
 
 Now make the machine do something you can see and hear.
 
@@ -49,7 +49,7 @@ than the first. Type `ticks`, count ten seconds and type it again, and the two n
 will be about 600 apart.
 
 ::: curious
-**The monitor counts in hexadecimal**
+[]{.ix t="hexadecimal"}**The monitor counts in hexadecimal**
 
 The numbers you give to the monitor's commands are in hexadecimal, or hex for short, and
 so are the addresses and bytes it prints. Hex is counting in sixteens. It uses the digits
@@ -68,7 +68,7 @@ later in this chapter, where `20` means thirty-two. Counters meant for people, s
 `ticks` and the file sizes in a listing, are printed in ordinary decimal.
 :::
 
-Two more commands are useful right away. `cls` clears the screen, and `info` prints the
+[]{.ix t="`cls`; `info`"}Two more commands are useful right away. `cls` clears the screen, and `info` prints the
 facts that identify your machine.
 
 ```{.screen session=info}
@@ -79,7 +79,7 @@ the result of the check on it, then the size of drive C: and the size of the RAM
 third says that the picture is NTSC and that serial port A is set to 38400 baud. The lines
 after that will mean more once you have read chapter 10.
 
-## Typing and fixing mistakes
+## Typing and fixing mistakes {ix="keys!at the prompt; `history`; Tab key; ESC key!at the prompt"}
 
 Nothing happens until you press [Enter]{.key}, so you can change a line as much as you
 like before then.
@@ -115,7 +115,7 @@ program on drive C:. Press [Enter]{.key} to run it, and press any key when you h
 enough.
 :::
 
-## Drives, files and directories
+## Drives, files and directories {ix="files; drives; drive C:; drive D:"}
 
 A **file** is a named piece of stored information, such as a program, a picture or a page
 of text. A **drive** is a place that holds files, and the Griffin Jr. has two of them.
@@ -126,7 +126,7 @@ programs that come with the Griffin Jr. live on it.
 **Drive D:** is the microSD card. It holds far more than C:, and you can take it out and
 carry it to another computer.
 
-### Listing files
+### Listing files {ix="`dir`; files!listing; ELF file (`.ELF`)"}
 
 `dir` lists the files in the place where you are.
 
@@ -141,7 +141,7 @@ The three letters after the dot tell you what kind of file it is. Files ending i
 are programs, files ending in `.CMD` are lists of monitor commands, and `.TXT` is plain
 text.
 
-### Reading a file
+### Reading a file {ix="`cat`; files!reading"}
 
 `cat` prints a text file on the screen.
 
@@ -151,7 +151,7 @@ text.
 A file longer than the screen scrolls by faster than you can read it, and pressing
 [ESC]{.key} stops it.
 
-### Changing drives
+### Changing drives {ix="drives!changing; prompt!question mark in"}
 
 To go to a drive, type its name. The prompt changes to show where you are now.
 
@@ -168,7 +168,7 @@ If the prompt shows a question mark, as in `D:?>`, the Griffin Jr. cannot read t
 For D: this means that there is no card in the socket, or that the card is not formatted
 as FAT32.
 
-### Directories
+### Directories {ix="directories; `mkdir`; `cd`; `rmdir`; file names"}
 
 A **directory** is a named group of files inside a drive, and it is what other computers
 call a folder. A card can hold thousands of files, and directories keep them tidy.
@@ -187,7 +187,7 @@ prompt.
 Names can be up to 63 characters long. A name with a space in it must go in double quotes,
 as in `cat "My notes.txt"`, so that the monitor does not take it for two names.
 
-### Copying, renaming and deleting
+### Copying, renaming and deleting {ix="`copy`; `ren`; `del`; files!copying; files!renaming; files!deleting"}
 
 | Command | What it does |
 |----------|--------------------|
@@ -204,7 +204,7 @@ Here a file is copied from the card to drive C:, renamed, listed and then delete
 `del` does not ask first, and there is no way to get a deleted file back.
 :::
 
-### Many files at once
+### Many files at once {ix="wildcards (`*` and `?`)"}
 
 Two special characters can stand in for parts of a name. A star `*` matches any run of
 characters, and a question mark `?` matches any one character.
@@ -217,7 +217,7 @@ card to drive C: in one go. `del *.TXT` deletes every text file in the current d
 just as quickly, so read that one twice before you press [Enter]{.key}.
 
 ::: curious
-**Where is drive C:?**
+[]{.ix t="drive C:!in the flash chips; flash memory!wear"}**Where is drive C:?**
 
 The two ROM chips hold 1 megabyte between them. The BIOS takes the first 256 KB, and the
 rest is laid out like a small disk. That is drive C:.
@@ -232,7 +232,7 @@ come near that, but a program that rewrites a file over and over should keep it 
 card instead.
 :::
 
-## Running programs
+## Running programs {ix="programs!running; arguments"}
 
 To run a program, type its name without the `.ELF`.
 
@@ -251,7 +251,7 @@ a space between, as in `bmpview D:PHOTO.BMP`, and the words after the name are c
 
 If a program gets stuck and will not give the prompt back, press the NMI button.
 
-## The clock
+## The clock {ix="clock; `date`; date and time"}
 
 The Griffin Jr. keeps the date and time and stamps them on every file it writes. It has
 no battery, though, so the clock starts unset each time you plug in the power.
@@ -266,7 +266,7 @@ uses the 24-hour clock, so half past two in the afternoon is `14:30`.
 If you never set the clock, the machine still works, but every file it writes is stamped
 1 January 2026.
 
-## Scripts
+## Scripts {ix="scripts; CMD file (`.CMD`); `echo`"}
 
 A **script** is a text file of monitor commands with a name ending in `.CMD`. When you
 type its name, the monitor carries out each line as if you had typed it yourself.
@@ -280,7 +280,7 @@ Lines that start with `#` or `;` are notes for people, and the monitor skips the
 prints the rest of its line on the screen. A script can run programs and it can run other
 scripts, and you can stop one between lines by pressing [ESC]{.key}.
 
-### AUTOEXEC.CMD
+### AUTOEXEC.CMD {ix="`AUTOEXEC.CMD`"}
 
 One script is special. If drive C: has a file named `AUTOEXEC.CMD`, the Griffin Jr. runs
 it every time it starts. This is the one that comes with the machine.
@@ -309,7 +309,7 @@ copy D:AUTOEXEC.CMD C:
 If your new `AUTOEXEC.CMD` turns out to be a mistake, remember that holding [ESC]{.key}
 during the memory test skips it.
 
-## Looking into memory
+## Looking into memory {ix="memory!looking at and changing; addresses; `md`; `mb`"}
 
 Everything the Griffin Jr. knows is a number stored at an **address**, and the monitor
 lets you look at any address and change what is there. Chapter 10 has the full map of what
@@ -333,7 +333,7 @@ and the pattern `55 aa` is what the memory test left behind.
 address. The second `md` shows them in place, and the characters at the end of the line
 spell out what was written.
 
-### Painting with numbers
+### Painting with numbers {ix="`fill`; pixels"}
 
 The picture on the screen is made of tiny squares called pixels, and it is stored in RAM
 with one byte for each pixel. If you change a byte, a pixel changes colour. The `fill` command writes the same byte to a whole range of
@@ -364,7 +364,7 @@ writing over its own working memory below address `8000`. If the Griffin Jr. sta
 behaving strangely after an experiment, press RESET. No harm is done.
 :::
 
-## When something goes wrong
+## When something goes wrong {ix="bus error; fault report; registers!of the processor; `regs`"}
 
 Sometimes the processor is asked to do something impossible. A program might ask for an
 address where there is nothing, or try to carry out a byte that is not an instruction.
@@ -391,11 +391,11 @@ The lines after it are a picture of the processor at that moment.
 After the report the prompt comes back and you can carry on as before. If the report has
 scrolled away, `regs` prints it again.
 
-Pressing the NMI button prints the same kind of report with `Exception 31` on its first
+[]{.ix t="NMI button"}Pressing the NMI button prints the same kind of report with `Exception 31` on its first
 line. Nothing has gone wrong in that case. The report is there so that the `PC` value can
 tell you where the program was when you stopped it.
 
-## The everyday commands
+## The everyday commands {ix="commands!everyday; `reset`"}
 
 | Command | What it does |
 |----------|--------------------|

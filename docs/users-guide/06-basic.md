@@ -1,4 +1,4 @@
-# BASIC
+# BASIC {ix="BASIC; Griffin BASIC"}
 
 BASIC is a programming language made for people who are not programmers. It was written
 in 1964 so that students could use a computer without first learning how one works, and
@@ -13,7 +13,7 @@ The longer programs in this chapter are also in the card package described at th
 chapter 4. Typing a program in is the best way to learn what each line does, but if you
 would rather watch one run first, `basic D:CATCH.BAS` will do it.
 
-## Starting and stopping
+## Starting and stopping {ix="BASIC!starting and stopping; `basic`; `PRINT`; variables; `QUIT`"}
 
 Type `basic` at the monitor's prompt.
 
@@ -42,7 +42,7 @@ A variable's name can be as long as you like, which lets a program read almost l
 sentence: `score = score + 10`. The one rule is that a name must not be one of BASIC's
 own words, so `step` and `play` are not allowed, while `steps` and `player` are fine.
 
-## Your first program
+## Your first program {ix="BASIC!writing a program; `RUN`; `LIST`; `FOR`; `NEXT`; `NEW`; `CONT`; line numbers; loops"}
 
 A line that starts with a number is not carried out. BASIC stores it instead, and the
 stored lines together are a **program**. `RUN` carries them out in the order of their
@@ -76,7 +76,7 @@ A few more words finish the set you need for working on a program:
 | `CONT` | Carries on after a stop |
 | `QUIT` | Leaves BASIC |
 
-## Keeping a program
+## Keeping a program {ix="BASIC!saving a program; `SAVE`; `LOAD`; BAS file (`.BAS`); saving!a BASIC program"}
 
 A program lives in RAM, so it is gone when you leave BASIC or switch off. `SAVE` writes it
 to a file and `LOAD` brings it back.
@@ -100,7 +100,7 @@ from chapter 5, with `edit D:SQUARES.BAS`, and then run it with `basic D:SQUARES
 a long program this is often more comfortable than retyping numbered lines. You can also
 write a program on another computer and copy it to the SD card.
 
-## Asking questions and making choices
+## Asking questions and making choices {ix="`INPUT`; `IF`; `GOTO`; `RND`; `RANDOMIZE`; `REM`; random numbers"}
 
 Programs become interesting when they react to the person using them. This one is a
 guessing game, and it uses three new statements.
@@ -126,7 +126,7 @@ stretches that into a whole number from 1 to 100. `RANDOMIZE` shuffles the suppl
 numbers, so that the game is not the same every time you run it. `REM` begins a remark,
 which BASIC ignores. It is there for the person reading the program.
 
-## Drawing
+## Drawing {ix="BASIC!drawing; drawing; `CLS`; `PSET`; `LINE`; `RECT`; `FRECT`; `CIRCLE`; `FCIRCLE`; `GPRINT`; `RGB`; `COLOR`; `TEXT`"}
 
 The screen is 320 pixels wide and 240 pixels high. Every drawing statement says where to draw
 by giving two numbers: how far across from the left edge, and how far down from the top.
@@ -166,7 +166,7 @@ While a picture is showing you cannot see the text screen. When a program that h
 a picture comes to its end, the picture stays until you press a key, and then the text
 comes back. A program can also bring the text back itself with `TEXT`.
 
-## Movement
+## Movement {ix="BASIC!movement; movement; `VSYNC`; `INKEY$`"}
 
 Things move on a screen the way they do in a film: the program draws the thing, waits a
 moment, rubs it out and draws it again a little further on.
@@ -195,7 +195,7 @@ and run the program again: with nothing to rub it out, the ball leaves a trail.
 :::
 
 ::: curious
-**Smoother movement with two pages**
+[]{.ix t="`PAGE`; `SPRITE`; sprites; pages!in BASIC"}**Smoother movement with two pages**
 
 A ball that is rubbed out and drawn again can flicker, because now and then the
 television catches the moment when it is not there. The cure is the one `plasma` uses in
@@ -208,7 +208,7 @@ a number, and `SPRITE` then stamps that piece anywhere you like, which is much f
 drawing it from circles and lines each time. Up to 32 sprites can be kept at once.
 :::
 
-## Sound
+## Sound {ix="BASIC!sound; `BEEP`; `SOUND`; `PLAY`; `PLAYING`; music; sound!in BASIC"}
 
 BASIC has three voices, so three notes can sound together.
 
@@ -258,7 +258,7 @@ The letters in a `PLAY` text mean this:
 | `T120` | The tempo, in quarter notes a minute |
 | `V10` | The volume, from 0 to 15 |
 
-## The joystick and paddles
+## The joystick and paddles {ix="`JOY`; `PADDLE`; joystick!in BASIC; paddles!in BASIC"}
 
 `JOY` reads the joystick. `JOY(0)` tells you about left and right: it is -1 when the stick
 is pushed left, 1 when it is pushed right and 0 when it is in the middle. `JOY(1)` does
@@ -278,7 +278,7 @@ Line 90 picks a new colour at random whenever the button is pressed.
 `PADDLE(0)` and `PADDLE(1)` read the two paddles. Each gives a number from 0 to 255 as the
 knob turns, or -1 if no paddle is plugged in.
 
-## A game: CATCH
+## A game: CATCH {ix="CATCH (game); games"}
 
 Here is everything from this chapter working together. Stars fall from the top of the
 screen and you catch them in a basket. Every star you catch makes the next one fall
@@ -312,7 +312,7 @@ five lives. Make the basket narrower as the score goes up. Let two stars fall at
 Play a tune with `PLAY` when the game is over.
 :::
 
-## When BASIC complains
+## When BASIC complains {ix="error messages!BASIC; BASIC!error messages"}
 
 If BASIC cannot carry out a line, it stops and says why. When the trouble is in a
 program, it also gives the number of the line.
@@ -337,7 +337,7 @@ around them, so write `GOTO 100` and `FOR n = 1 TO 10` with the spaces. Many old
 let you run everything together, as in `GOTO100` or `FORN=1TO10`, and listings from old
 books and magazines are often printed that way.
 
-## Programs from old books
+## Programs from old books {ix="Microsoft BASIC; BASIC!programs from old books"}
 
 A great many BASIC programs were printed in books and magazines in the 1970s and 1980s,
 and most of them were written for Microsoft BASIC, the commonest kind. Griffin BASIC can

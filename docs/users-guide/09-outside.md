@@ -3,7 +3,7 @@
 This chapter goes round the edge of the board and looks at each socket in turn: what
 plugs into it, what the pins carry, and which commands and programs use it.
 
-## The SD card
+## The SD card {ix="SD card; `sd`; FAT32; drive D:"}
 
 The microSD card is drive D:, and for most purposes that is all you need to know about it.
 You use it with the file commands from chapter 3.
@@ -27,7 +27,7 @@ the first thing to try, because it starts the card again from the beginning. If 
 cannot find the card at all, check that it is pushed fully in.
 
 ::: curious
-**Why the card is slower here than in a camera**
+[]{.ix t="SD card!speed"}**Why the card is slower here than in a camera**
 
 An SD card expects to be driven by a chip built for the purpose, which can move millions
 of bytes a second. The Griffin Jr. has no such chip. The card's six wires go to CPLD 2,
@@ -39,7 +39,7 @@ the card moves about 100 KB a second. That is why a picture of 230 KB needs more
 seconds just to be read.
 :::
 
-## The joystick port
+## The joystick port {ix="joystick; paddles; joystick port; controllers"}
 
 The nine-pin port takes the controllers made for the Atari 2600 and for the Atari,
 Commodore and Amiga home computers, which all use the same plug and the same pins.
@@ -72,7 +72,7 @@ a press.
 Use `joytest` from chapter 4 to check a controller, and `JOY` and `PADDLE` from chapter 6
 to use one in a program.
 
-## The serial ports
+## The serial ports {ix="serial ports; FTDI cable; baud; serial ports!settings"}
 
 A serial port sends text and data down a wire one bit at a time. It is the oldest and
 simplest way to connect two computers, and the Griffin Jr. has two, marked SERIAL A and
@@ -98,7 +98,7 @@ an old PC or modem. Those ports use much higher voltages, of both signs, and the
 damage the Griffin Jr.
 :::
 
-### Serial port A
+### Serial port A {ix="serial port A; BASIC!over the serial port"}
 
 Port A is the general-purpose port. Only three of its pins are connected: ground, and one
 wire in each direction.
@@ -117,7 +117,7 @@ that the BIOS does not touch it, and it belongs to whatever program wants it:
 To watch the self-test report, connect the cable, open a terminal program on the other
 computer at 38400 8N1, and press RESET on the Griffin Jr.
 
-### Serial port B
+### Serial port B {ix="serial port B; mouse"}
 
 Port B is meant for a device. The BIOS leaves it entirely alone.
 
@@ -126,7 +126,7 @@ small gadget can run from the port with no supply of its own. Pin 6 is an output
 program can raise and lower. Together these are what an old serial mouse needs, by way of
 a small adapter, and that is the use the port was designed around.
 
-## Video and audio
+## Video and audio {ix="video; composite video; S-video; NTSC"}
 
 The yellow VIDEO socket and the S-VIDEO socket carry the same picture at the same time,
 so you can connect both if you wish, for example one to a television and one to a video
@@ -140,7 +140,7 @@ noticeably sharper.
 
 Both outputs follow the NTSC standard. The audio socket is described in chapter 8.
 
-## Power
+## Power {ix="power; USB-C; fuses"}
 
 The USB-C socket takes in 5 volts and nothing else. It does not carry data, so plugging
 the Griffin Jr. into a computer powers it but does not connect the two.

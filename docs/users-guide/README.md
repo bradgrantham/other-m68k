@@ -46,6 +46,18 @@ Other chapter markup:
 - `[ESC]{.key}` draws a key cap.
 - `![caption](shots/NAME.png){width=62%}` is a captured picture (a session with
   `"shot": true`); `figures/NAME.svg` is a drawn one.
+- Index entries (the index is `17-index.md`, which also holds the "see" entries):
+  `## The clock {ix="clock; `date`"}` on a heading indexes the page its section starts on,
+  and `[]{.ix t="RESET button"}` indexes the page that point lands on. `;` separates
+  entries, `main!sub` makes a sub-entry and backticks mark code. A table wrapped in
+  `::: {.ixrows kind=monitor}` or `::: {.ixrows kind=basic}` has the command or BASIC word
+  at the start of each row indexed without further marking. A new section or program needs
+  its entries; a new row in appendix A or B gets one by itself.
+- `18-quick-reference.md` is the card on the last leaf, written directly in Typst
+  (`qr-side` and `qr-group` in `guide.typ`). It repeats appendices A and B, the editor's
+  keys and the programs' command lines in short form, so a change to any of those is made
+  there too. Each side must stay on one page: the PDF's page count is even and the card is
+  its last two pages.
 - A table without column headings starts with an empty heading row (`| | |`). The number of
   dashes under each column sets its share of the width.
 

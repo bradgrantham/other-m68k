@@ -1,10 +1,10 @@
-# Switching on
+# Switching on {ix="start-up"}
 
 Plug in the power cable and watch. Every time it starts, the Griffin Jr. spends about
 five seconds testing itself before it hands the machine over to you, and most of that test
 happens where you can see it.
 
-## What happens
+## What happens {ix="memory test"}
 
 The red power light comes on at once and stays on for as long as the board has power.
 
@@ -26,7 +26,7 @@ The white block after `C:/>` is the cursor, and it shows where the next thing yo
 will appear. When you see it, the Griffin Jr. has finished starting up and is waiting for
 you.
 
-## Reading the opening screen
+## Reading the opening screen {ix="opening screen; prompt"}
 
 ```{.screen session=boot}
 ```
@@ -37,11 +37,11 @@ you.
 and 842 KB of it is free, because the rest holds the picture on the screen and the working
 notes of the BIOS.
 
-BIOS stands for Basic Input/Output System. It is the program in the ROM chips that starts
+[]{.ix t="BIOS"}BIOS stands for Basic Input/Output System. It is the program in the ROM chips that starts
 the machine, reads the keyboard, draws the text and runs your programs. You will meet it
 by name all through this guide.
 
-**The third line** did not come from the BIOS at all. It was printed by a file of commands
+[]{.ix t="`AUTOEXEC.CMD`"}**The third line** did not come from the BIOS at all. It was printed by a file of commands
 named `AUTOEXEC.CMD` on drive C:, which the Griffin Jr. carries out every time it starts.
 Chapter 3 shows how to put your own commands there.
 
@@ -51,7 +51,7 @@ on drive `C:`, in the top directory `/`.
 The opening screen is kept short on purpose. If you want the version of the BIOS and the
 other facts that identify your machine, the `info` command in chapter 3 prints them.
 
-## The lights
+## The lights {ix="lights; LED0 and LED1"}
 
 The two green lights show how far the start-up has gone. They go by quickly when all is
 well, but if the machine ever stops part of the way, the lights tell you where.
@@ -67,13 +67,13 @@ well, but if the machine ever stops part of the way, the lights tell you where.
 Once the prompt appears the BIOS has no more use for the lights, so they are yours.
 Chapter 3 shows how to switch them on and off.
 
-## The two buttons
+## The two buttons {ix="buttons"}
 
-**RESET** starts the Griffin Jr. again, just as if you had unplugged it and plugged it
+[]{.ix t="RESET button"}**RESET** starts the Griffin Jr. again, just as if you had unplugged it and plugged it
 back in. The memory test runs again and wipes whatever was in RAM, but the files on
 drives C: and D: are safe.
 
-**NMI** stops whatever is running and brings back the prompt, which makes it the button
+[]{.ix t="NMI button"}**NMI** stops whatever is running and brings back the prompt, which makes it the button
 to reach for when a program has stopped answering the keyboard. Before the prompt returns,
 the Griffin Jr. prints a few lines of numbers that show what the processor was doing at
 the moment you pressed the button. Chapter 3 explains how to read them.
@@ -87,13 +87,13 @@ is kept in RAM, and the test is busy overwriting that table. If you press it by 
 press RESET and let the machine start again.
 :::
 
-## Starting without AUTOEXEC.CMD
+## Starting without AUTOEXEC.CMD {ix="`AUTOEXEC.CMD`!skipping; ESC key!at start-up"}
 
 If you hold down [ESC]{.key} during the memory test, the Griffin Jr. skips `AUTOEXEC.CMD`
 and goes straight to the prompt. This is your way back in if you ever put a command in
 that file and regret it, such as a program that never ends.
 
-## If something goes wrong
+## If something goes wrong {ix="troubleshooting"}
 
 **The power light stays off.** Check both ends of the power cable, then try another power
 supply or another cable. Some cables made only for charging small things such as
@@ -112,7 +112,7 @@ set.
 Unplug the power, check that the two RAM chips are pressed fully into their sockets, and
 try again.
 
-**The opening screen says `ROM BAD`.** The BIOS in the ROM chips has been damaged. If the
+[]{.ix t="`ROM BAD`"}**The opening screen says `ROM BAD`.** The BIOS in the ROM chips has been damaged. If the
 prompt still appears, the machine can put a fresh copy in place by itself, and the
 appendix on updating the flash describes how.
 
@@ -120,7 +120,7 @@ appendix on updating the flash describes how.
 and plug the power back in.
 
 ::: curious
-**The report you can read without a screen**
+[]{.ix t="POST (power-on self test); serial port A!start-up report"}**The report you can read without a screen**
 
 While it tests itself, the Griffin Jr. also sends a short report out of serial port A:
 
@@ -143,7 +143,7 @@ Chapter 9 shows how to connect a serial cable and read it.
 :::
 
 ::: curious
-**How the ROM checks itself**
+[]{.ix t="ROM!check on; checksum"}**How the ROM checks itself**
 
 The BIOS is 256 KB, which is 131,072 words of 16 bits. When the BIOS is built, its last
 word is chosen so that all the words added together come to exactly zero, ignoring any

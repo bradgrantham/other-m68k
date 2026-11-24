@@ -1,4 +1,4 @@
-# The editor
+# The editor {ix="editor; `edit`; text files"}
 
 The editor is the program for writing and changing text files: scripts, BASIC programs,
 notes, or anything else made of plain characters. It fills the screen with the file and
@@ -7,7 +7,7 @@ lets you move around in it and change it wherever you like.
 If you have used a word processor or typed into a web page, most of the keys will already
 be familiar.
 
-## Opening a file
+## Opening a file {ix="editor!opening a file; status line"}
 
 Type `edit` and the name of the file.
 
@@ -28,7 +28,7 @@ number and a column.
 The monitor's screen is not lost while you edit. The editor draws on the second page of
 the picture, so when you leave, everything you had on the screen before is still there.
 
-## Typing and moving
+## Typing and moving {ix="editor!moving the cursor"}
 
 What you type goes in at the cursor, and the text after it moves along to make room.
 [Enter]{.key} starts a new line. [Backspace]{.key} rubs out the character before the
@@ -48,7 +48,7 @@ The cursor keys move one step at a time. These keys move further:
 A line can be longer than the screen is wide. When the cursor reaches the right-hand
 edge, the whole screen slides sideways to follow it, and slides back when you return.
 
-## Selecting, cutting and pasting
+## Selecting, cutting and pasting {ix="editor!selecting, cutting and pasting; selecting text; copy, cut and paste"}
 
 Hold [Shift]{.key} and press any of the movement keys, and the text the cursor passes over
 is **selected**. It shows in a different colour, as the third line does in the picture
@@ -66,7 +66,7 @@ above. Once some text is selected you can do several things with it:
 To move some lines, select them, cut them, move the cursor to their new place and paste.
 You can paste the same text as many times as you like.
 
-## Undoing a mistake
+## Undoing a mistake {ix="undo; editor!undo"}
 
 [Ctrl]{.key} + [Z]{.key} takes back the last change. Press it again to take back the one
 before that, and so on back through your work. A run of typing counts as one change, so
@@ -76,7 +76,7 @@ Undo is what makes it safe to experiment. If you select the whole file and type 
 by accident, the file is gone from the screen, and one press of [Ctrl]{.key} +
 [Z]{.key} brings it back.
 
-## Finding text
+## Finding text {ix="editor!finding text; finding text"}
 
 Press [Ctrl]{.key} + [F]{.key}. The status line asks what to find. Type a word or part of
 one and press [Enter]{.key}.
@@ -93,7 +93,7 @@ throughout a file.
 
 [ESC]{.key} leaves the question without searching.
 
-## Saving and leaving
+## Saving and leaving {ix="editor!saving and leaving; saving!a text file"}
 
 [Ctrl]{.key} + [S]{.key} saves the file. The star on the status line goes out, and you can
 carry on working.
@@ -118,7 +118,7 @@ holding [ESC]{.key} during the memory test skips `AUTOEXEC.CMD` altogether.
 ```{.screen session=ed_auto}
 ```
 
-## All the keys
+## All the keys {ix="editor!keys; keys!in the editor"}
 
 | Key | What it does |
 |----------|--------------------|
@@ -139,7 +139,7 @@ holding [ESC]{.key} during the memory test skips `AUTOEXEC.CMD` altogether.
 | [Ctrl]{.key} + [Q]{.key} | Quit |
 
 ::: curious
-**Things worth knowing**
+[]{.ix t="line endings; editor!largest file"}**Things worth knowing**
 
 The whole file is held in memory while you edit it, so the largest file you can open is
 set by the free RAM: several hundred KB, which is a very long piece of writing.

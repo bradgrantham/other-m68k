@@ -1,4 +1,4 @@
-# Writing your own programs
+# Writing your own programs {ix="programs!writing your own; C (language)"}
 
 BASIC is the quickest way to make the Griffin Jr. do something new, and for many purposes
 it is all you will need. But the programs on drive C: were not written in BASIC. They were
@@ -6,7 +6,7 @@ written in C on another computer and carried across, and they run many times fas
 BASIC can. This chapter is a short account of how that is done, so that you
 know what is possible. The programmer's guide is the full manual.
 
-## The idea
+## The idea {ix="compiler; SDK; ELF file (`.ELF`)"}
 
 The 68000 does not understand C or BASIC. It understands only its own instructions, which
 are numbers. A **compiler** is a program that translates C into those numbers, and a
@@ -21,7 +21,7 @@ software kit, which is called the SDK. The SDK supplies the pieces that connect 
 program to the BIOS, the libraries for pictures and sound, and the source of every program
 on drive C: to learn from.
 
-## A first program
+## A first program {ix="system calls!from C"}
 
 This is a whole program.
 
@@ -64,7 +64,7 @@ To draw, a program asks `sys_video_info` for the address of a page and then writ
 to it, exactly as you did by hand with `fill` in chapter 7. `plasma` is the example to
 read first: it is short, and it shows drawing, page flipping and the keyboard.
 
-## Trying a program without the card
+## Trying a program without the card {ix="`srec`; `go`; emulator"}
 
 Carrying the card back and forth for every change soon becomes tiresome. There are two
 ways round it.
@@ -80,7 +80,7 @@ joystick. It runs the real BIOS and the real programs in a window on a modern co
 Most of the software in this guide was written and tested on it before any board existed,
 and every screen shown in this guide was captured from it.
 
-## Going further
+## Going further {ix="languages"}
 
 A C program can do everything the BIOS can, and more. It can take over an interrupt, which
 is how a game keeps perfect time. It can use serial port A for anything it likes. It can

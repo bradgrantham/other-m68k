@@ -64,6 +64,10 @@ First draft complete 2026-11-21 (`docs/users-guide/`): ten chapters and five app
 covering the monitor, the programs on C:, BASIC and the hardware. Each program above adds
 its section or chapter when it lands.
 
+An index and a two-sided quick-reference card (the last leaf) were added 2026-11-24. A new
+section brings its index entries with it, and the card follows the command, key and BASIC
+summaries.
+
 ## Releases
 
 The user's guide PDF is a build product and is not checked in. The aim is for GitHub to

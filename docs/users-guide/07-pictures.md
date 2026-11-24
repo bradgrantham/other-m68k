@@ -1,4 +1,4 @@
-# Pictures
+# Pictures {ix="pictures; screen"}
 
 Everything you see on the screen of the Griffin Jr., text included, is a grid of coloured
 squares called pixels, and every pixel is one byte in RAM. There is no separate text screen and no fixed set of
@@ -7,7 +7,7 @@ shapes. A program that can write a byte to memory can draw anything.
 This chapter explains how that works, using nothing but the monitor's memory commands
 from chapter 3.
 
-## One byte, one pixel
+## One byte, one pixel {ix="pixels; pictures!in memory; screen!size; screen!addresses"}
 
 The picture is 320 pixels wide and 240 pixels high, which makes 76,800 pixels, and so the
 picture takes 76,800 bytes of RAM. The bytes are stored in reading order: the first byte
@@ -41,7 +41,7 @@ with blue, including the pixels that made up the text. Type `cls` to get the usu
 background back.
 :::
 
-## How a byte becomes a colour
+## How a byte becomes a colour {ix="colours!how a byte becomes one; RGB (red, green, blue)"}
 
 A byte is eight bits, and the Griffin Jr. shares them out among the three colours a
 television mixes: three bits for red, three for green and two for blue.
@@ -71,7 +71,7 @@ This is the sum that BASIC's `RGB` does for you. The chart in the appendix shows
 colours with their numbers, which is quicker than arithmetic when you only want to pick
 one.
 
-## Where the text comes from
+## Where the text comes from {ix="text!how it is drawn; characters, size of; scrolling"}
 
 When the BIOS prints a letter, it draws the letter's shape into the picture, pixel by pixel,
 exactly as your own program might. Each character sits in a box 6 pixels wide and 10 high.
@@ -82,7 +82,7 @@ This explains two things you may have noticed. Text and drawings can share the s
 because both are only pixels. And scrolling the text takes a moment, because the BIOS has to
 move nearly the whole picture up by ten rows, which is about 74,000 bytes each time.
 
-## Two pages
+## Two pages {ix="pages; page 0 and page 1; `page`"}
 
 The Griffin Jr. sets aside room for two complete pictures. Page 0 starts at `ed400` and is
 the one you normally see. Page 1 starts at `da800`, just below it in memory. A switch in
@@ -102,7 +102,7 @@ on the page that is hidden, then swap. A program that does not need two pages ca
 page 1's 75 KB as ordinary memory.
 
 ::: curious
-**Sharing the memory with the television**
+[]{.ix t="television!sharing the memory; RAM!shared with the picture"}**Sharing the memory with the television**
 
 A television draws its picture one line at a time, 262 lines in each frame and about 60
 frames a second, and it cannot wait. While it sweeps across a line, the Griffin Jr. has
@@ -122,7 +122,7 @@ a great deal for sound, as the next chapter shows.
 :::
 
 ::: curious
-**Sixty times a second**
+[]{.ix t="frames; `VSYNC`"}**Sixty times a second**
 
 Each time the television finishes a frame and goes back to the top, CPLD 2 sends the
 processor a signal. The BIOS uses it to count the `ticks` you met in chapter 3 and to keep
