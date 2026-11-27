@@ -8,6 +8,39 @@ changes in `spec/board.json`, `kicad/` and `enclosure/`.
 Each item says where its details live. The findings themselves stay in those files; this one
 is the list.
 
+## Open before anything else: what a rev 2 is for (raised 2026-11-24)
+
+Rev C3 was a proof that a board can be designed this way. It has done that. A second board
+needs a goal of its own, and the RP2350 discussion below sharpens the question: an RP2350
+with external RAM can emulate the whole machine (`emu/` already does on a PC, with the same
+68000 core that runs a Macintosh on this chip), on a bought board with DVI, USB host, SD
+card and audio, with no board of ours at all. Speed against a real 12 MHz 68000 is not
+measured; the chip has 520 KB of RAM of its own, so 1 MB needs the external RAM or a smaller
+spec.
+
+Three goals a rev 2 could have. They pull in different directions:
+
+1. **The machine as an experience** (`docs/experience-plan.md`, the user's guide). The body
+   does not matter; the cheapest one that anyone can buy is the emulated one. Rev C3 stays
+   the reference machine and no rev 2 is needed.
+2. **A real 68000 to own and give away.** The CPU, the bus and the chips in sockets are the
+   point. Then rev 2 is rev C3 made right, with modern display and keyboard through an
+   RP2350 because that is what a desk has today, and the 68000 is there because it is
+   wanted there.
+3. **A rehearsal for Griffin.** The same board through the hardened flow at the new
+   fabricator; success is no bodge wire and in-circuit JTAG that works. New features are
+   outside this goal.
+
+Nothing below should be acted on until one of these is chosen. A port of the emulator to
+the RP2350 is the cheapest way to find out how goal 1 feels.
+
+**Answered in part (Brad, 2026-11-26):** after some days with the emulator, the machine has
+the feel of the first home computers, "but beefier"; with an Apple //e in hand he would have
+wished for this computer, and that is enough reason to put more time into a board. The
+direction he likes is the one of old chips only ("No encoder chip" under Video): no
+last-time-buy part, cheap to assemble, monochrome text, no moving false colour, and he
+accepts the faster CPU clock. The goals above are left as written until he restates them.
+
 ## Constraints
 
 * **Cost: under $100 for the boards**, counting the parts already in hand as free. The rev
@@ -84,6 +117,114 @@ Three separate problems, which may have one answer or three.
   the RP2350 question below, which could make composite the second output instead of the
   only one.
 
+#### No encoder chip: the frame buffer holds hue, saturation and luminance (raised 2026-11-24)
+
+The other direction from the RP2350: a board of old chips only, with the AD724 gone. An RGB
+frame buffer needs a matrix and two modulators to become composite, which is what the AD724
+is. A frame buffer that stores what composite carries needs almost nothing: luminance is a
+resistor DAC, hue is the phase of a 3.58 MHz square wave and saturation is its size. The
+Atari 400/800 worked this way (four bits of hue, four of luminance).
+
+* **It depends on a clock that is a multiple of the subcarrier**, as `docs/rev-c.md`
+  ("Clocking") already proposed for other reasons. At 28.636 MHz (8 x Fsc) one bus slot is
+  one subcarrier cycle, so the slot phase the CPLDs already count is the subcarrier phase:
+  eight hues, 45 degrees apart, from an adder of three bits. Pixels become 7.16 MHz, which
+  makes the 320-pixel line 44.7 us (53.3 us now: this ends the overscan problem), and with
+  a whole number of cycles per line (228) the false colour on text stands still.
+* **Width at 7.16 MHz (asked 2026-11-26).** A pixel is 139.7 ns. The standard active line
+  (52.66 us) holds 377 pixels, and standard blanking (10.9 us, 39 slots) leaves at most 189
+  of the 228 slots, 378 pixels. A television hides some of that: 90% of the line is 339
+  pixels and 80% is 302. 320 pixels is 85%, the width the Atari 400/800 and the Amiga used
+  at this same pixel rate. 336 (56 columns of the 6-pixel font) is the widest that should
+  show whole on most sets; 352 (58 columns) and 360 (60 columns) fill a modern display but
+  lose their edges on some tube sets. Wider costs no CPU time (the video half of every slot
+  is reserved already), 240 bytes per pixel of width for each page, and a change in
+  everything that assumes 320. **Kept at 320 (Brad, 2026-11-26).**
+* **A 640-wide mode for text (2026-11-26; wanted only if it is nearly free).** The pixel
+  rates the slot allows are 7.16, 14.3 and 28.6 MHz, so 480 and 512 are not available; 512
+  would be a narrower window of 640. The cheap form is 640 x 240 with four bits per pixel:
+  the word fetched in each slot is shown as four nibbles on the luminance pins, sixteen
+  greys, colour off. The fetch, the addresses and the page size are those of the 320 mode,
+  so CPLD1 does not change. Measured on a scratch copy of CPLD2 with the PS/2 holding
+  register removed: 115 macrocells become 118, **three** for the mode bit and the nibble
+  shift. One bit per pixel is the dearer form (CPLD1 would fetch every fourth slot, and
+  two colour registers are eight macrocells). Budget: 13 free after the PS/2 change, the
+  chroma logic estimated at 9 to 11, this 3; it fits only if the chroma estimate holds,
+  and the estimate has been wrong once. Decide after the chroma logic is written and
+  fitted. To see on a display before believing: one-pixel strokes are 7.16 MHz, which a
+  monochrome monitor or an S-video luminance input shows and a television's composite
+  input blurs (the Apple IIe's 80 columns had this pixel rate and this problem). The
+  console needs a second renderer in the BIOS. The display for it is what the IIe's was: a
+  monochrome composite monitor on the same jack, with a television for colour. Monitors of
+  that kind were ordinary catalogue items by 1983 and were sold on bandwidths well above
+  7 MHz (Apple's Monitor II and III, Amdek, Zenith, Sanyo; 15 to 20 MHz is the figure
+  remembered, not checked), and they show grey levels as brightness. A monitor found today
+  should be tried with a 14.3 MHz pattern before the mode is counted on.
+* **The cost of that clock** is the one rev-c.md names: the CPU runs at 14.318 MHz and needs
+  a 16 MHz part, and the 70 ns flash may need a wait state. The 12 MHz CPUs in hand are not
+  rated for it. An alternative that keeps them: 21.477 MHz (6 x Fsc), CPU at 10.7 MHz, six
+  hues 60 degrees apart, pixels at 5.37 MHz, so the picture has to shrink to about 256
+  pixels wide to fit the screen. Both change every timing number in the spec.
+* **Dividing 28.636 MHz by 3 for the CPU (9.545 MHz) does not buy what it seems to.** RAM
+  and I/O cycles are paced by the slot, and a slot of 8 fast clocks is 2.67 CPU clocks. A
+  bus cycle needs at least 4 CPU clocks (1.5 slots) and has to end at the same point of a
+  slot each time, so every RAM cycle takes two slots, 559 ns, exactly as it would with the
+  clock divided by 4 (7.16 MHz); it is 333 ns today and would be 279 ns at 14.318 MHz. Only
+  ROM cycles and the clocks an instruction spends inside the CPU run faster. It also costs
+  a divider that uses both clock edges (a plain one gives 34.9 ns pulses against a 35 ns
+  minimum for the 12 MHz part, from memory of the datasheet) and three times the DTACK
+  cases in CPLD1. Making it pay needs a slot of 6 fast clocks (two CPU clocks, RAM cycle
+  419 ns) with video fetching in three slots of every four, which is a new timing contract.
+* **The burst** is the chroma square wave at a fixed phase and a fixed small size, switched
+  on for nine cycles of the back porch. It belongs on the chroma pins, as a pixel of fixed
+  hue that CPLD2 inserts during blanking; the smaller chroma resistor is chosen so that pin
+  alone gives the burst's size. CPLD2 sees HSYNC already and needs a four-bit counter from
+  its trailing edge for the window. A register bit that holds the window off is the colour
+  killer.
+* **What the board carries:** four luminance pins, two chroma pins and composite sync, all
+  from CPLD2 (it drives eight RGB pins today, has six spare, and already receives HSYNC and
+  VSYNC from CPLD1, which has no pin to spare), about a dozen resistors and a transistor
+  for the 75 ohm output. S-video is the same
+  signals summed separately. No crystal, no encoder.
+* **The format is CPLD logic, not board.** With those pins the byte can be H3 S1 L4, H3 S2 L3
+  or H2 S2 L4, chosen by looking at a television. Luminance deserves the bits: a television
+  blurs colour over about four pixels, so software can get in-between hues and saturations
+  by alternating neighbouring pixels, which it cannot do invisibly with brightness. A
+  register bit that drops the burst gives sharp monochrome text for nothing.
+* **What is lost:** RGB332 for software (`bmpview`, `sstv` and the emulator need a table;
+  BASIC and the guide change), the AD724's filtering (square-wave chroma, more dot pattern
+  on fine detail), exact colours (they depend on resistors and the television), and PAL.
+* **Room in CPLD2.** The chroma logic, the burst window and composite sync are estimated at
+  nine to eleven macrocells; the chip has five free (123 of 128). Measured on 2026-11-24 by
+  fitting scratch copies of `hdl/cpld2_io.v` with free pin placement (the unchanged copy
+  gives 123, as the real fit does):
+
+  | change | macrocells | saved | what it costs |
+  |---|---|---|---|
+  | none | 123 | | |
+  | PS/2: drop the holding register; read the shifter, and hold the keyboard's clock low while a byte waits (the keyboard's own flow control) | 115 | 8 | nothing on the board; a small driver change |
+  | audio: the shifter and its counter go; the pin becomes a write strobe for a 74HC574 latch with a resistor ladder | 107 | 16 | one chip and resistors; reverses the choice of PDM made on 2026-10-22; the SDK's PDM tables go |
+  | PS/2 receiver removed entirely | 94 | 29 | the receiver has to live somewhere else: possibly DUART channel B clocked by the keyboard (the frame is 8 data bits, odd parity, one stop bit, which a UART can take; the 68681's external clock input and its sampling edge are to be checked in the datasheet), which uses up the free serial port and moves a joystick line |
+  | pixel registers out, to two 74HC574 latches on the data bus | 115 | 8 | two chips; the least return |
+
+  **Picked (2026-11-24), on condition that the keyboard stays reliable: the first row.**
+  What is known: holding the clock low is the protocol's own way for the host to make a
+  keyboard wait, the keyboard has to keep its bytes until the clock is released, and a hold
+  that starts after the falling edge of the eleventh clock (ours does; it cannot start
+  earlier) is not an abort. The BIOS reads PS2DATA once per interrupt and never transmits to
+  the keyboard, so `fw/` needs no change, and the emulator already delivers a byte only when
+  the last one has been read. It is better than today in one way: a byte that is not read
+  within a millisecond is overwritten by the next now (interrupts are masked for about
+  100 ms during a flash write), and would wait in the keyboard instead. What is not known:
+  whether every keyboard treats a clock still low at the end of the stop bit as complete. One
+  that does not would send the byte again, which shows as doubled keys at once. It can be
+  tried on rev C3 with a CPLD2 image and no board change, but only after the PS/2 fault on
+  that board is found with the present image. If a keyboard misbehaves, the fallback is one
+  flip-flop that starts the hold after the clock has risen (seven saved, not eight).
+
+  The first is enough by itself and needs no part. The first two together leave about 29
+  free. CPLD1 has 17 free macrocells but no free pin, so it cannot take any of this.
+
 ### Serial
 
 * **Channel A on the USB-C connector.** A USB-serial bridge on J1's data pins, so one cable
@@ -143,6 +284,41 @@ the RP2350 speaks them:
 * A real PS/2 keyboard or a real serial mouse could still be supported by keeping the jack
   or a header in parallel, if that matters. To decide.
 
+**The native form: an input controller with its own protocol (added 2026-11-24).** The
+converter form earns its place only if a real PS/2 keyboard or a real serial mouse has to
+keep working. If the board is USB only, it translates twice for nothing (USB reports to PS/2
+scancodes and back to keys in the BIOS), it squeezes the mouse into the Microsoft serial
+format (two buttons, no wheel, about 40 reports a second), and it keeps an interface that
+has not yet worked on rev C3. The alternative:
+
+* The RP2350 is the machine's input controller and talks to the 68000 over DUART channel B,
+  which the BIOS does not use today. Two wires, both directions, the DUART interrupt that
+  already exists, no CPLD pins.
+* The messages are the board's own: key down and up by USB usage number, mouse movement with
+  wheel and all buttons, game controllers later; from the 68000, keyboard lights, a version
+  query at POST, and whatever comes next. Framed so that a lost byte cannot leave the two
+  ends out of step (a marker bit on the first byte of each message).
+* The Atari ST did the same in 1985: a 6301 microcontroller handled keyboard, mouse and
+  joysticks and talked to the 68000 through a serial chip. It suits the machine's character
+  better than a hidden translator does.
+* CPLD2 loses its PS/2 receiver: 29 of its flip-flops by count of the source (not measured
+  by a fit), on a chip that is at 123 of 128 macrocells, and two pins. That room is what the
+  video options above need.
+* The cost is on the 68000 side: `fw/ps2.c` gives way to a driver for the link, `fw/input.c`
+  and the emulator's keyboard path change, the spec drops PS2DATA and its interrupt bits, and
+  the guide's keyboard and connector pages change. Channel B stops being a free serial port
+  (the RP2350 could offer a second USB serial port and carry it over the same link, later).
+* To check: the same 5 V and USB host points as the converter form; that 38400 baud through
+  the 68681's three-byte receive buffer holds up with the video interrupt running.
+
+**What the spec generates.** The RP2350 can be specified in `spec/board.json` like the rest
+of the board: its pin table (as the CPLD pin lists are now, checked against the netlist the
+same way), the message set, and the constants both ends share. `tools/gen.py` would write a
+header for the RP2350 firmware beside the ones for the BIOS and the emulator, and the
+message tables in `HARDWARE.md`. What is not generated is behaviour: the USB host stack and
+the report parsing are third-party or hand-written C, as FatFs and the monitor are in the
+BIOS and as the CPLD logic is around its generated parameters.
+
 **The stretch: digital video.** The RP2350 has a serialiser that can drive a DVI display
 through an HDMI connector. It would take the picture from the pixel bus CPLD2 already drives
 to the resistor DACs (eight bits, plus HSYNC, VSYNC and a pixel clock), hold a frame, and
@@ -162,15 +338,60 @@ send it doubled as 640 x 480. That is an exact 2x of 320 x 240.
 byte per video line), and the RP2350 would need either that byte stream brought out or a
 place on the 68000 bus. Leave audio where it is unless the RP2350 goes on the bus.
 
-**The other form: on the 68000 bus.** The RP2350 could instead answer bus cycles as a
-peripheral (data bus, a few address lines, a select, DTACK). That opens audio and anything
-else, but it needs about fifteen more pins, a new register block in the spec, the emulator
-and the BIOS, and bus timing proven on the bench. Not recommended for rev 2.
+**The other form: on the 68000 bus, in place of the 68681 (revised 2026-11-24).** The RP2350
+answers bus cycles as a peripheral, and once it does the 68681 has no job left. The first
+note here called this too risky for rev 2; that undervalued two things. The 68000's bus
+waits for DTACK, so the RP2350 answers when its data is ready and no timing has to be met
+to the nanosecond. And the 68681 already occupies exactly the place needed: eight data
+lines, four address lines, R/W, a select from CPLD1, its own DTACK on the shared line, and
+an interrupt into CPLD2. The RP2350 takes that place and CPLD1 (64 of 64 pins used) needs
+no new pin.
+
+| 68681 job today | with the RP2350 on the bus |
+|---|---|
+| channel A, the console | bytes written to a register go out as a USB serial port; no UART in between |
+| channel B | a second USB serial port, or a UART on two spare pins |
+| IP0..IP4, joystick switches | five pins |
+| counter/timer and IP change interrupts, the paddle measurement | two analogue inputs, each with a fixed resistor to ground, because an Atari paddle pot has two terminals and hangs from pin 7 (which then carries 3.3 V, not 5 V); the reading is not linear in the pot's position and is corrected in software. U14, Q1, D6/D7 and the two 15 nF capacitors go |
+| (PS/2 keyboard, in CPLD2) | USB host, events read from a register; CPLD2 gives back the PS/2 receiver |
+
+Pins: 16 for the bus and one to see SYSRESET, 2 for the USB host port, 7 for the joystick
+port, 8 for DVI and 11 to capture the pixel bus: 45 of the 48 on the larger chip (RP2350B,
+80-pin QFN, fabricator-assembled). Without digital video it is 26, which is all a Pico 2
+module has.
+
+Checked on 2026-11-24 (Raspberry Pi's announcement of the A4 stepping and secondary
+sources; the pad table in the datasheet is still to be read):
+
+* The pins are 5 V tolerant on the A4 stepping while the 3.3 V I/O supply is up; 5 V on a
+  pin with that supply down damages the pad. The board's 5 V and 3.3 V rails therefore need
+  their order at power-up looked at, or a buffer on the bus pins.
+* The pins that double as analogue inputs are not 5 V tolerant. The paddle pots go to 3.3 V.
+* The early (A2) stepping has a pad fault (erratum E9) that A4 fixes. Order A4 parts.
+* DVI comes out on GPIO 12 to 19 only.
+
+What it costs:
+
+* The console depends on the RP2350's firmware. Today a POST message needs only the 68681
+  and a serial adapter. If the RP2350 does not answer, the CPU waits for DTACK for ever,
+  which is what fault 3 of bring-up looked like. Worth keeping: a plain serial transmit pin
+  from the RP2350 on a header, and its own status on an LED.
+* The DUART leaves the spec: `fw/serial.c`, `fw/joy.c` and the interrupt handler, the
+  emulator's DUART, the SDK's serial devices and both guides change. Programs that touch the
+  DUART registers directly stop working.
+* The 68681 is in hand and costs nothing; the RP2350B with its flash, crystal and inductor
+  is new assembly.
+
+**Try it on rev C3 first.** The 68681 is in a socket, and every signal the RP2350 needs is
+on that socket, the joystick lines included. A Pico 2 wired to a DIP-40 plug (24 of its 26
+pins) can prove the bus interface, the USB console and the USB keyboard on the board that
+exists, before rev 2 is drawn, and the firmware written for it carries over.
 
 **Costs of the idea.**
 
-* A second firmware (C, on the Pico SDK), with its own build, its own flashing and its own
-  faults. It is the first part of this machine that is not generated from `spec/board.json`.
+* A second firmware (C, on the Pico SDK), with its own toolchain, its own flashing and its
+  own faults. Its interface comes from `spec/board.json` like everything else (see "What the
+  spec generates" above).
 * A choice between a Pico 2 module on headers (cheap, in hand or easy to get, no fine-pitch
   assembly, but its own USB connector and a fixed 26 I/O) and the bare chip with its flash,
   crystal and regulator parts (fabricator-assembled, full pin count, uses the board's own
@@ -182,9 +403,100 @@ and the BIOS, and bus timing proven on the bench. Not recommended for rev 2.
 **Leaning (2026-11-23, not decided):** digital video through an HDMI connector, and USB for
 keyboard and mouse.
 
-**Recommendation so far:** the converter form for console, keyboard and mouse; footprints
-and pins for digital video with the firmware to follow; audio unchanged. This would drop
-the USB-serial bridge and the RS-232 port from the serial section above.
+**Recommendation so far (revised twice on 2026-11-24):** if the board is USB only, put the
+RP2350 on the bus in the 68681's place and drop the 68681, on condition that the trial on
+rev C3 works. The serial link over channel B (the native form above) is the fallback if it
+does not; the converter form only if a real PS/2 keyboard has to keep working. Footprints
+and pins for digital video with the firmware to follow; audio unchanged. Any of these drops
+the USB-serial bridge chip and the RS-232 port from the serial section above.
+
+### Audio input ("tape in") (brief of 2026-11-26)
+
+The brief is `docs/tape-in-brief.md`, kept as written. In short: a 3.5 mm input jack, a
+capacitor and a few resistors bring line-level audio to a summing node on the DUART's spare
+input IP5, together with feedback from the audio output filter. A masked loop reads IP5 and
+writes AUDIO = 0xFF or 0x00 so the filtered output follows the input (delta modulation).
+Eight decisions per line make each stored byte a playback pattern for the existing audio
+stream, at 15.7 KB per second. The brief asks for proof in the emulator before any board
+change. It suits the board of old chips: no CPLD pin, no macrocell, and the same idea as the
+Apple II's cassette input.
+
+What has been checked so far, against the brief's questions:
+
+* **IP5 (question 1).** Free on rev C3. It has a 10 k pull-up to 5 V and nothing else, and
+  it reaches no header: the only access is pin 38 of the 68681 socket. The filter node
+  (`AUDIO_LP`) has no test point either; it is at the pads of the 1 k and the 33 nF by J6.
+  A trial on rev C3 is loose wires at those two places. The 68681 can report a change of
+  level on IP0 to IP3 only (from memory of the datasheet), so IP5 has to be polled, as the
+  brief assumes.
+* **Threshold (question 2).** Not measured. The datasheet gives TTL limits (0.8 V and 2.0 V)
+  and no switching point, so a divider trimmed against one chip may not suit the next. A
+  comparator with an open-collector output (half an LM393, a part of the 1970s) can use the
+  10 k pull-up already on IP5 as its load. The spare gates of U14 are Schmitt inverters and
+  are the wrong thing here, as the brief says.
+* **Loop timing (question 4), counted and not measured.** One decision is a read of the
+  DUART, a test, a write to AUDIO and the loop's bookkeeping: 50 to 60 CPU clocks of the 96
+  between rotations at 12 MHz, so eight per line looks possible with interrupts masked. Two
+  things to deal with. The line is 764 clocks and eight steps are 768, so CPLD2 cuts the
+  last step of each line 4 clocks short (it rotates at HSYNC and every 24 slots after).
+  And the 68681 times its DTACK from its own clock, so a DUART read does not always take
+  the same number of slots (from memory of the datasheet; to measure). The loop therefore
+  has to find HSYNC again on every line (the flag in INTSTAT) and cannot simply count
+  clocks. With interrupts masked for the whole recording, the clock, the keyboard, the
+  serial port and the paddles stop; the loop can count lines to repair the clock.
+* **Quality (question 5), from a numerical model** of an ideal comparator and the 1 k and
+  33 nF as the only integrator, 5 V swing, eight decisions per line (the model is a few
+  lines of Python and is not in the repo; the emulator is to repeat it):
+  * Each decision moves the feedback by 0.54 V near mid-scale. A signal smaller than about
+    0.3 V peak never changes a decision and **is not recorded at all**. At 0.45 V peak the
+    signal-to-noise ratio is 8 to 23 dB; at full line level (1.41 V peak) it is 24 to 30 dB
+    between 300 Hz and 3 kHz. The useful range of levels is about 10 dB.
+  * Four decisions per line give 13 to 20 dB at full level and nothing below it. One per
+    line gives nothing.
+  * A separate, slower integrator for the feedback (the AUDIO pin through its own resistor
+    to a capacitor at the summing node) makes the step smaller: with 100 us, 0.19 V and 34
+    to 37 dB at full level below 1 kHz; with 330 us, 0.06 V and 48 dB at 300 Hz. The price
+    is a slope limit (2.8 kHz and 0.86 kHz at full level) and that the stored bytes are no
+    longer playback patterns: played through the 4.8 kHz output filter they are too bright,
+    so they have to be converted by a program first.
+  * Noise added at the comparator (dither, the brief's second fallback) lets small signals
+    through but costs 5 dB at full level in the one case tried. A real comparator's own
+    noise will do some of this unasked.
+  * **Conversion is needed for samples in any case (Brad, 2026-11-26).** The stored bits
+    are not samples in either form: to get 8-bit PCM (to save, edit or analyse) a program
+    runs them through a model of the feedback integrator. The slower integrator uses the
+    same routine with another constant, and its output goes to the SDK's `pdm_encode` for
+    playback. The integrator is linear, so a whole stored byte is one step: new level =
+    old level x a constant + a 256-entry table value, giving one sample per line. The
+    samples take the room the bits did (one byte per line), so a recording can be
+    converted where it lies. By count that is well under a line's worth of CPU time per
+    byte, so faster than real time; not measured. What the brief's form keeps over this is
+    only playback with no conversion at all.
+  So the form in the brief records loud material at about the quality of a noisy
+  telephone and loses quiet passages. That is still much more than zero crossings. Whether
+  playback patterns "for nothing" are worth that, or a second capacitor and a conversion
+  step are, is the choice to make after the emulator model.
+* **Paddles and playback (question 6).** No conflict in the hardware: paddle timing uses
+  IP0, IP1 and the counter. They cannot run during a recording because interrupts are
+  masked.
+* **The output jack (question 7).** It carries the feedback, which is the input inverted
+  plus the 63 kHz ripple, at the usual output level. That is a monitor of the recording
+  more than a nuisance; no mute is proposed.
+* **A form inside CPLD2, measured and set aside.** A record mode in which the shifter takes
+  the comparator bit at each rotation, and the CPU reads one finished byte per line from
+  the HSYNC callback, needs no masked loop and has exact timing. On a scratch fit it costs
+  **six macrocells** and a pin (118 to 124 with the PS/2 change and the 640 mode in). That
+  does not fit beside the chroma logic unless the room comes from somewhere else.
+* **What it depends on in rev 2.** The PDM output has to stay: if the shifter were traded
+  for a latch and a resistor ladder to free macrocells ("Room in CPLD2"), this becomes a
+  tracking converter through an 8-bit DAC, which is better and is different software. The
+  new clock changes the numbers, not the idea: 228 slots per line do not divide by eight
+  (28.5 slots a step), so the step schedule has to be chosen, and a step is about 114 CPU
+  clocks at 14.318 MHz in the same 8 us, which gives the loop more room.
+
+Not done: the emulator model, the SDK routines and test program, resistor values
+(question 3). The board would gain a jack, a capacitor, three or four resistors and
+possibly one 8-pin comparator.
 
 ### Smaller things worth doing while the board is open
 

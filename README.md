@@ -27,6 +27,7 @@ emulator, all generated from one specification.
 | `docs/experience-plan.md` | the programs and systems the machine should have |
 | `docs/bringup-rev-c3.md` | bring-up record of the first rev C3 board: what was tested, each fault and how it was found, and what to carry to other boards |
 | `docs/rev2-plan.md` | what a second board revision has to fix, what it might add and what it may cost (nothing decided) |
+| `docs/tape-in-brief.md` | the brief for an audio input built from a few passive parts; what has been checked is in the rev 2 plan |
 | `hdl/` | Verilog for both CPLDs plus a system testbench with a 68000 bus model |
 | `emu/` | SDL2 emulator (Musashi 68000 core), used to run the firmware and user programs |
 | `fw/` | BIOS/monitor ROM: POST, serial, video console, PS/2, exceptions, monitor (drives C: and D:, scripts, AUTOEXEC.CMD), syscalls, FatFs with long names, flash volume driver, clock, ELF loader |
