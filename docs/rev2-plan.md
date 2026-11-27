@@ -209,8 +209,8 @@ interval by the same 16% and changes no schedule.
   next slot, as now.
 * **The CPU** runs at 14.318 MHz with a 69.8 ns clock, both halves 34.9 ns. A 12.5 MHz part
   (80 ns minimum) is outside its rating by 15%; the board's bus margins would suit it, but
-  its inside speed is its own. A 16 MHz part in DIP-64 has to be found (MC68HC000P16 and
-  the Hitachi and Toshiba equivalents are remembered, not checked for stock).
+  its inside speed is its own. Brad has 16 MHz 68HC000s in DIP-64 in hand (seen
+  2026-11-26), so the part is not an open item for his boards.
 * **The 68681** answers with its own DTACK, so its cycles stretch as they need to; its
   crystal, the baud rates and the paddle timer do not change. Two limits to read in its
   data sheet at the shorter cycle: how soon it lets go of DTACK after chip select ends
@@ -232,6 +232,60 @@ interval by the same 16% and changes no schedule.
   12 MHz, 2% wrong at 14,318,180 and able to return more than 999,999); the 15,707 in
   `pdm.h`, `tune.c`, `sdplay.c` and `abench.c`; and the emulator's tests. The CPU clock is
   also no longer a whole number of hertz (14,318,181.8).
+
+**Enabling 12 MHz parts (asked 2026-11-26; Brad has 16 MHz 68HC000s and 68010s in hand).**
+The constraint underneath: with eight bits a pixel, one video fetch and one CPU access in
+every slot, a slot shows two pixels and gives the CPU four clocks. 320 pixels inside a
+television's picture need a slot of 294 ns or less, and four clocks in 294 ns is 13.6 MHz.
+A 12.5 MHz part (80 ns a clock) cannot have all of that, so one thing has to give. By
+arithmetic on the slot edges; none of this is built.
+
+| way | CPU | RAM cycle | what it gives up |
+|---|---|---|---|
+| as designed, 16 MHz part | 14.318 MHz | 279 ns | the 12 MHz parts |
+| a second CPLD1 image that divides by 4 | 7.159 MHz | 559 ns (2 slots) | half the speed; nothing on the board, nothing in the video |
+| the same dividing by 3 (already set aside on 2026-11-24; here for completeness) | 9.545 MHz | 559 ns on average | as above, and it buys little: see the note under the table |
+| a 21.477 MHz oscillator (6 x subcarrier), divide by 2 | 10.74 MHz | 372 ns | 320 pixels: the picture becomes 256 wide (512 in the wide mode), six hues instead of eight, a phase counter of its own in CPLD2 (the slot is no longer one subcarrier cycle), a 171-slot line |
+| a 12 MHz part run at 14.318 MHz | 14.318 MHz | 279 ns | the rating, by 15%. The board's bus margins suit a 12.5 MHz part's strobes (the testbench passes with slower ones); its inside speed is untested |
+
+* **Why dividing by 3 is not worth it** (the conclusion of 2026-11-24, worked through).
+  *The clock.* A CPU clock of three fast clocks made on one edge is high for one and low
+  for two, or the reverse: 34.92 ns and 69.84 ns. The 12.5 MHz part wants at least 35 ns
+  each way (from memory of the data sheet), so the short half is 0.08 ns under. An even
+  52.4 ns each way needs a flip-flop on the falling edge as well, which breaks the
+  one-clock rule these chips are written to (`docs/atf15xx.md`) and makes the oscillator's
+  duty cycle matter. *The RAM cycles.* A bus cycle is at least 4 CPU clocks, 12 fast
+  clocks, a slot and a half, and it needs the CPU half of a slot for its data. The data is
+  good from about E6.4 to E1.2, and CPU clock edges land on every third fast clock, so
+  three of the eight phases work (E7, E0, E1). Following one cycle straight into the next,
+  the data edges come 18, 15 and 15 fast clocks apart, over and over: three RAM cycles in
+  six slots, two slots each on average, **the same 559 ns as dividing by 4**, bought with
+  three DTACK cases in CPLD1 where there is one. *What is faster:* ROM cycles (4 clocks,
+  419 ns against 559) and the clocks an instruction spends inside the CPU, some of which
+  is then lost waiting for the next slot. Programs run from RAM, so they gain little; the
+  BIOS, which runs from ROM, gains more. None of it measured.
+* **Dividing by 4 is the one that costs no hardware.** Same board, same oscillator, same
+  CPLD2 and video; CPLD1 is programmed to match the CPU that is fitted. The CPU clock has
+  to rise at E1 and E5 (not E0 and E4), so that DTACK is taken at E3 and the data at E7,
+  where the RAM's CPU half ends as it does now; CPLD1 decides at E2 instead of E4. A cycle
+  is then exactly two slots, and the CPU half of the first one goes unused. It is the
+  Amiga's arrangement (7.16 MHz from 28.636) and it also admits 8 and 10 MHz parts.
+* **What half speed breaks is software written to the line.** A line is 456 CPU clocks
+  instead of 912. The audio interrupt takes 242 of them (53%, against 27% at 14.3 MHz and
+  32% on rev C3), `pdm.h` promises a program about 450 clocks a sample for synthesis, and
+  `sdplay` and `sstv` are sized the same way. So the slow image would run the monitor,
+  BASIC and most programs, and not the ones that make sound while doing something else.
+  The BIOS also has to learn its speed (time a loop against one frame at boot), because
+  `CPU_CLOCK_HZ` is a constant today.
+* **Decided (Brad, 2026-11-26):** the board is designed for 14.318 MHz and 16 MHz parts,
+  which he has. A divide-by-4 CPLD1 image is made only if 12.5 MHz parts ever have to
+  ship in number, which he thinks very unlikely. Dividing by 3 is dropped: the added
+  complexity in CPLD1 is not wanted for a weak gain. The 21.477 MHz machine is not
+  pursued. Trying a 12 MHz part at full speed on the bench stays a curiosity.
+* **A 68010** fits the socket and the bus, but it is different to software: `move sr,` is
+  privileged, exception frames carry a format word (the fault screen and any handler that
+  walks the frame), and there is a vector base register. The BIOS has not been read for
+  these.
 
 **What it changes downstream**, in the order of CLAUDE.md's table. Nothing here is started.
 
