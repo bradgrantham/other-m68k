@@ -30,7 +30,7 @@ void print_ident(void)
     kprintf("%s BIOS %s\n", BOARD_NAME, FW_VERSION);
     kprintf("ROM %uK sum %04x (%s) C: %uK RAM %uK\n", (unsigned)(ROM_IMAGE_SIZE / 1024), stored,
             post_rom_sum == 0 ? "ok" : "BAD", (unsigned)(FLASH_VOL_SIZE / 1024), (unsigned)(RAM_SIZE / 1024));
-    kprintf("%s  DUART %u 8N1\n", video_standard == VIDEO_STD_PAL ? "PAL" : "NTSC", (unsigned)SERIAL_BAUD);
+    kprintf("NTSC  DUART %u 8N1\n", (unsigned)SERIAL_BAUD);
 }
 
 void bios_main(void)
@@ -42,14 +42,6 @@ void bios_main(void)
     input_init();
     sd_hw_init();                       /* all six card lines released */
     fs_init();                          /* C: (flash) and D: (card), mounted on first use */
-    if (IO_INTSTAT & INTSTAT_PALJMP) {
-        SW_PAL_SET();
-        video_standard = VIDEO_STD_PAL;
-        ticks_per_sec = 50;
-        clock_frame_clocks = VIDEO_PAL_LINE_CLOCKS * VIDEO_PAL_LINES;
-    } else {
-        SW_NTSC_SET();
-    }
     SW_PAGE0_SET();
     video_page = 0;
     con_init((uint8_t *)FB_PAGE0_ADDR);

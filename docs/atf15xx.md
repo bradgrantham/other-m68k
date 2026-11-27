@@ -313,6 +313,17 @@ Read the whole file, not just the summary the wrapper prints.
   `cnt <= cnt + 1; if (&cnt) …`.  Have the CPU load `~N` or `-N` so the chip
   counts up.  When a fit is just over, audit every literal for needless 1 bits,
   down to `{2'b00, …}` versus `{2'b11, …}`.
+* **An ID or version register is a constant on the data-bus pins, and changing its
+  value can break a fit.**  Each 1 bit is a product term on one data pin, in whichever
+  LAB that pin belongs to, so a new value moves product terms between LABs even when the
+  count of 1 bits is the same.  On a chip near its limits that is enough: on Griffin's
+  CPLDs an incremented ID made a design that had fitted stop fitting (Brad's experience,
+  recorded 2026-11-27).  Measured on this board the same day: taking the ID out of either
+  CPLD2 frees product terms only (4 and 7), no macrocells and no fan-in, and the values
+  0x6802, 0x6803 and 0x6804 all fit; that is one data point, not a rule.  When a fit
+  fails right after a version bump and nothing else changed, suspect the number: fit
+  with the old value, and if that fits, pick another value or drop bits from the
+  register.
 * `>=` against a constant is cheaper than `>`.
 * Behavioural counters beat hand-built toggle chains.  Let the minimiser do
   the gates; you choose the direction (up), the terminal (all-ones) and the
@@ -389,15 +400,18 @@ One change per fit; record every rung.
    computation into a CPU-precomputed record.
 4. **Pins**: every port in the block, no JTAG pin, clock on GCLK, reset on
    GCLR, no stray prefix in prose, bus names `_N` from 0.
-5. **Audit**: constants (1-bit count), downcounters, synchronous resets,
+5. **Did only a version or ID constant change?**  Put the old value back and fit.  A
+   readable constant sits on the data-bus pins and a different value loads different
+   LABs (§5, "Constants and arithmetic").
+6. **Audit**: constants (1-bit count), downcounters, synchronous resets,
    both-edge detectors, wide enables on counters, nested if/else (flatten to
    SOP; the minimiser prefers flat logic).
-6. **Only then try strategies**, one at a time, serially: `xor_synthesis`
+7. **Only then try strategies**, one at a time, serially: `xor_synthesis`
    first; the rest are noise.
-7. **Fits only with `-preassign ignore`?**  A pinout problem, not a logic
+8. **Fits only with `-preassign ignore`?**  A pinout problem, not a logic
    problem: harvest if pins are still fluid, else find the pin swap that frees
    the LAB.
-8. **Fits at 126–128 only sometimes?**  It does not fit.  Remove a feature or
+9. **Fits at 126–128 only sometimes?**  It does not fit.  Remove a feature or
    add a chip.
 
 ---
@@ -497,7 +511,7 @@ A realistic ceiling for a shippable design is ~120/128 LC with no LAB above
 - [ ] `(* fsm_encoding = "none" *)` on every state register; binary encoding.
 - [ ] No `cnt - 1 … == 0`; upcounters, all-ones terminal, complemented loads.
 - [ ] Every asynchronous input into a state machine is 2-FF synchronised; CPU-polled inputs are not.
-- [ ] Constants audited for 1 bits.
+- [ ] Constants audited for 1 bits.  If an ID or version value was changed, that change is fitted by itself first.
 - [ ] Wide muxes onto output buses pipelined; output-bus pins spread across LABs when the fan-in table says so.
 - [ ] Every port in the pin block, `_N` bus names, no JTAG pins, no stray prefix in prose.
 - [ ] Production flags; `-preassign keep`; one fit at a time; old `.jed` removed.

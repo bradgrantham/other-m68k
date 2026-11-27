@@ -1,6 +1,8 @@
 // tb_system.v -- whole-board simulation: CPLD1 + CPLD2 + 2 SRAM + 2 74AHCT245 + 2 flash
 // + behavioural 68000 bus master, with a video/frame monitor, a bus-contention checker
-// and seventeen self-checking tests.  Prints "RESULT: PASS" or "RESULT: FAIL".
+// and eighteen self-checking tests.  Prints "RESULT: PASS" or "RESULT: FAIL".
+// The parameter CPU_SLOW picks the bus master's delays (tb_m68k_bus.v); `make sim` runs
+// both values (iverilog -Ptb_system.CPU_SLOW=0).
 `timescale 1ns/1ps
 
 // ---------------------------------------------------------------------------------
@@ -167,18 +169,19 @@ endmodule
 
 // ---------------------------------------------------------------------------------
 module tb_system;
+parameter CPU_SLOW = 1;
 
 `ifdef BOARD_PARAMS_VH
 `undef BOARD_PARAMS_VH
 `endif
 `include "board_params.vh"
 
-localparam real T_CLK24 = 41.6667;
+localparam real T_FCLK  = 1.0e9 / OSC_HZ;   // 34.92 ns: 28.636 MHz, 8 x the colour subcarrier
 localparam real T_PIN   = 7.5;             // CPLD output delay
 
 // ---- clocks and reset -----------------------------------------------------------
-reg clk24 = 1'b0;
-always #(T_CLK24/2.0) clk24 = ~clk24;
+reg fclk = 1'b0;
+always #(T_FCLK/2.0) fclk = ~fclk;
 reg sysreset_n = 1'b0;
 
 // ---- CPLD1 ---------------------------------------------------------------------
@@ -191,7 +194,7 @@ wire [23:1] a;
 wire        as_n, uds_n, lds_n, rw;
 
 cpld1_mmu u1 (
-    .clk24(clk24), .sysreset_n(sysreset_n),
+    .fclk(fclk), .sysreset_n(sysreset_n),
     .a(a), .as_n(as_n), .uds_n(uds_n), .lds_n(lds_n), .rw(rw),
     .cpuclk(cpuclk), .dtack_n(dtack_n), .berr_n(berr_n), .vpa_n(vpa_n),
     .ma(ma), .ramoe_n(ramoe_n), .weu_n(weu_n), .wel_n(wel_n),
@@ -224,7 +227,7 @@ wire [15:0] sram_d;         // SRAM-side bus: SRAMs, CPLD2, B side
 
 // ---- 68000 ---------------------------------------------------------------------
 wire cpu_drv;
-tb_m68k_bus cpu (
+tb_m68k_bus #(.SLOW(CPU_SLOW)) cpu (
     .clk(cpuclk_p), .reset_n(sysreset_n),
     .a(a), .as_n(as_n), .uds_n(uds_n), .lds_n(lds_n), .rw(rw), .d(cpu_d),
     .dtack_n(dtack_p), .berr_n(berr_p), .vpa_n(vpa_p),
@@ -253,10 +256,12 @@ tb_sram #(.NAME("SRAM-lo")) sram_lo (.a(ma_p), .d(sram_d[7:0]),  .ce_n(1'b0), .o
 
 // ---- CPLD2 -----------------------------------------------------------------------
 wire [2:0] ipl_n;
-wire [7:0] rgb;
+wire [3:0] luma;                              // luminance DAC pins
+wire [2:0] chroma;                            // chroma pins A, B, C (conductances a, b, a+b)
+wire       csync_n;
 wire       audio;
 wire [1:0] led;
-reg        paljmp = 1'b0, nmibtn = 1'b0;
+reg        nmibtn = 1'b0;
 tri1       ps2_clk, ps2_dat;
 // SD card lines: open drain with the board's 3.3 V pull-ups (tri1); the "card" side drives
 // each line low through sd_card_drv (1 = released), like the PS/2 lines below
@@ -274,14 +279,14 @@ assign ps2_clk = ps2_clk_drv ? 1'bz : 1'b0;
 assign ps2_dat = ps2_dat_drv ? 1'bz : 1'b0;
 
 cpld2_io u2 (
-    .clk24(clk24), .sysreset_n(sysreset_n),
+    .fclk(fclk), .sysreset_n(sysreset_n),
     .a(a[3:1]), .iocs_n(iocs_p), .rw(rw),
     .latch(latch_p), .de(de_p), .hsync(hsync_p), .vsync(vsync_p),
-    .d(sram_d), .ipl_n(ipl_n), .rgb(rgb),
+    .d(sram_d), .ipl_n(ipl_n), .luma(luma), .chroma(chroma), .csync_n(csync_n),
     .sd_dat3(sd_dat3), .sd_clk(sd_clk), .sd_cmd(sd_cmd), .sd_dat0(sd_dat0), .sd_dat1(sd_dat1), .sd_dat2(sd_dat2),
     .ps2_clk(ps2_clk), .ps2_dat(ps2_dat),
     .duart_irq_n(duart_irq_n),
-    .audio(audio), .led(led), .paljmp(paljmp), .nmibtn(nmibtn),
+    .audio(audio), .led(led), .nmibtn(nmibtn),
     .a18(a[18]), .a19(a[19]), .ma17(ma17), .ma18(ma18)
 );
 
@@ -289,12 +294,12 @@ cpld2_io u2 (
 // CPLD2's two address bits must only change at the E1 and E4 clock edges, the edges at
 // which CPLD1 loads MA16..MA0 (ph has already advanced when the change is seen: 1 or 4),
 // and must carry FB_PAGE_HI after E1 and the CPU's A19..A18 after E4.
-time    t_clk24 = 0;
+time    t_fclk = 0;
 integer mahi_err = 0, mahi_changes = 0;
-always @(posedge clk24) t_clk24 = $time;
+always @(posedge fclk) t_fclk = $time;
 always @(ma17 or ma18) if (sysreset_n) begin
     mahi_changes = mahi_changes + 1;
-    if ($time != t_clk24 || !(u1.ph == 3'd1 || u1.ph == 3'd4)) begin
+    if ($time != t_fclk || !(u1.ph == 3'd1 || u1.ph == 3'd4)) begin
         mahi_err = mahi_err + 1;
         if (mahi_err < 5) $display("%0t MAHI: MA18..17 changed off the E1/E4 edge (ph=%0d)", $time, u1.ph);
     end
@@ -332,7 +337,7 @@ always @(sram_bus_drivers_f) if (sram_bus_drivers_f > 1) begin
     if (contention < 10) $display("%0t CONTENTION on SRAM bus: sram=%b xcvr=%b cpld2=%b", $time, sh_drv, xh_db, u2.io_rd);
 end
 // the two byte halves must agree
-always @(posedge clk24) if (sysreset_n && (xh_da !== xl_da || xh_db !== xl_db || sh_drv !== sl_drv || rom_drv !== rom_drv_lo)) begin
+always @(posedge fclk) if (sysreset_n && (xh_da !== xl_da || xh_db !== xl_db || sh_drv !== sl_drv || rom_drv !== rom_drv_lo)) begin
     contention = contention + 1;
     $display("%0t byte halves disagree", $time);
 end
@@ -345,7 +350,7 @@ always @(posedge cpuclk_p) if (!sysreset_n) reset_clk_edges = reset_clk_edges + 
 
 // ---- phase lock check: CPLD2's counter must follow CPLD1's ---------------------------
 integer phase_err = 0;
-always @(negedge clk24) if (sysreset_n && $time > 2000 && u1.ph !== u2.ph2) begin
+always @(negedge fclk) if (sysreset_n && $time > 2000 && u1.ph !== u2.ph2) begin
     phase_err = phase_err + 1;
     if (phase_err < 5) $display("%0t PHASE: cpld1 ph=%0d cpld2 ph2=%0d", $time, u1.ph, u2.ph2);
 end
@@ -353,7 +358,9 @@ end
 // ---- video / frame monitor -------------------------------------------------------
 // Uses CPLD1's counters hierarchically.  Per line: slots and fetches; per frame: lines,
 // active lines, vsync lines.  Every fetch address is checked against page base +
-// v*160 + h, and (when pix_check is set) every pixel against the SRAM models.
+// v*160 + h, and (when pix_check is set) the luminance and chroma pins on every fast clock
+// against the SRAM models' contents; the burst and composite sync have their own monitors
+// below.
 integer mon_slots = 0, mon_fetches = 0, mon_lines = 0, mon_active = 0, mon_vsync_lines = 0;
 integer mon_fetch_err = 0, mon_slot_err = 0, mon_addr_err = 0, mon_pix_err = 0;
 integer fr_lines, fr_active, fr_vsync_lines, fr_fetch_err, fr_slot_err, fr_addr_err, fr_pix_err;
@@ -367,23 +374,21 @@ reg [18:0] first_fetch_ma = 19'h7FFFF;
 localparam [18:0] FB0_WORD19 = {FB_PAGE_HI, FB_PAGE0_WORD};    // 19-bit SRAM word addresses
 localparam [18:0] FB1_WORD19 = {FB_PAGE_HI, FB_PAGE1_WORD};
 localparam [23:0] FB0_ADDR   = {4'b0000, FB0_WORD19, 1'b0};    // CPU byte addresses
-integer    exp_h_total;
 real       t_hs;
 reg [7:0]  aud_got;
-reg [7:0]  exp_pix;
+localparam integer STEP = AUDIO_PDM_STEP_SLOTS, BURST_CYCLES = AUDIO_PDM_STEP_SLOTS - NTSC_BURST_START;
 event      frame_start;
 event      line_start;
 
-always @(posedge clk24) if (sysreset_n) begin
+always @(posedge fclk) if (sysreset_n) begin
     case (u1.ph)
     3'd7: begin                                            // this edge is E0
         mon_slots = mon_slots + 1;
-        if (u1.h == u1.h_sync_start_m1) begin              // HSYNC begins: a line ends
-            exp_h_total = u1.pal ? PAL_H_TOTAL : NTSC_H_TOTAL;
+        if (u1.h == NTSC_H_SYNC_START - 1) begin           // HSYNC begins: a line ends
             if (mon_line_valid) begin
-                if (mon_slots != exp_h_total) begin
+                if (mon_slots != NTSC_H_TOTAL) begin
                     mon_slot_err = mon_slot_err + 1;
-                    if (mon_slot_err < 5) $display("%0t MON: line %0d had %0d slots (expected %0d)", $time, u1.v, mon_slots, exp_h_total);
+                    if (mon_slot_err < 5) $display("%0t MON: line %0d had %0d slots (expected %0d)", $time, u1.v, mon_slots, NTSC_H_TOTAL);
                 end
                 if (mon_fetches == NTSC_H_ACTIVE) mon_active = mon_active + 1;
                 else if (mon_fetches != 0) begin
@@ -395,7 +400,7 @@ always @(posedge clk24) if (sysreset_n) begin
             end
             mon_slots = 0; mon_fetches = 0; mon_line_valid = 1;
             -> line_start;
-            if (u1.v == u1.v_total_m1) begin               // frame start (v wraps to 0)
+            if (u1.v == NTSC_V_TOTAL - 1) begin            // frame start (v wraps to 0)
                 fr_lines = mon_lines; fr_active = mon_active; fr_vsync_lines = mon_vsync_lines;
                 fr_fetch_err = mon_fetch_err; fr_slot_err = mon_slot_err;
                 fr_addr_err = mon_addr_err; fr_pix_err = mon_pix_err;
@@ -413,32 +418,109 @@ always @(posedge clk24) if (sysreset_n) begin
             mon_fetches = mon_fetches + 1;
             fetch_addr = ma_p;
             if (u1.v == 0 && u1.h == 0) first_fetch_ma = ma_p;
+            // (in the part frame after reset the first slot may start too late to fetch, and
+            // the addresses are then one behind until the frame start: counted, not printed)
             if (ma_p !== mon_base + u1.v * NTSC_H_ACTIVE + u1.h) begin
                 mon_addr_err = mon_addr_err + 1;
-                if (mon_addr_err < 5) $display("%0t MON: fetch address %h, expected %h (v=%0d h=%0d)", $time, ma_p, mon_base + u1.v*NTSC_H_ACTIVE + u1.h, u1.v, u1.h);
-            end
-        end
-    end
-    3'd4: begin                                            // E5: pix = upper byte of this slot's word
-        if (pix_check) begin
-            exp_pix = fetched_now ? sram_hi.mem[fetch_addr] : 8'h00;
-            if (rgb !== exp_pix) begin
-                mon_pix_err = mon_pix_err + 1;
-                if (mon_pix_err < 5) $display("%0t MON: pixel (hi) %h expected %h (v=%0d h=%0d)", $time, rgb, exp_pix, u1.v, u1.h);
-            end
-        end
-    end
-    3'd0: begin                                            // E1: pix = lower byte of the previous slot's word
-        if (pix_check) begin                               // (fetch regs are still the previous slot's here)
-            exp_pix = fetched_now ? sram_lo.mem[fetch_addr] : 8'h00;
-            if (rgb !== exp_pix) begin
-                mon_pix_err = mon_pix_err + 1;
-                if (mon_pix_err < 5) $display("%0t MON: pixel (lo) %h expected %h (v=%0d h=%0d)", $time, rgb, exp_pix, u1.v, u1.h);
+                if (mon_addr_err < 5 && frames > 0) $display("%0t MON: fetch address %h, expected %h (v=%0d h=%0d)", $time, ma_p, mon_base + u1.v*NTSC_H_ACTIVE + u1.h, u1.v, u1.h);
             end
         end
     end
     default: ;
     endcase
+end
+
+// ---- video pins -------------------------------------------------------------------
+// At a clock edge where u1.ph == n the pins still show the interval Fn.  The luminance pins
+// come straight from CPLD2's pixel register.  The chroma pins are registered, so in Fn they
+// show the pixel and the subcarrier phase of the interval before.  cur_word is the word
+// CPLD2 latched at the last E4 (zero outside the fetch): in the 320-wide mode its upper
+// byte is on show in F4..F7 and its lower byte in F0..F3 of the next slot; in the 640-wide
+// mode the four nibbles take two fast clocks each from F4.  mon_mono and mon_hires are set
+// by the tests along with the GPIO register (with pix_check off across the change).
+reg        mon_mono = 0, mon_hires = 0;
+reg [15:0] cur_word = 16'h0000;
+reg [7:0]  shown, shown_q = 8'h00;
+reg [2:0]  ph_q = 3'd0;
+reg        q_valid = 0, on_q, w_q;
+real       t_hs_pin = 0;                    // leading edge of HSYNC at the pin
+integer    n_colour = 0, n_grey = 0;        // intervals checked with and without chroma (non-vacuity)
+// the burst may only be on from BURST_START to the end of the first audio step; one slot of
+// guard each side, where the chroma pins are left to the burst monitor
+reg        burst_zone;
+always @(posedge fclk) if (sysreset_n) begin
+    if (!mon_hires) shown = (u1.ph >= 3'd4) ? cur_word[15:8] : cur_word[7:0];
+    else case (u1.ph[2:1])
+        2'd2:    shown = {4'd0, cur_word[15:12]};
+        2'd3:    shown = {4'd0, cur_word[11:8]};
+        2'd0:    shown = {4'd0, cur_word[7:4]};
+        default: shown = {4'd0, cur_word[3:0]};
+    endcase
+    burst_zone = ($realtime - t_hs_pin > (NTSC_BURST_START - 1) * 8 * T_FCLK) &&
+                 ($realtime - t_hs_pin < (STEP + 1) * 8 * T_FCLK);
+    if (pix_check) begin
+        if (luma !== shown[3:0]) begin
+            mon_pix_err = mon_pix_err + 1;
+            if (mon_pix_err < 5) $display("%0t MON: luminance %h expected %h (v=%0d h=%0d ph=%0d)", $time, luma, shown[3:0], u1.v, u1.h, u1.ph);
+        end
+        if (q_valid && !burst_zone) begin
+            on_q = shown_q[4] & ~mon_mono & ~mon_hires;
+            w_q  = (ph_q + shown_q[7:5]) >> 2;             // bit 2 of subcarrier phase + hue
+            if (chroma !== {on_q & w_q, ~on_q | w_q, ~on_q | w_q}) begin
+                mon_pix_err = mon_pix_err + 1;
+                if (mon_pix_err < 5) $display("%0t MON: chroma %b for pixel %h at phase %0d (v=%0d h=%0d)", $time, chroma, shown_q, ph_q, u1.v, u1.h);
+            end
+            if (on_q) n_colour = n_colour + 1; else n_grey = n_grey + 1;
+        end
+    end
+    shown_q = shown; ph_q = u1.ph; q_valid = 1;
+    if (u1.ph == 3'd3)                                     // this edge is E4: CPLD2 latches the word
+        cur_word = fetched_now ? {sram_hi.mem[fetch_addr], sram_lo.mem[fetch_addr]} : 16'h0000;
+end
+
+// ---- burst and composite sync ---------------------------------------------------------
+// A line is taken from one leading edge of HSYNC to the next (VSYNC changes on that edge, so
+// it is constant across such a line).  The burst is counted as rising edges of the C pin in
+// the 40 slots after the edge, which end before the picture begins.  Expected: BURST_CYCLES
+// of them, the first NTSC_BURST_START slots and five fast clocks after the edge inside
+// CPLD1 (the burst is switched on at E1 with half a cycle low first), none on a VSYNC line
+// and none with MONO.
+integer    burst_err = 0, burst_lines = 0, noburst_lines = 0, csync_err = 0;
+integer    b_n = 0;
+real       b_first = 0;
+reg        line_vs = 0, burst_check = 0, hv_q = 0;
+always @(posedge chroma[2]) if ($realtime - t_hs_pin < 40 * 8 * T_FCLK) begin
+    if (b_n == 0) b_first = $realtime - t_hs_pin;
+    b_n = b_n + 1;
+end
+always @(negedge hsync_p) if (sysreset_n) begin
+    if (burst_check) begin
+        if (line_vs || mon_mono) begin
+            noburst_lines = noburst_lines + 1;
+            if (b_n != 0) begin
+                burst_err = burst_err + 1;
+                if (burst_err < 5) $display("%0t MON: %0d burst cycles on a line that should have none (vsync=%b mono=%b)", $time, b_n, line_vs, mon_mono);
+            end
+        end else begin
+            burst_lines = burst_lines + 1;
+            if (b_n != BURST_CYCLES || b_first < (NTSC_BURST_START * 8 + 5) * T_FCLK - T_PIN - 1.0
+                                    || b_first > (NTSC_BURST_START * 8 + 5) * T_FCLK - T_PIN + 1.0) begin
+                burst_err = burst_err + 1;
+                if (burst_err < 5) $display("%0t MON: burst of %0d cycles, first rising edge %0.1f ns after HSYNC (expected %0d cycles at %0.1f ns)",
+                                            $time, b_n, b_first, BURST_CYCLES, (NTSC_BURST_START * 8 + 5) * T_FCLK - T_PIN);
+            end
+        end
+    end
+    b_n = 0; t_hs_pin = $realtime;
+    #100 line_vs = ~vsync_p;                               // VSYNC (active low at the pin) for the line now starting
+end
+// CSYNC is HSYNC xor VSYNC, registered once in CPLD2, low for sync
+always @(posedge fclk) if (sysreset_n) begin
+    if ($time > 2000 && csync_n !== ~hv_q) begin
+        csync_err = csync_err + 1;
+        if (csync_err < 5) $display("%0t MON: CSYNC %b with HSYNC xor VSYNC %b", $time, csync_n, hv_q);
+    end
+    hv_q <= hsync_p ^ vsync_p;                             // both active low: the xor is the same
 end
 
 // ---- test bookkeeping --------------------------------------------------------------
@@ -470,12 +552,12 @@ task check_eq; input [31:0] got; input [31:0] exp; input [8*64:1] msg; begin
 end endtask
 
 // Expected length of a slot-aligned (RAM/IO) cycle as a function of the fast phase of
-// S0.  Derived from the slot schedule: AS is low 62 ns after S2; it is sampled at E4;
-// DTACK is seen at the following falling edge; the cycle ends at E0.
+// S0.  Derived from the slot schedule: AS is low a strobe delay and a pin delay after S2;
+// it is sampled at E4; DTACK is seen at the following falling edge; the cycle ends at E0.
 function integer exp_ram_clocks; input integer phase; begin
     case (phase)
     0: exp_ram_clocks = 4;      // serviced this slot, zero wait
-    2: exp_ram_clocks = 7;      // AS low after E4 -> next slot (architecture.md says 6)
+    2: exp_ram_clocks = 7;      // S2 is E4 itself, so AS is low after the decision -> next slot
     4: exp_ram_clocks = 6;      // next slot
     6: exp_ram_clocks = 5;      // serviced this slot, DTACK seen at E5
     default: exp_ram_clocks = -1;
@@ -525,6 +607,48 @@ task ps2_send_partial; input integer nbits; integer i; begin   // start + some d
     ps2_dat_drv = 1;
 end endtask
 
+
+// The keyboard's side of a host-to-device frame.  After the host's request (data low with
+// the clock released) it makes eleven clock pulses of 40 us low and 40 us high, takes a bit
+// from the data line at each of the first ten rising edges (eight data bits, parity, stop)
+// and pulls the data line low itself through the eleventh pulse: the acknowledge.
+reg [9:0] kbd_rx = 10'd0;
+reg       kbd_rx_done = 1'b0;
+event     kbd_rx_go;
+always @(kbd_rx_go) begin : kbd_rx_frame
+    integer j;
+    kbd_rx_done = 1'b0;
+    #500000;                                    // the keyboard starts clocking 0.5 ms after the request
+    for (j = 0; j < 11; j = j + 1) begin
+        ps2_clk_drv = 0;
+        #40000;
+        if (j < 10) kbd_rx[j] = ps2_dat;        // taken at the rising edge
+        ps2_clk_drv = 1;
+        #20000;
+        if (j == 9) ps2_dat_drv = 0;            // acknowledge, before the eleventh pulse
+        #20000;
+    end
+    ps2_dat_drv = 1;
+    kbd_rx_done = 1'b1;
+end
+
+// The BIOS's side (fw/kbd.c): clock low for 350 us, data low, clock released, then a new bit
+// about 10 us after each of the keyboard's falling edges.  GPIO bit 0 is the clock, bit 1 the data.
+task host_send_ps2; input [7:0] b; reg [9:0] bits; integer j; begin
+    bits = {1'b1, ~(^b), b};
+    cpu.write_word(io_addr(IO_GPIO_OFF), 16'h0002);
+    #350000;
+    cpu.write_word(io_addr(IO_GPIO_OFF), 16'h0000);
+    cpu.write_word(io_addr(IO_GPIO_OFF), 16'h0001);
+    -> kbd_rx_go;
+    for (j = 0; j < 10; j = j + 1) begin
+        @(negedge ps2_clk);
+        #10000;
+        cpu.write_word(io_addr(IO_GPIO_OFF), bits[j] ? 16'h0003 : 16'h0001);
+    end
+    @(negedge ps2_clk);                         // the eleventh pulse
+    #10000;
+end endtask
 
 // ---- the tests -------------------------------------------------------------------
 integer i, k, n;
@@ -774,8 +898,9 @@ initial begin
     cpu.read_word(io_addr(IO_INTEN_OFF));   check_eq(cpu.last_data, 16'h0000, "INTEN still reads 0 after write");
     check_eq(u2.inten, 4'hF, "INTEN written (4 bits)");
     cpu.write_word(io_addr(IO_INTEN_OFF), 16'h0000);
-    cpu.write_word(io_addr(IO_GPIO_OFF), 16'h001F);
-    check(led === 2'b11 && audio === 1'b0, "LEDs follow GPIO, audio does not (rev 5: bit 2 unused)");
+    cpu.write_word(io_addr(IO_GPIO_OFF), 16'hFFFF);
+    check(led === 2'b11 && audio === 1'b0, "LEDs follow GPIO, audio does not");
+    check_eq(u2.gpio, 6'h3F, "GPIO holds six bits (MONO is bit 2, HIRES bit 5)");
     cpu.read_word(io_addr(IO_AUDIO_OFF));   check_eq(cpu.last_data, 16'h0000, "AUDIO is write-only (reads 0)");
     cpu.read_word(io_addr(IO_GPIO_OFF));    check_eq(cpu.last_data, 16'h0000, "GPIO reads 0");
     cpu.write_word(io_addr(IO_GPIO_OFF), 16'h0000);        // pull PS/2 lines low, LEDs off
@@ -786,10 +911,8 @@ initial begin
     check(ps2_clk === 1'b1 && ps2_dat === 1'b1, "PS/2 lines released");
     cpu.write_word(24'hF0000C, 16'h000A);                  // former USERIO: ignored
     cpu.read_word(24'hF0000C);              check_eq(cpu.last_data, 16'h0000, "former USERIO offset ignores writes");
-    paljmp = 1;
     cpu.read_word(io_addr(IO_INTSTAT_OFF));
-    check(cpu.last_data[INTSTAT_PALJMP_BIT] == 1 && cpu.last_data[8] == 0 && cpu.last_data[INTSTAT_DUARTIRQ_BIT] == 0, "INTSTAT live pins (bit 8, ex SDMISO, reads 0)");
-    paljmp = 0;
+    check(cpu.last_data[12] == 0 && cpu.last_data[8] == 0 && cpu.last_data[INTSTAT_DUARTIRQ_BIT] == 0, "INTSTAT bits 12 (once PALJMP) and 8 (once SDMISO) read 0");
     // IO cycles are slot aligned like RAM
     cpu.read_word(24'h001000);
     for (k = 0; k < 4; k = k + 1) begin
@@ -826,22 +949,28 @@ initial begin
     end_test;
 
     // ------------------------------------------------------------------ 7
-    begin_test("one full NTSC frame: fetches, lines, syncs, pixel stream");
+    begin_test("one full frame: fetches, lines, syncs, luminance and chroma pins, burst");
     // put a recognisable pattern into line 5 of page 0 through the bus
     for (k = 0; k < 16; k = k + 1) cpu.write_word(FB0_ADDR + 5*320 + 2*k, {8'hE0 + k, 8'h03 + k});
     cpu.read_word(io_addr(IO_INTSTAT_OFF));
     cpu.write_word(io_addr(IO_INTSTAT_OFF), 16'hFFFF);     // clear VBLANK/HSYNC flags
     @(frame_start);
-    pix_check = 1;
+    pix_check = 1; burst_check = 1;
+    n_colour = 0; n_grey = 0; burst_lines = 0; noburst_lines = 0;
     @(frame_start);
-    pix_check = 0;
+    pix_check = 0; burst_check = 0;
     check_eq(fr_lines, NTSC_V_TOTAL, "lines per frame");
     check_eq(fr_active, NTSC_V_ACTIVE, "active lines (160 fetches each)");
     check_eq(fr_vsync_lines, NTSC_V_SYNC_END - NTSC_V_SYNC_START, "VSYNC lines");
     check_eq(fr_fetch_err, 0, "no line with a wrong fetch count");
     check_eq(fr_slot_err, 0, "every line has H_TOTAL slots");
     check_eq(fr_addr_err, 0, "every fetch address correct");
-    check_eq(fr_pix_err, 0, "every pixel matches SRAM contents");
+    check_eq(fr_pix_err, 0, "luminance and chroma pins match the SRAM contents on every fast clock");
+    check(n_colour > 100000 && n_grey > 100000, "pixels with and without colour were both checked");
+    check_eq(burst_err, 0, "burst: 10 cycles at the right place on every line outside VSYNC, none inside");
+    check_eq(burst_lines, NTSC_V_TOTAL - (NTSC_V_SYNC_END - NTSC_V_SYNC_START), "lines with a burst");
+    check_eq(noburst_lines, NTSC_V_SYNC_END - NTSC_V_SYNC_START, "VSYNC lines without one");
+    check_eq(csync_err, 0, "CSYNC is HSYNC xor VSYNC");
     check(hsync === 1'b1, "HSYNC pin idles high (active-low)");
     cpu.read_word(io_addr(IO_INTSTAT_OFF));
     check(cpu.last_data[INTSTAT_VBLANK_BIT] == 1, "VBLANK flag set during the frame");
@@ -860,40 +989,73 @@ initial begin
     end_test;
 
     // ------------------------------------------------------------------ 7b
-    begin_test("PAL soft switch: 312-line frame, 192-slot lines");
-    cpu.write_word(sw_addr(SW_PAL_OFF), 16'h0000);
-    #100; check(u1.pal_req === 1'b1 && u1.pal === 1'b0, "PAL requested, not yet in effect");
+    begin_test("GPIO.HIRES: 640 pixels a line as four nibbles a slot; GPIO.MONO: no burst, no chroma");
+    cpu.write_word(io_addr(IO_GPIO_OFF), 16'h0003 | (1 << GPIO_HIRES_BIT));
+    mon_hires = 1;
     @(frame_start);
-    #100; check(u1.pal === 1'b1, "PAL in effect at frame start");
+    pix_check = 1; burst_check = 1;
+    n_colour = 0; n_grey = 0; burst_lines = 0; noburst_lines = 0;
     @(frame_start);
-    check_eq(fr_lines, PAL_V_TOTAL, "PAL lines per frame");
-    check_eq(fr_active, PAL_V_ACTIVE, "PAL active lines");
-    check_eq(fr_vsync_lines, PAL_V_SYNC_END - PAL_V_SYNC_START, "PAL VSYNC lines");
-    check_eq(fr_slot_err, 0, "every PAL line has 192 slots");
-    check_eq(fr_addr_err, 0, "PAL fetch addresses correct");
-    cpu.write_word(sw_addr(SW_NTSC_OFF), 16'h0000);
-    @(frame_start);
-    #100; check(u1.pal === 1'b0, "back to NTSC");
+    pix_check = 0; burst_check = 0;
+    check_eq(fr_pix_err, 0, "640 wide: every nibble on the luminance pins, chroma pins steady in the picture");
+    check(n_colour == 0 && n_grey > 100000, "640 wide: no chroma in the picture");
+    check_eq(fr_addr_err, 0, "640 wide: the fetch is the same");
+    check_eq(burst_err, 0, "640 wide: the burst stays (it is MONO that removes it)");
+    check(burst_lines > 250, "640 wide: lines with a burst");
+    cpu.write_word(io_addr(IO_GPIO_OFF), 16'h0003 | (1 << GPIO_MONO_BIT));
+    mon_hires = 0; mon_mono = 1;
+    repeat (2) @(line_start);
+    pix_check = 1; burst_check = 1;
+    n_colour = 0; n_grey = 0; burst_lines = 0; noburst_lines = 0; k = mon_pix_err;
+    repeat (24) @(line_start);
+    pix_check = 0; burst_check = 0;
+    check_eq(mon_pix_err, k, "MONO: luminance as in colour, chroma pins steady");
+    check(n_colour == 0 && n_grey > 10000, "MONO: no chroma in the picture");
+    check_eq(burst_err, 0, "MONO: no burst");
+    check(burst_lines == 0 && noburst_lines >= 20, "MONO: lines without a burst were checked");
+    cpu.write_word(io_addr(IO_GPIO_OFF), 16'h0003);
+    mon_mono = 0;
+    repeat (2) @(line_start);
+    pix_check = 1; burst_check = 1; burst_lines = 0; k = mon_pix_err;
+    repeat (4) @(line_start);
+    pix_check = 0; burst_check = 0;
+    check(mon_pix_err == k && burst_err == 0 && burst_lines >= 3, "colour and burst are back when MONO is cleared");
     end_test;
 
     // ------------------------------------------------------------------ 8
-    begin_test("PS/2 frame -> PS2DATA/PS2RDY and IPL 2");
+    begin_test("PS/2 frame -> PS2DATA/PS2RDY and IPL 2, clock held until the read");
     cpu.write_word(io_addr(IO_INTEN_OFF), 1 << INTEN_PS2_BIT);
     ps2_send(8'h1C, 1);
     #1000;
     check_eq(~ipl_n & 3'b111, IRQ_PS2_LEVEL, "IPL = PS2 level after frame");
+    check(ps2_clk === 1'b0, "CPLD2 holds the keyboard clock low while the byte waits");
     cpu.read_word(io_addr(IO_INTSTAT_OFF));
     check(cpu.last_data[INTSTAT_PS2RDY_BIT] == 1, "PS2RDY set");
     check(cpu.last_data[INTSTAT_PS2ERR_BIT] == 0, "PS2ERR clear");
-    cpu.read_word(io_addr(IO_PS2DATA_OFF)); check_eq(cpu.last_data, 16'h001C, "PS2DATA");
+    check(cpu.last_data[INTSTAT_PS2CLK_BIT] == 0, "INTSTAT shows the clock held");
+    #300000;                                               // longer than the receiver's watchdog
+    check(ps2_clk === 1'b0 && u2.ps2_busy == 0, "still held, and the hold is not taken for a new frame");
+    cpu.read_word(io_addr(IO_PS2DATA_OFF)); check_eq(cpu.last_data, 16'h001C, "PS2DATA (read from the shifter; the parity bit of 0x1C is 0)");
     #200; check_eq(ipl_n, 3'b111, "IPL idle after PS2DATA read");
+    check(ps2_clk === 1'b1, "clock released by the PS2DATA read");
     cpu.read_word(io_addr(IO_INTSTAT_OFF));
     check(cpu.last_data[INTSTAT_PS2RDY_BIT] == 0, "PS2RDY cleared by read");
+    // parity is the host's to check: the parity bit is PS2DATA bit 8 and PS2ERR ignores it
+    ps2_send(8'hF0, 1);                                    // four ones: the parity bit is 1
+    #1000;
+    cpu.read_word(io_addr(IO_INTSTAT_OFF));
+    check(cpu.last_data[INTSTAT_PS2RDY_BIT] == 1 && cpu.last_data[INTSTAT_PS2ERR_BIT] == 0, "good frame: PS2RDY, no PS2ERR");
+    cpu.read_word(io_addr(IO_PS2DATA_OFF)); check_eq(cpu.last_data, 16'h01F0, "PS2DATA: parity bit 1 beside 0xF0");
     ps2_send(8'hF0, 0);                                    // bad parity
     #1000;
     cpu.read_word(io_addr(IO_INTSTAT_OFF));
-    check(cpu.last_data[INTSTAT_PS2RDY_BIT] == 1 && cpu.last_data[INTSTAT_PS2ERR_BIT] == 1, "PS2RDY and PS2ERR on bad parity");
-    cpu.read_word(io_addr(IO_PS2DATA_OFF)); check_eq(cpu.last_data, 16'h00F0, "PS2DATA of bad frame");
+    check(cpu.last_data[INTSTAT_PS2RDY_BIT] == 1 && cpu.last_data[INTSTAT_PS2ERR_BIT] == 0, "bad parity: PS2RDY and no PS2ERR (CPLD2 does not check)");
+    cpu.read_word(io_addr(IO_PS2DATA_OFF)); check_eq(cpu.last_data, 16'h00F0, "PS2DATA shows the wrong parity bit for the host to find");
+    ps2_send_frame({1'b0, 1'b0, 8'h1C, 1'b0});             // stop bit 0: a framing error
+    #1000;
+    cpu.read_word(io_addr(IO_INTSTAT_OFF));
+    check(cpu.last_data[INTSTAT_PS2RDY_BIT] == 1 && cpu.last_data[INTSTAT_PS2ERR_BIT] == 1, "PS2RDY and PS2ERR when the stop bit is 0");
+    cpu.read_word(io_addr(IO_PS2DATA_OFF)); check_eq(cpu.last_data, 16'h001C, "PS2DATA of the bad frame");
     cpu.write_word(io_addr(IO_INTSTAT_OFF), 1 << INTSTAT_PS2ERR_BIT);
     cpu.read_word(io_addr(IO_INTSTAT_OFF));
     check(cpu.last_data[INTSTAT_PS2ERR_BIT] == 0, "PS2ERR W1C");
@@ -903,8 +1065,49 @@ initial begin
     check(u2.ps2_busy == 0, "receiver reset by watchdog");
     ps2_send(8'hA7, 1);
     #1000;
-    cpu.read_word(io_addr(IO_PS2DATA_OFF)); check_eq(cpu.last_data, 16'h00A7, "byte after resync");
+    cpu.read_word(io_addr(IO_PS2DATA_OFF)); check_eq(cpu.last_data, 16'h00A7, "byte after resync (five ones: parity bit 0)");
+    #200; check(ps2_clk === 1'b1, "clock released at the end of the test");
     cpu.write_word(io_addr(IO_INTEN_OFF), 0);
+    end_test;
+
+    // ------------------------------------------------------------------ 8b
+    begin_test("host to keyboard: a byte bit-banged through GPIO, and what the receiver makes of it");
+    // the request alone (clock low for more than four lines) must leave the receiver idle
+    cpu.write_word(io_addr(IO_GPIO_OFF), 16'h0002);
+    #350000;
+    check(u2.ps2_busy == 0 && u2.f_ps2rdy == 0, "the host's clock-low request starts no frame");
+    cpu.write_word(io_addr(IO_GPIO_OFF), 16'h0003);
+    #100000;
+    for (n = 0; n < 2; n = n + 1) begin
+        w = n ? 16'h0000 : 16'h00ED;                           // set LEDs, then its data byte
+        host_send_ps2(w[7:0]);
+        check(ps2_dat === 1'b0, "the keyboard's acknowledge bit is on the data line");
+        cpu.write_word(io_addr(IO_GPIO_OFF), 16'h0003);
+        wait (kbd_rx_done);
+        #2000;
+        check_eq(kbd_rx[7:0], w[7:0], "the keyboard received the byte");
+        check(kbd_rx[8] == ~(^w[7:0]) && kbd_rx[9] == 1'b1, "with odd parity and a stop bit");
+        // CPLD2's receiver took the frame for one from the keyboard
+        check(ps2_dat === 1'b1, "data line released after the frame");
+        check(ps2_clk === 1'b0, "CPLD2 holds the clock: its receiver counted eleven edges");
+        cpu.read_word(io_addr(IO_INTSTAT_OFF));
+        check(cpu.last_data[INTSTAT_PS2RDY_BIT] == 1 && cpu.last_data[INTSTAT_PS2ERR_BIT] == 1,
+              "PS2RDY and PS2ERR are set (the acknowledge sits where a stop bit would)");
+        cpu.read_word(io_addr(IO_PS2DATA_OFF));                // the BIOS throws this byte away
+        cpu.write_word(io_addr(IO_INTSTAT_OFF), 1 << INTSTAT_PS2ERR_BIT);
+        #200;
+        check(ps2_clk === 1'b1, "reading PS2DATA lets the clock go");
+        cpu.read_word(io_addr(IO_INTSTAT_OFF));
+        check(cpu.last_data[INTSTAT_PS2RDY_BIT] == 0 && cpu.last_data[INTSTAT_PS2ERR_BIT] == 0, "flags clear");
+        // and the keyboard's reply arrives as any byte does
+        #100000;
+        ps2_send(8'hFA, 1);
+        #1000;
+        cpu.read_word(io_addr(IO_INTSTAT_OFF));
+        check(cpu.last_data[INTSTAT_PS2RDY_BIT] == 1 && cpu.last_data[INTSTAT_PS2ERR_BIT] == 0, "the keyboard's 0xFA is received");
+        cpu.read_word(io_addr(IO_PS2DATA_OFF)); check_eq(cpu.last_data, 16'h01FA, "PS2DATA = 0xFA with its parity bit");
+        #100000;
+    end
     end_test;
 
     // ------------------------------------------------------------------ 9
@@ -942,31 +1145,31 @@ initial begin
     // ------------------------------------------------------------------ 10b
     begin_test("AUDIO PDM shifter: 8 bits per line MSB first, repeats without a write, write replaces");
     // write just after the HSYNC leading edge (as the HSYNC ISR does), then sample the pin in
-    // the middle of each 192-clk24 bit period measured from the edge CPLD2 sees
+    // the middle of each step of STEP slots (8*STEP fast clocks) measured from that edge
     @(negedge hsync_p); t_hs = $time;
     cpu.write_word(io_addr(IO_AUDIO_OFF), 16'h00B1);
-    #(2*T_CLK24);
+    #(2*T_FCLK);
     check(audio === 1'b1, "bit 7 on the pin right after the write");
     for (k = 0; k < 8; k = k + 1) begin
-        #(t_hs + (96 + 192*k)*T_CLK24 - $time);
+        #(t_hs + (4*STEP + 8*STEP*k)*T_FCLK - $time);
         aud_got[7-k] = audio;
     end
-    check_eq(aud_got, 8'hB1, "line 1: pattern 0xB1 MSB first, one bit per 24 slots");
+    check_eq(aud_got, 8'hB1, "line 1: pattern 0xB1 MSB first, one bit per audio step");
     @(negedge hsync_p); t_hs = $time;                         // no write this line
     for (k = 0; k < 8; k = k + 1) begin
-        #(t_hs + (96 + 192*k)*T_CLK24 - $time);
+        #(t_hs + (4*STEP + 8*STEP*k)*T_FCLK - $time);
         aud_got[7-k] = audio;
     end
     check_eq(aud_got, 8'hB1, "line 2: byte repeats unchanged without a write");
     @(negedge hsync_p); t_hs = $time;
-    #(t_hs + (96 + 192*2)*T_CLK24 - $time);
+    #(t_hs + (4*STEP + 8*STEP*2)*T_FCLK - $time);
     check(audio === 1'b1, "line 3: bit 5 of 0xB1 before the replacing write");
     cpu.write_word(io_addr(IO_AUDIO_OFF), 16'h0040);          // mid-line write
-    #(2*T_CLK24);
+    #(2*T_FCLK);
     check(audio === 1'b0, "write replaces the register at once (bit 7 of 0x40)");
-    #(t_hs + (96 + 192*3)*T_CLK24 - $time);
+    #(t_hs + (4*STEP + 8*STEP*3)*T_FCLK - $time);
     check(audio === 1'b1, "shifting continues from the new byte (bit 6 of 0x40)");
-    #(t_hs + (96 + 192*4)*T_CLK24 - $time);
+    #(t_hs + (4*STEP + 8*STEP*4)*T_FCLK - $time);
     check(audio === 1'b0, "bit 5 of 0x40");
     cpu.write_word(io_addr(IO_AUDIO_OFF), 16'h0000);
     end_test;

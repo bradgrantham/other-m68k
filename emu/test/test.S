@@ -23,8 +23,8 @@
 	.equ RES_SDOCR,    RES_BASE+28     /* .l OCR */
 	.equ RES_SDDATA,   RES_BASE+32     /* 16 bytes: start of block 0 */
 	.equ RES_LINES0,   RES_BASE+48     /* .w lines per frame measured (NTSC) */
-	.equ RES_LINES1,   RES_BASE+50     /* .w ... after SW_PAL (312) */
-	.equ RES_LINES2,   RES_BASE+52     /* .w ... after SW_NTSC again (262) */
+	.equ RES_LINES1,   RES_BASE+50     /* .w ... measured again */
+	.equ RES_LINES2,   RES_BASE+52     /* .w ... and a third time */
 	.equ RES_SRA0,     RES_BASE+54     /* .b SRA right after enabling RX+TX (0x0C) */
 	.equ RES_SRA1,     RES_BASE+55     /* .b SRA after two back-to-back TBA writes (0x00) */
 	.equ RES_SRARX,    RES_BASE+56     /* .b SRA after 6 bytes arrived unread (0x13) */
@@ -245,15 +245,11 @@ wait3:	cmp.l	#3,RES_VBLANKS
 	move.b	#IMR_RXRDYA_MASK,DUART_IMR_ADDR	/* timer interrupts off */
 	tst.b	DUART_STOP_CTR_ADDR
 
-	/* ---- Soft switches: measure lines per frame in NTSC, PAL, NTSC ---- */
+	/* ---- Lines per frame, measured three times (there is one timing table) ---- */
 	bsr	count_lines
 	move.w	%d0,RES_LINES0
-	move.w	#0,SW_PAL_ADDR
-	bsr	count_lines			/* straddles the switch */
 	bsr	count_lines
 	move.w	%d0,RES_LINES1
-	move.w	#0,SW_NTSC_ADDR
-	bsr	count_lines
 	bsr	count_lines
 	move.w	%d0,RES_LINES2
 	move.w	#0,SW_PAGE1_ADDR		/* exercise the page switch too */
@@ -276,7 +272,7 @@ idle:	stop	#0x2000				/* VBLANK keeps counting */
 /* ---------------------------------------------------------------------- */
 /* count_lines: d0.l = number of HSYNC flags between two VBLANK flags, i.e.
  * the lines per frame (262 NTSC, 312 PAL).  Polls with interrupts masked
- * (the loop is ~50 clocks, a line is 764).  Clobbers d1. */
+ * (the loop is ~50 clocks, a line is 912).  Clobbers d1. */
 count_lines:
 	move.w	#0x2700,%sr
 	move.w	#INTSTAT_VBLANK_MASK+INTSTAT_HSYNC_MASK,IO_INTSTAT_ADDR

@@ -68,6 +68,7 @@ def gen_hw_h(d):
         A("\n/* ---- audio output filter (spec \"audio\"): first-order RC after the PDM pin ---- */")
         A("#define AUDIO_LP_R_OHM %d" % d["audio"]["lowpass_r_ohm"])
         A("#define AUDIO_LP_C_NF %d" % d["audio"]["lowpass_c_nf"])
+    A("#define AUDIO_PDM_STEP_SLOTS %d   /* bus slots between rotations of the PDM shifter; the eighth step of a line is cut at HSYNC */" % d["audio"]["pdm_step_slots"])
     if "joystick" in d:
         jy = d["joystick"]
         A("\n/* ---- joystick / paddle port on the DUART's IP/OP pins (spec \"joystick\") ---- */")
@@ -97,7 +98,10 @@ def gen_hw_h(d):
     for i, p in enumerate(v["pages"]):
         A("#define FB_PAGE%d_ADDR %sUL" % (i, hx(p)))
     A("#define FB_SIZE (VIDEO_BYTES_PER_LINE * VIDEO_HEIGHT)")
-    A("#define RGB332(r, g, b) ((uint8_t)((((r) >> 5) << 5) | (((g) >> 5) << 2) | ((b) >> 6)))")
+    assert v["format"] == "HSL314", "the pixel macro below is for the HSL314 format"
+    A("#define HSL(h, s, l) ((uint8_t)(((h) << 5) | ((s) << 4) | (l)))   /* a pixel: hue 0..7, saturation 0..1, luminance 0..15 */")
+    A("#define VIDEO_HIRES_WIDTH %d   /* with GPIO_HIRES: this many pixels a line, VIDEO_HIRES_BPP bits each, luminance only */" % v["hires_width"])
+    A("#define VIDEO_HIRES_BPP %d" % v["hires_bpp"])
     for std, t in v["timing"].items():
         S = std.upper()
         for k in ("line_clocks", "h_active", "h_front", "h_sync", "h_back", "lines", "v_active", "v_bottom", "v_sync", "v_top"):
@@ -291,6 +295,16 @@ def gen_vh(d):
         assert t["line_clocks"] % sc == 0 and t["h_active"] % sc == 0 and t["h_front"] % sc == 0 and t["h_sync"] % sc == 0 and t["h_back"] % sc == 0, "horizontal timing must be slot multiples"
         assert t["h_active"] + t["h_front"] + t["h_sync"] + t["h_back"] == t["line_clocks"]
         assert t["v_active"] + t["v_bottom"] + t["v_sync"] + t["v_top"] == t["lines"]
+        # The colour burst: CPLD2 makes it from its audio step counter, which counts slots from
+        # the leading edge of HSYNC.  It starts at burst_start_slots and ends with the first step.
+        step, bs, total = d["audio"]["pdm_step_slots"], t["burst_start_slots"], t["line_clocks"] // sc
+        assert 7 * step < total <= 8 * step, "a line must hold seven whole audio steps and part of an eighth"
+        assert step <= 32, "CPLD2's audio step counter is five bits"
+        assert bs >= t["h_sync"] // sc + 1, "the burst must start after the end of HSYNC"
+        assert 8 <= step - bs <= 11, "the burst must be 8 to 11 subcarrier cycles"
+        assert (t["h_sync"] + t["h_back"]) // sc > step, "the burst must end before the picture starts"
+        A("localparam [4:0] %s_BURST_START = 5'd%d; // slots after the leading edge of HSYNC; the burst ends with the first audio step" % (S, bs))
+    A("localparam [4:0] AUDIO_PDM_STEP_SLOTS = 5'd%d; // slots between rotations of the PDM shifter" % d["audio"]["pdm_step_slots"])
     A("")
     for blk_name, blk in d["registers"].items():
         if blk["width"] != 16:

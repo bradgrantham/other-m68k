@@ -1,14 +1,14 @@
 {
   "board": {
     "name": "Griffin Jr.",
-    "revision": 12,
-    "cpu": "MC68000P12",
-    "osc_hz": 24000000,
-    "cpu_clock_hz": 12000000,
+    "revision": 13,
+    "cpu": "MC68HC000P16",
+    "osc_hz": 28636364,
+    "cpu_clock_hz": 14318182,
     "cpu_clock_div": 2,
     "slot_fast_clocks": 8,
     "slot_cpu_clocks": 4,
-    "desc": "68000 SBC: 1 MB SRAM, 1 MB flash ROM window (256 KB BIOS image + 768 KB FAT12 volume), memory-mapped 320x240x8 composite and S-video colour framebuffer that time-slices the SRAM with the CPU, PS/2 keyboard, Atari joystick/paddle port on the DUART's I/O pins, bit-banged SD, 68681 DUART serial (two FTDI headers), 8-bit PDM audio (one byte per video line shifted out by CPLD2)."
+    "desc": "68000 SBC: 1 MB SRAM, 1 MB flash ROM window (256 KB BIOS image + 768 KB FAT12 volume), memory-mapped 320x240 composite colour framebuffer of hue/saturation/luminance bytes, with a 640x240 mode of 16 greys, made without a video encoder chip and time-slicing the SRAM with the CPU; 28.636 MHz oscillator (8 x the NTSC colour subcarrier, so one bus slot is one subcarrier cycle) and a 14.318 MHz CPU; PS/2 keyboard, Atari joystick/paddle port on the DUART's I/O pins, bit-banged SD, 68681 DUART serial (two FTDI headers), 8-bit PDM audio (one byte per video line shifted out by CPLD2). This is board revision 2, planned and not yet built (docs/rev2-plan.md); the board that was built, rev C3 (24 MHz, RGB332, AD724 encoder), is the git tag rev-c3."
   },
   "memory_map": [
     {
@@ -107,8 +107,8 @@
     "width": 320,
     "height": 240,
     "bpp": 8,
-    "format": "RGB332",
-    "pixel_desc": "bits 7..5 red, 4..2 green, 1..0 blue. Byte at the even (upper, D15..D8) address is the left pixel of the word.",
+    "format": "HSL314",
+    "pixel_desc": "bits 7..5 hue (the phase of the chroma square wave: hue n leads the colour burst by n eighths of a subcarrier cycle), bit 4 saturation (0 = grey, 1 = colour), bits 3..0 luminance. Byte at the even (upper, D15..D8) address is the left pixel of the word. With GPIO.HIRES set a byte is two pixels of four bits, luminance only, the high nibble on the left: 640 pixels a line in the same 320 bytes. GPIO.MONO removes the colour burst and the chroma.",
     "bytes_per_line": 320,
     "pages": [
       "0x0ED400",
@@ -116,38 +116,28 @@
     ],
     "pixel_clocks": 2,
     "progressive": true,
-    "encoder": "AD724 (RGB in, composite out). Standard (NTSC/PAL) fixed by two pull resistors (STND, PALJMP) plus the matching subcarrier crystal; the CPLD timing table is selected by soft switch; jumper state readable in INTSTAT.PALJMP. Board rev C2 also brings the AD724's LUMA and CRMA outputs, each through 220 uF and 75 ohm like the composite output, to an S-video mini-DIN 4 (J10: 1 GND, 2 GND, 3 Y, 4 C); the three outputs are driven at once.",
+    "encoder": "None. CPLD2 drives four luminance pins into a resistor DAC, three chroma pins (a square wave at the subcarrier frequency, its inverse, or a steady level, in combinations that all have the same mean) and composite sync. NTSC only.",
     "timing": {
       "ntsc": {
-        "line_clocks": 764,
+        "line_clocks": 912,
         "h_active": 640,
-        "h_front": 16,
-        "h_sync": 56,
-        "h_back": 52,
+        "h_front": 80,
+        "h_sync": 68,
+        "h_back": 124,
         "lines": 262,
         "v_active": 240,
         "v_bottom": 3,
         "v_sync": 3,
         "v_top": 16,
-        "desc": "12 MHz CPU clocks per line; 191 slots of 4 clocks. 15.707 kHz / 59.95 Hz, non-interlaced ('240p')."
-      },
-      "pal": {
-        "line_clocks": 768,
-        "h_active": 640,
-        "h_front": 16,
-        "h_sync": 56,
-        "h_back": 56,
-        "lines": 312,
-        "v_active": 240,
-        "v_bottom": 30,
-        "v_sync": 3,
-        "v_top": 39,
-        "desc": "192 slots of 4 clocks. 15.625 kHz / 50.08 Hz, non-interlaced; 240 active lines letterboxed."
+        "burst_start_slots": 19,
+        "desc": "14.318 MHz CPU clocks per line; 228 slots of 4 clocks, which is 228 subcarrier cycles. 15.700 kHz / 59.92 Hz, non-interlaced ('240p'). The colour burst starts burst_start_slots slots after the leading edge of HSYNC and runs to the end of the first audio step (audio.pdm_step_slots), one subcarrier cycle a slot: 10 cycles."
       }
     },
     "line_origin": "Horizontal count 0 = first active pixel; vertical count 0 = first active line. The VBLANK interrupt flag sets at the leading edge of vertical sync (line v_active + v_bottom), not at the end of active video.",
     "slot_clocks": 4,
-    "timing_note": "All horizontal quantities are CPU clocks and are multiples of the 4-clock slot, so the active region never jitters against the slot grid. Video fetches one 16-bit word (two pixels) per slot during the active region."
+    "timing_note": "All horizontal quantities are CPU clocks and are multiples of the 4-clock slot, so the active region never jitters against the slot grid. Video fetches one 16-bit word (two pixels) per slot during the active region.",
+    "hires_width": 640,
+    "hires_bpp": 4
   },
   "registers": {
     "io": {
@@ -185,7 +175,7 @@
             {
               "name": "PS2ERR",
               "bit": 5,
-              "desc": "PS/2 framing/parity error on last byte. W1C.",
+              "desc": "The stop bit of the last PS/2 frame was not 1 (a framing error). Parity is not checked in CPLD2: the parity bit is PS2DATA.PARITY and the host checks it. W1C.",
               "w1c": true
             },
             {
@@ -202,11 +192,6 @@
               "name": "PS2DAT",
               "bit": 10,
               "desc": "Live level of PS/2 data line."
-            },
-            {
-              "name": "PALJMP",
-              "bit": 12,
-              "desc": "1 = board built for PAL (PALJMP pulled high); rev B pulls it low (NTSC)."
             },
             {
               "name": "VSYNCPIN",
@@ -298,7 +283,7 @@
           "offset": 6,
           "access": "w",
           "reset": "0x0003",
-          "desc": "Misc outputs (write-only, reads 0). PS/2 lines are open-drain: 1 releases the line (read it via INTSTAT), 0 pulls it low. Bit 2 is unused since revision 5 (audio moved to the AUDIO register) and must be written 0.",
+          "desc": "Misc outputs (write-only, reads 0). PS/2 lines are open-drain: 1 releases the line (read it via INTSTAT), 0 pulls it low. Bits 2 and 5 select the video mode.",
           "fields": [
             {
               "name": "PS2CLK",
@@ -319,6 +304,16 @@
               "name": "LED1",
               "bit": 4,
               "desc": "Diagnostic LED 1 (1 = on)."
+            },
+            {
+              "name": "MONO",
+              "bit": 2,
+              "desc": "1 = no colour burst and no chroma: a monochrome picture."
+            },
+            {
+              "name": "HIRES",
+              "bit": 5,
+              "desc": "1 = 640 pixels a line, four bits each, luminance only (see video.pixel_desc). The burst stays under MONO."
             }
           ]
         },
@@ -326,13 +321,18 @@
           "name": "PS2DATA",
           "offset": 8,
           "access": "r",
-          "desc": "Last PS/2 byte received (bits 7..0). Reading clears INTSTAT.PS2RDY.",
+          "desc": "Last PS/2 byte received (bits 7..0) and its parity bit (bit 8). Reading clears INTSTAT.PS2RDY. CPLD2 holds the keyboard's clock low from the stop bit until this register is read, so the keyboard keeps its next byte until then. A byte the host clocks out to the keyboard through GPIO.PS2CLK and GPIO.PS2DAT passes the receiver too: it sets PS2RDY and PS2ERR and the clock is held, so whoever sent it reads this register and clears PS2ERR afterwards (the BIOS does, in fw/kbd.c).",
           "fields": [
             {
               "name": "DATA",
               "bit": 0,
               "width": 8,
               "desc": "Received scan code byte."
+            },
+            {
+              "name": "PARITY",
+              "bit": 8,
+              "desc": "The parity bit of the frame as received. A good frame has an odd number of ones in bits 8..0; the host checks this (CPLD2 does not, from glue revision 3)."
             }
           ]
         },
@@ -341,7 +341,7 @@
           "offset": 10,
           "access": "w",
           "reset": "0x0000",
-          "desc": "PDM audio shifter (write-only, reads 0). The low byte is loaded into an 8-bit rotating shift register whose bit 7 drives the audio pin. CPLD2 rotates it left one place at the leading edge of HSYNC and then every 24 bus slots (192 CLK24 cycles = 96 CPU clocks), i.e. 8 bits per video line, bit 7 first, ~126 kHz PDM; the rotation is resynchronised to HSYNC so it never drifts. Because the register rotates rather than shifting in zeros, a line without a write repeats the previous byte. Write once per line from the HSYNC interrupt, as early in the line as possible; the write replaces the register immediately. The bit pattern is a pulse-density code: the fraction of 1 bits sets the output level (0x00 silence/low, 0xAA or 0x55 mid-level, 0xFF high). The BIOS encodes 8-bit unsigned samples into patterns with a first-order sigma-delta table (the SDK's pdm_encode; the BIOS streams them with audio_start/audio_next/audio_last); a program may also write patterns directly. Writing 0x00 or 0xFF for whole lines and toggling between them gives the old 1-bit behaviour.",
+          "desc": "PDM audio shifter (write-only, reads 0). The low byte is loaded into an 8-bit rotating shift register whose bit 7 drives the audio pin. CPLD2 rotates it left one place at the leading edge of HSYNC and then every 29 bus slots (116 CPU clocks), i.e. 8 bits per video line, bit 7 first, ~123 kHz PDM (a line is 228 slots, so the eighth bit of a line lasts 25 slots, not 29); the rotation is resynchronised to HSYNC so it never drifts. Because the register rotates rather than shifting in zeros, a line without a write repeats the previous byte. Write once per line from the HSYNC interrupt, as early in the line as possible; the write replaces the register immediately. The bit pattern is a pulse-density code: the fraction of 1 bits sets the output level (0x00 silence/low, 0xAA or 0x55 mid-level, 0xFF high). The BIOS encodes 8-bit unsigned samples into patterns with a first-order sigma-delta table (the SDK's pdm_encode; the BIOS streams them with audio_start/audio_next/audio_last); a program may also write patterns directly. Writing 0x00 or 0xFF for whole lines and toggling between them gives the old 1-bit behaviour.",
           "fields": [
             {
               "name": "PATTERN",
@@ -355,8 +355,8 @@
           "name": "ID",
           "offset": 14,
           "access": "r",
-          "reset": "0x6802",
-          "desc": "Board/glue identification: 0x68 in the upper byte, CPLD2 logic revision in the lower byte (2 = DUART board).",
+          "reset": "0x6804",
+          "desc": "Board/glue identification: 0x68 in the upper byte, CPLD2 logic revision in the lower byte. 2 = the rev C3 board as built (PS/2 parity checked in CPLD2); 3 = the rev C3 board with PS/2 parity left to the host (PS2DATA.PARITY); 4 = board revision 2.",
           "fields": [
             {
               "name": "REV",
@@ -390,18 +390,6 @@
           "offset": 2,
           "access": "w",
           "desc": "Display framebuffer page 1 (0x0DA800) starting next frame."
-        },
-        {
-          "name": "NTSC",
-          "offset": 4,
-          "access": "w",
-          "desc": "Select NTSC (262-line) timing table. Default at reset."
-        },
-        {
-          "name": "PAL",
-          "offset": 6,
-          "access": "w",
-          "desc": "Select PAL (312-line) timing table."
         }
       ]
     },
@@ -864,7 +852,7 @@
       "level": 1,
       "name": "VBLANK",
       "source": "INTSTAT.VBLANK & INTEN.VBLANK",
-      "desc": "Leading edge of vertical sync, ~60 Hz (NTSC) / 50 Hz (PAL)."
+      "desc": "Leading edge of vertical sync, 59.92 Hz."
     },
     {
       "level": 2,
@@ -943,8 +931,9 @@
     "enabled": true,
     "lowpass_r_ohm": 1000,
     "lowpass_c_nf": 33,
-    "lowpass_desc": "First-order RC after the PDM pin (R 1 k, C 33 nF since board rev C1: 4.8 kHz corner; rev B4 had 10 nF). The emulator models exactly this RC on the pin waveform before it samples the result at 48 kHz, so what it plays and writes to --audio-wav is what the jack carries before the divider; without the filter the 63 kHz idle tone and the sigma-delta noise above 24 kHz would alias into the audio band.",
-    "desc": "AUDIO register -> 8-bit rotating PDM shifter in CPLD2 (8 bits per video line, ~126 kHz) -> 1 k / 33 nF RC low-pass (board rev C1; rev B4 has 10 nF) -> 10 k : 2.2 k divider -> 10 uF DC-blocking cap -> 3.5mm jack. Sampled audio: the program hands the BIOS buffers of PDM pattern bytes (audio_start / audio_next / audio_last, AUDIO_NBUF buffers of up to AUDIO_BUF_MAX bytes, producer/consumer, optionally blocking so the program is paced to the line rate); the BIOS HSYNC interrupt writes one byte per line (15.7 kHz NTSC, 15.6 kHz PAL) and does no other per-sample work. Encoding 8-bit unsigned samples (128 = silence) into patterns is the program's job, normally through the SDK's pdm_init/pdm_encode (first-order sigma-delta, 8-bit accumulator x 7-bit sample table built in RAM). The pattern of a line is repeated by the hardware if no new byte arrives. Beeps: write 0x00/0xFF patterns at the tone rate. Idle level: the mid pattern 0xAA (50 % density) so starting and stopping playback does not click."
+    "pdm_step_slots": 29,
+    "lowpass_desc": "First-order RC after the PDM pin (R 1 k, C 33 nF since board rev C1: 4.8 kHz corner; rev B4 had 10 nF). The emulator models exactly this RC on the pin waveform before it samples the result at 48 kHz, so what it plays and writes to --audio-wav is what the jack carries before the divider; without the filter the 62 kHz idle tone and the sigma-delta noise above 24 kHz would alias into the audio band.",
+    "desc": "AUDIO register -> 8-bit rotating PDM shifter in CPLD2 (8 bits per video line, ~123 kHz) -> 1 k / 33 nF RC low-pass (board rev C1; rev B4 has 10 nF) -> 10 k : 2.2 k divider -> 10 uF DC-blocking cap -> 3.5mm jack. Sampled audio: the program hands the BIOS buffers of PDM pattern bytes (audio_start / audio_next / audio_last, AUDIO_NBUF buffers of up to AUDIO_BUF_MAX bytes, producer/consumer, optionally blocking so the program is paced to the line rate); the BIOS HSYNC interrupt writes one byte per line (15.7 kHz) and does no other per-sample work. Encoding 8-bit unsigned samples (128 = silence) into patterns is the program's job, normally through the SDK's pdm_init/pdm_encode (first-order sigma-delta, 8-bit accumulator x 7-bit sample table built in RAM). The pattern of a line is repeated by the hardware if no new byte arrives. Beeps: write 0x00/0xFF patterns at the tone rate. Idle level: the mid pattern 0xAA (50 % density) so starting and stopping playback does not click."
   },
   "joystick": {
     "connector": "J12, DE-9 male (board rev C3), Atari pinout: 1 up, 2 down, 3 left, 4 right, 5 paddle B pot, 6 fire, 7 +5 V (200 mA polyfuse), 8 GND, 9 paddle A pot. Shell to GND. Atari paddle buttons: paddle A's on pin 4 (right), paddle B's on pin 3 (left).",
@@ -1359,7 +1348,7 @@
           "cb"
         ]
       ],
-      "desc": "Install a function called from the HSYNC interrupt once per video line (15.7 kHz NTSC) in supervisor mode; it takes over the AUDIO register (the buffer stream of audio_start/next/last is not serviced while a callback is installed, and audio_start fails while one is) and should write one PDM pattern per call. NULL disables."
+      "desc": "Install a function called from the HSYNC interrupt once per video line (15.7 kHz) in supervisor mode; it takes over the AUDIO register (the buffer stream of audio_start/next/last is not serviced while a callback is installed, and audio_start fails while one is) and should write one PDM pattern per call. NULL disables."
     },
     {
       "num": 30,
@@ -1371,7 +1360,7 @@
           "bufsize"
         ]
       ],
-      "desc": "Begin streaming PDM pattern bytes to the AUDIO register, one byte per video line (15.7 kHz NTSC, 15.6 kHz PAL). The BIOS owns AUDIO_NBUF buffers of AUDIO_BUF_MAX bytes; bufsize (1..AUDIO_BUF_MAX) is how many bytes of each the program will fill and the hardware will play. Resets the stream (anything queued is dropped, the output goes to the idle pattern) and returns the first buffer to fill. Non-blocking. Returns NULL if bufsize is out of range or an audio callback is installed. The bytes are raw hardware patterns: encode samples with the SDK's pdm_encode (first-order sigma-delta) or write patterns directly. Playback starts at the first audio_next. The buffer is BIOS RAM below user RAM; sys_read may still write into it while the stream is open."
+      "desc": "Begin streaming PDM pattern bytes to the AUDIO register, one byte per video line (15.7 kHz). The BIOS owns AUDIO_NBUF buffers of AUDIO_BUF_MAX bytes; bufsize (1..AUDIO_BUF_MAX) is how many bytes of each the program will fill and the hardware will play. Resets the stream (anything queued is dropped, the output goes to the idle pattern) and returns the first buffer to fill. Non-blocking. Returns NULL if bufsize is out of range or an audio callback is installed. The bytes are raw hardware patterns: encode samples with the SDK's pdm_encode (first-order sigma-delta) or write patterns directly. Playback starts at the first audio_next. The buffer is BIOS RAM below user RAM; sys_read may still write into it while the stream is open."
     },
     {
       "num": 31,
@@ -1627,7 +1616,6 @@
       "ATTR_READONLY": 2,
       "ATTR_HIDDEN": 4,
       "VIDEO_STD_NTSC": 0,
-      "VIDEO_STD_PAL": 1,
       "E_NOENT": -2,
       "E_ACCES": -13,
       "E_FAULT": -14,
@@ -1666,7 +1654,7 @@
       "role": "MMU: CPU clock divider, address decode, ROM overlay, flash read/write strobes, DTACK/BERR/VPA, SRAM address mux and strobes, video address counter, H/V timing, soft switches, DUART chip select (DTACK released during DUART cycles)",
       "signals": {
         "inputs": [
-          "CLK24",
+          "FCLK",
           "SYSRESET",
           "A1..A23",
           "AS",
@@ -1697,10 +1685,10 @@
     },
     "cpld2": {
       "part": "ATF1508AS-7JX84",
-      "role": "I/O and shifter: video word latch and RGB332 pixel output, interrupt controller (incl. DUART IRQ), PS/2 receiver, 4-bit SD card lines (open drain, read back), GPIO bits, 8-bit PDM audio shifter, registers, upper SRAM address bits MA17..MA18 (CPU A18..A19 in the CPU half of each slot, the framebuffer page bits during the video fetch)",
+      "role": "I/O and shifter: video word latch and the video outputs (luminance, chroma and composite sync from a hue/saturation/luminance pixel; the 640-wide mode), interrupt controller (incl. DUART IRQ), PS/2 receiver, 4-bit SD card lines (open drain, read back), GPIO bits, 8-bit PDM audio shifter, registers, upper SRAM address bits MA17..MA18 (CPU A18..A19 in the CPU half of each slot, the framebuffer page bits during the video fetch)",
       "signals": {
         "inputs": [
-          "CLK24",
+          "FCLK",
           "SYSRESET",
           "A1..A3",
           "A18",
@@ -1711,7 +1699,6 @@
           "DE",
           "HSYNC",
           "VSYNC",
-          "PALJMP",
           "NMIBTN",
           "DUART_IRQ"
         ],
@@ -1727,14 +1714,9 @@
           "IPL0",
           "IPL1",
           "IPL2",
-          "R2",
-          "R1",
-          "R0",
-          "G2",
-          "G1",
-          "G0",
-          "B1",
-          "B0",
+          "LUMA0..LUMA3",
+          "CHROMA0..CHROMA2",
+          "CSYNC",
           "AUDIO",
           "LED0",
           "LED1",

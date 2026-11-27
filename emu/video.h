@@ -34,6 +34,12 @@ uint16_t video_live_pins(void);
 /* Convert the displayed framebuffer page to ARGB (end of active video). */
 void video_render(void);
 
+/* The last rendered frame: video_out_width() x VIDEO_HEIGHT ARGB pixels (always 640 wide,
+ * whichever mode is on).  video_screenshot() writes it as
+ * a binary PPM; returns 0 or -1. */
+int  video_out_width(void);
+int  video_screenshot(const char *path);
+
 /* Show the rendered frame and update the window title.  Returns 0, or -1 if
  * there is no window. */
 int  video_present(void);

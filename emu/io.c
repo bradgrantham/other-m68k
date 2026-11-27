@@ -31,6 +31,7 @@
 #include "duart.h"
 #include "sdcard.h"
 #include "audio.h"
+#include "ps2.h"
 
 static uint16_t flags;          /* INTSTAT bits that are flags */
 static uint16_t inten;
@@ -40,16 +41,15 @@ static uint16_t ps2data;
 static int nmi_held;
 static int cur_ipl = -1;
 static int pending_page;
-static int pending_pal;
 
 #define FLAG_MASK (INTSTAT_VBLANK | INTSTAT_HSYNC | INTSTAT_PS2RDY | INTSTAT_PS2ERR)
 #define W1C_MASK  (INTSTAT_VBLANK | INTSTAT_HSYNC | INTSTAT_PS2ERR)
 #define INTEN_MASK (INTEN_VBLANK | INTEN_HSYNC | INTEN_PS2 | INTEN_DUART)
 #define SDIO_OUT_MASK (SDIO_DAT3 | SDIO_CLK | SDIO_CMD | SDIO_DAT0 | SDIO_DAT1 | SDIO_DAT2)
-#define GPIO_MASK (GPIO_PS2CLK | GPIO_PS2DAT | GPIO_LED0 | GPIO_LED1)   /* bit 2 retired in rev 5 */
+#define GPIO_MASK (GPIO_PS2CLK | GPIO_PS2DAT | GPIO_LED0 | GPIO_LED1 | GPIO_MONO | GPIO_HIRES)
 
 /* PDM audio shifter */
-#define PDM_BIT_CLOCKS (24 * SLOT_CPU_CLOCKS)   /* 96 CPU clocks per bit, 8 bits per line */
+#define PDM_BIT_CLOCKS (AUDIO_PDM_STEP_SLOTS * SLOT_CPU_CLOCKS)   /* CPU clocks per bit, 8 bits per line (the last is cut at HSYNC) */
 static uint8_t  pdm_reg;
 static uint64_t pdm_line;       /* start cycle of the current line (HSYNC leading edge) */
 static int      pdm_k;          /* timed rotations applied so far in this line (0..7) */
@@ -70,7 +70,6 @@ void io_reset(void)
     gpio = IO_GPIO_RESET;
     ps2data = 0;
     pending_page = 0;
-    pending_pal = 0;
     cur_ipl = -1;
     pdm_reg = 0;
     pdm_k = 0;
@@ -126,9 +125,11 @@ void io_set_nmi(int held)
     io_update_ipl();
 }
 
-void io_ps2_deliver(uint8_t byte, int frame_error)
+/* data9: the byte in bits 7..0 and the frame's parity bit in bit 8 (PS2DATA.PARITY).
+ * frame_error: the stop bit was not 1.  CPLD2 does not check parity; the host does. */
+void io_ps2_deliver(uint16_t data9, int frame_error)
 {
-    ps2data = byte;
+    ps2data = data9 & 0x1FF;
     flags |= INTSTAT_PS2RDY;
     if (frame_error)
         flags |= INTSTAT_PS2ERR;
@@ -150,10 +151,6 @@ int io_pending_page(void)
     return pending_page;
 }
 
-int io_pending_pal(void)
-{
-    return pending_pal;
-}
 
 /* ---- registers ---------------------------------------------------------- */
 
@@ -164,14 +161,13 @@ static uint16_t intstat_value(void)
         v |= INTSTAT_DUARTIRQ;
     if (nmi_held)
         v |= INTSTAT_NMIBTN;
-    /* PS/2 lines are open-drain with pull-ups: high unless the GPIO drives
-     * them low (the keyboard is idle between frames). */
-    if (gpio & GPIO_PS2CLK)
+    /* PS/2 lines are open-drain with pull-ups: high unless something drives them low.
+     * The clock: GPIO, CPLD2 while a received byte waits to be read, or the keyboard
+     * while it clocks a byte in from the host.  The data: GPIO or the keyboard. */
+    if ((gpio & GPIO_PS2CLK) && !(flags & INTSTAT_PS2RDY) && ps2_dev_clk(emu_cycles()))
         v |= INTSTAT_PS2CLK;
-    if (gpio & GPIO_PS2DAT)
+    if ((gpio & GPIO_PS2DAT) && ps2_dev_dat(emu_cycles()))
         v |= INTSTAT_PS2DAT;
-    if (opts.pal_jumper)
-        v |= INTSTAT_PALJMP;
     v |= video_live_pins();
     return v;
 }
@@ -217,7 +213,10 @@ static uint16_t lane_merge(uint16_t old, uint16_t val, int lanes)
 
 static void gpio_write(uint16_t val)
 {
-    gpio = val & GPIO_MASK;
+    val &= GPIO_MASK;
+    if ((val ^ gpio) & (GPIO_PS2CLK | GPIO_PS2DAT))
+        ps2_host_lines(emu_cycles(), (val & GPIO_PS2CLK) != 0, (val & GPIO_PS2DAT) != 0);
+    gpio = val;
 }
 
 /* ---- PDM audio shifter ----------------------------------------------------- */
@@ -313,7 +312,5 @@ void io_switch_write(uint32_t offset)
     switch (offset & 6) {
     case SW_PAGE0_OFFSET: pending_page = 0; break;
     case SW_PAGE1_OFFSET: pending_page = 1; break;
-    case SW_NTSC_OFFSET:  pending_pal = 0;  break;
-    case SW_PAL_OFFSET:   pending_pal = 1;  break;
     }
 }

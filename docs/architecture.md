@@ -7,22 +7,22 @@ this file explains the mechanism. If the two disagree, fix the spec and regenera
 ## 1. Block diagram
 
 ```
-                 24 MHz osc
+             28.636 MHz osc (8 x the NTSC colour subcarrier): FCLK
                      |
    +-----------------v------------------+        +-----------------------------+
    |  CPLD1  "MMU"  (ATF1508AS)         |        |  CPLD2  "I/O + shifter"     |
-   |  /2 -> CPUCLK (12 MHz)             | LATCH  |  (ATF1508AS)                |
-   |  decode, overlay, DTACK/BERR/VPA   |------->|  video word latch -> RGB332 |--> 8 R-DACs --> AD724 --> composite
+   |  /2 -> CPUCLK (14.318 MHz)         | LATCH  |  (ATF1508AS)                |
+   |  decode, overlay, DTACK/BERR/VPA   |------->|  video word latch -> LUMA0..3, CHROMA0..2, CSYNC --> resistors --> composite
    |  SRAM addr mux + video counter     | DE,HS, |  interrupt ctrl -> IPL0..2  |
    |  H/V timing -> HSYNC,VSYNC         |  VS    |  PS/2 rx, DUART IRQ -> IPL  |
-   |  soft switches (page, PAL)         |        |  SD / GPIO / LED / audio    |
+   |  soft switches (page)              |        |  SD / GPIO / LED / audio    |
    |  DUARTCS                           |        |  MA17..18 <- A18..19 / FB   |
    +---+---------------+----------------+        +------+------------+---------+
        |A1..A23,AS,     |MA0..16, RAMOE, WEU/WEL         | D0..D15    | MA17..18
        |UDS,LDS,RW      |                                | (SRAM-side bus)
    +---+------+     +---v----------------+    +----------+-----+
    |  68000   |     | 2x AS6C4008 SRAM   |====| 2x 74AHCT245   |==== CPU data bus ==== 2x SST39SF040 flash
-   | 12 MHz   |==== | 1 MB (SRAM-side    |    | (BUFEN, dir=RW)|                  \== 68681 DUART (D0..D7) -> serial
+   | 14.3 MHz |==== | 1 MB (SRAM-side    |    | (BUFEN, dir=RW)|                  \== 68681 DUART (D0..D7) -> serial
    +----------+     |  bus)              |    +----------------+
                     +--------------------+
 ```
@@ -34,11 +34,11 @@ Two data buses:
 
 The transceivers are enabled only during the CPU half of a slot for RAM and I/O cycles, so
 the video fetch (SRAM -> CPLD2) never shares wires with the CPU driving write data or the
-flash chips driving read data. This is what makes 12 MHz with 55-70 ns parts close cleanly.
+flash chips driving read data. This is what makes 14.3 MHz with 55-70 ns parts close cleanly.
 
 **SRAM address (spec rev 4, 1 MB = 2x 512Kx8).** The 19-bit word address is split between
 the CPLDs because CPLD1 ran out of pins: CPLD1 drives MA16..MA0 (A17..A1 or the video
-counter), CPLD2 drives MA18..MA17. Both run from the same 24 MHz clock and load on the same
+counter), CPLD2 drives MA18..MA17. Both run from the same fast clock and load on the same
 edges: at E4 CPLD2 loads the CPU's A19..A18 while CPLD1 loads A17..A1; at E1 CPLD2 loads
 `FB_PAGE_HI` (the fixed address bits 19..18 of both framebuffer pages) while CPLD1 loads the
 17-bit video counter. The two framebuffer pages therefore sit in the same 256 KB quarter,
@@ -48,9 +48,12 @@ clock-to-output as CPLD1's and the SRAM sees one address change per edge.
 
 ## 2. Clocks and the slot
 
-CPLD1 divides the 24 MHz oscillator by two and drives the 68000's CLK pin. Everything is
-described on the 24 MHz grid. Edges are **E0..E7** (41.67 ns apart); the interval after
-edge En is **Fn**. Eight fast clocks form one **slot** = 4 CPU clocks = 333.3 ns.
+The oscillator is 28.636 MHz, eight times the NTSC colour subcarrier: the **fast clock**
+(FCLK). CPLD1 divides it by two and drives the 68000's CLK pin, 14.318 MHz. Everything is
+described on the fast-clock grid. Edges are **E0..E7** (34.92 ns apart); the interval after
+edge En is **Fn**. Eight fast clocks form one **slot** = 4 CPU clocks = 279.4 ns, which is
+also exactly one cycle of the colour subcarrier: the slot phase the two CPLDs count is the
+subcarrier phase in steps of 45 degrees, and section 4 makes the colour from it.
 
 CPU clock C0 = F0+F1, C1 = F2+F3, C2 = F4+F5, C3 = F6+F7. CPU rising edges are E0, E2, E4,
 E6. A zero-wait 68000 bus cycle starting at E0 has S0 at E0, S1 at E1, ... S7 at E7:
@@ -58,18 +61,23 @@ E6. A zero-wait 68000 bus cycle starting at E0 has S0 at E0, S1 at E1, ... S7 at
 | state begins at | S0 | S1 | S2 | S3 | S4 | S5 | S6 | S7 | next S0 |
 |---|---|---|---|---|---|---|---|---|---|
 | edge | E0 | E1 | E2 | E3 | E4 | E5 | E6 | E7 | E0' |
+| ns | 0 | 34.9 | 69.8 | 104.8 | 139.7 | 174.6 | 209.5 | 244.4 | 279.4 |
 
-68000 facts used below, from the M68000 User's Manual section 10.10, 12.5 MHz column
-(worst case): address valid <= 50 ns after the S1 (clock-low) edge (#6); AS and DS asserted
-3..40 ns after their state edge (#9; read: DS at S2, write: DS at S4); AS/DS negated <= 40 ns
-after the S7 edge (#12); write data valid <= 50 ns after the S3 edge (#23), held >= 20 ns
-after AS/DS negate (#25) and released <= 60 ns after the S7-ending clock edge (#7);
-asynchronous inputs DTACK/BERR/VPA need 10 ns setup to the sampling falling edge (#47) and
-are sampled at S4->S5 (E5 for a cycle starting at E0) and every following falling edge while
-waiting; read data needs 10 ns setup to the S6->S7 falling edge (#27) and 0 ns hold (#29);
-DTACK must be negated within 150 ns of AS negating (#28); RESET and HALT must be held 100 ms
-at power-up. CPLD outputs change ~7.5 ns after their clock edge, and the CPU's own clock
-lags the CPLD's internal edge by that much too.
+The CPU is a 16 MHz part (MC68HC000P16) run at 14.318 MHz; a 12.5 MHz part is outside its
+rating at this clock (`docs/rev2-plan.md`, "Enabling 12 MHz parts"). 68000 facts used below
+are the 16 MHz column of the data sheet's AC table **as remembered, to be read again from the
+sheet of the part that is fitted**: address valid <= 30 ns after the S1 (clock-low) edge (#6);
+AS and DS asserted 3..30 ns after their state edge (#9; read: DS at S2, write: DS at S4);
+AS/DS negated <= 30 ns after the S7 edge (#12); write data valid <= 30 ns after the S3 edge
+(#23) and held after AS/DS negate (#25); asynchronous inputs DTACK/BERR/VPA need 5 ns setup to
+the sampling falling edge (#47) and are sampled at S4->S5 (E5 for a cycle starting at E0) and
+every following falling edge while waiting; read data needs 5 ns setup to the S6->S7 falling
+edge (#27) and 0 ns hold (#29); DTACK must be negated within 110 ns of AS negating (#28);
+RESET and HALT must be held 100 ms at power-up. CPLD outputs change ~7.5 ns after their clock
+edge, and the CPU's own clock lags the CPLD's internal edge by that much too. The whole-board
+simulation is run twice, with strobes as slow as 55 ns and 20 ns of DTACK setup (slower than
+any part the socket might hold) and with about the figures above; both pass
+(`hdl/README.md`).
 
 ### Slot schedule
 
@@ -87,49 +95,57 @@ lags the CPLD's internal edge by that much too.
 CPLD2 on the same grid (its phase counter is synchronised by LATCH, which is high only
 during F3): at E4 capture D and DE; at E0 capture D into a register if IOCS and write.
 
-### Why this works (margins at 12 MHz, 70 ns SRAM, 74AHCT245)
+### Why this works (margins at 14.318 MHz, AS6C4008-55 SRAM, 70 ns flash, 74AHCT245)
 
-(Worked for the original 70 ns KM681000; the AS6C4008-55 now fitted is faster on every
-parameter: tAA 55, tOE 25, tWP 45, tDW 25, so each margin below grows by 10-15 ns.)
+Times are ns from E0 of the slot. SRAM: tAA 55, tOE 25, tHZOE 20, tWP 45, tDW 25.
 
-* Video read: MA valid at E1+7.5 = 49 ns; OE at E2+7.5 = 91. Data valid at
-  max(49+70, 91+35) = 126 ns. CPLD2 captures at E4 = 166.7. **Margin 40 ns.**
-* OE off at E4 -> SRAM Hi-Z by 199 ns. BUFEN on at E5+7.5+8 = 224. **Margin 25 ns.**
-* CPU read: MA <- CPU at E4 (174), data at 244 + 10 (245) = 254; CPU samples at E7 (+7.5
-  clock lag) - 10 setup = 289. **Margin 35 ns.**
-* CPU write: WE low from E6+7.5 = 258 to E0+7.5 = 341 -> tWP 83 ns (>= 50). Data reaches the
-  SRAM by 276 ns at the latest (see alignment cases) -> tDW 65 ns (>= 30). Address changes
-  to VA at E1 -> tWR 41 ns. CPU holds data >= 0 ns after E0 and the transceiver adds 10 ns ->
-  tDH >= 10 ns (>= 0).
+* Video read: MA valid at E1+7.5 = 42; OE at E2+7.5 = 77. Data valid at
+  max(42+55, 77+25) = 102 ns. CPLD2 captures at E4 = 140. **Margin 37 ns.**
+* OE off at E4+7.5 = 147 -> SRAM Hi-Z by 167. BUFEN low at E5+7.5 = 182 and the transceiver
+  drives 8 to 10 ns later. **Margin 15 to 25 ns.**
+* CPU read: MA <- CPU at E4 (147), data at 202 + 10 (transceiver) = 212; CPU samples at E7
+  (+7.5 clock lag) - 5 setup = 247. **Margin 35 ns** (30 with 10 ns of setup).
+* CPU write: WE low from E6+7.5 = 217 to E0'+7.5 = 287 -> tWP 70 ns (>= 45). Data reaches
+  the SRAM when the transceiver turns on, 192 ns -> tDW 95 ns (>= 25). Address changes to VA
+  at E1' -> tWR 35 ns. CPU holds data >= 0 ns after E0 and the transceiver adds 10 ns ->
+  tDH >= 10 ns (>= 0). The simulation measures tWP 69 and tDW 94.
 * UDS/LDS for a write assert at S4: for a serviced cycle S4 is at E4 at the latest, so they
-  are low by 214 ns, before the E6 WE gate (250). **Margin 36 ns.**
+  are low by 177 ns, before the E6 WE gate (210). **Margin 32 ns.**
+* The decision at E4: a cycle with S0 at E0 has S2 at E2 (70) and AS low by 70 + 7.5 + 30
+  = 107, against E4 at 140. **Margin 32 ns, less CPLD1's set-up time; this is the tightest
+  one.** (It was 36 ns at 12 MHz. A cycle that misses is serviced in the next slot.)
 * AS is asserted no earlier than 3 ns after the CPU's clock edge, which itself lags the
   CPLD's edge, so a cycle whose S2 falls exactly on E4 is always sampled "AS high" at that
   E4 and serviced in the next slot: the decision is deterministic, never a race.
+* DTACK for a serviced cycle: asserted at E4+7.5 = 147, sampled at E5 + 7.5 = 182 less
+  5 ns of setup. **Margin 30 ns.**
 * ROM read: the flash chips' CE is tied low, so the only read strobe is ROMOE = region & AS
-  & R/W, combinational. Address valid by 105 ns (S1 + 50), AS low by 131 ns (S0 at E0) ->
-  data by max(105 + 70 tACC, 131 + 7.5 + 35 tOE) = 175 ns, sampled at 289. Zero wait states
-  at any phase; the flash only ever drives the CPU bus (ROMOE is high whenever R/W is low).
+  & R/W, combinational. Address valid by 72 ns (S1 + 7.5 + 30), AS low by 107 (S0 at E0) ->
+  data by max(72 + 70 tACC, 107 + 7.5 + 35 tOE) = 150 ns, sampled at 247. **Margin 97 ns,
+  and 67 ns with the slowest strobes the simulation uses**, so the 70 ns flash needs no
+  wait state at any phase; the flash only ever drives the CPU bus (ROMOE is high whenever
+  R/W is low).
 * ROM write (flash programming): ROMWE = real-ROM region & AS & !R/W & (UDS | LDS),
-  combinational, so it follows the data strobes: low from S4 + 47.5 ns, high 57.5 ns after
-  the S7 edge -> tWP about 125 ns (>= 40). Write data is valid from S3 + 50, i.e. about 40
-  ns before WE falls and 170 ns before it rises (tDS >= 40); the 68000 holds it >= 20 ns
-  after DS negates (tDH 0). The address is stable from S1 to after S7 (tAH 30 after the WE
-  falling edge). ROMOE is high throughout because R/W is low, so the chips never drive
-  against the CPU's write data. The immediate DTACK makes it a 4-clock cycle.
-* Transceiver B-side stops driving 22 ns after E0; next video OE at E2 (91 ns later).
+  combinational, so it follows the data strobes: low from S4 + 45 ns, high 45 ns after the
+  S7 edge -> tWP about 105 ns (>= 40; the simulation measures 99 with its slow strobes).
+  Write data is valid from S3 + 37.5, i.e. about 40 ns before WE falls and 147 ns before it
+  rises (tDS >= 40); the 68000 holds it after DS negates (tDH 0). The address is stable from
+  S1 to after S7 (tAH 30 after the WE falling edge). ROMOE is high throughout because R/W
+  is low, so the chips never drive against the CPU's write data. The immediate DTACK makes
+  it a 4-clock cycle.
+* Transceiver B-side stops driving 22 ns after E0; next video OE at E2 (77 ns after E0).
 
 ### Alignment (the "cycle stealing" cost)
 
-A RAM or I/O cycle is serviced in the first slot whose E4 finds AS already low. Because AS
-asserts at most 47.5 ns after the S2 edge (7.5 clock lag + 40):
+A RAM or I/O cycle is serviced in the first slot whose E4 (140 ns) finds AS already low.
+Because AS asserts at most 37.5 ns after the S2 edge (7.5 clock lag + 30):
 
 | S0 at | AS low by | serviced at | cycle length |
 |---|---|---|---|
-| E0 | 131 (this slot) | this slot | 4 clocks (zero wait) |
-| E6 of previous slot | 48 (this slot) | this slot | 5 clocks (DTACK at E4 is first seen at E5) |
-| E2 | 214 (after E4) | next slot | 7 clocks (S4 began at E6; DTACK at E4' is first seen at E5') |
-| E4 | 298 | next slot | 6 clocks |
+| E0 | 107 (this slot) | this slot | 4 clocks (zero wait) |
+| E6 of previous slot | 38 (this slot) | this slot | 5 clocks (DTACK at E4 is first seen at E5) |
+| E2 | 177 (after E4) | next slot | 7 clocks (S4 began at E6; DTACK at E4' is first seen at E5') |
+| E4 | 247 | next slot | 6 clocks |
 
 Every serviced cycle ends at E0, so after the first RAM or I/O access the CPU is realigned to
 the slot. 68000 bus cycles then start on even CPU clocks relative to each other (cycles are 4
@@ -168,15 +184,17 @@ DTACK sample. The firmware's bus-error handler prints the faulting address.
 then high again at the end of the cycle) for RAM, ROM, IO and SWITCHES cycles and releases it
 (high-Z) during DUART cycles; the 68681's open-drain DTACK answers those
 cycles, about 2-3 of its 3.6864 MHz clocks after DUARTCS (the CPU simply waits). The release
-is a register: "AS low in the DUART region" sampled on every 24 MHz edge, so the pin lets go
-up to one 24 MHz period (42 ns) after DUARTCS falls, long before the 68681 answers, and CPLD1
-drives DTACK high again within about 55 ns of AS rising. (The enable was combinational until
+is a register: "AS low in the DUART region" sampled on every fast-clock edge, so the pin lets go
+up to one fast-clock period (35 ns) after DUARTCS falls, long before the 68681 answers, and CPLD1
+drives DTACK high again within about 45 ns of AS rising. Two limits of the 68681 are still to
+be read in its data sheet at this shorter cycle: how soon it lets go of DTACK after chip select
+ends, and the shortest gap it accepts between two selects. (The enable was combinational until
 2026-11-23; the fitter mis-built it and CPLD1 fought the 68681. See hdl/STATUS.md.) The DUART
 sits on the CPU bus (D0..D7), so BUFEN stays off and the video fetch is undisturbed.
 
-**Soft switches** (0xF10000 + 2n): decoded from A1..A2 on a write; PAGE and PAL flip-flops.
-PAGE takes effect when VA is reloaded at the start of the frame; PAL swaps the H/V
-comparison constants at the start of the next frame.
+**Soft switches** (0xF10000 + 2n): decoded from A1..A2 on a write; one flip-flop, PAGE, which
+takes effect when VA is reloaded at the start of the frame. (The NTSC and PAL switches at
+offsets 4 and 6 went with PAL in spec revision 13; writes there do nothing.)
 
 **Flash programming**: the two SST39SF040 (512K x 8, one per byte lane, CE tied low) are
 written through the JEDEC command sequence described in the `flash` section of
@@ -194,22 +212,46 @@ that `flash` in the monitor rewrites the BIOS image in place and leaves C: alone
 
 ## 4. Video (CPLD1 counters, CPLD2 pixel path)
 
-* H counter counts **slots** 0..190 (NTSC) or 0..191 (PAL), advancing at E0. Slot 0..159 are
-  active (DE high, fetch), then front porch, sync (HSYNC high), back porch per the spec.
-* V counter counts lines, advancing at the slot where HSYNC begins. Lines 0..239 active.
-  VSYNC high for the spec'd lines. VA reloads with the selected page base (as a word
+There is no encoder chip (spec revision 13). CPLD2 makes luminance, chroma and sync on
+eight pins, and resistors sum them into the composite output. NTSC only: the colour comes
+from the slot phase, which is the subcarrier phase only at this clock and line length.
+
+* H counter counts **slots** 0..227, advancing at E0: a line is 228 subcarrier cycles,
+  15,700 Hz. Slots 0..159 are active (DE high, fetch), then front porch (20 slots), sync
+  (HSYNC high, 17 slots, 4.75 us) and back porch (31 slots), which centres the picture.
+* V counter counts lines 0..261, advancing at the slot where HSYNC begins. Lines 0..239
+  active. VSYNC high for the spec'd lines. VA reloads with the selected page base (as a word
   address, A1..A17) at the start of line 0 (the first active line; blanking lines never fetch).
   Address bits A19..A18 of every fetch are `FB_PAGE_HI`, driven by CPLD2 (section 1), so both
   pages must lie in the same 256 KB quarter; `tools/gen.py` checks this.
 * DE is presented to CPLD2 **in the slot of the fetch** (so that CPLD2 captures data and DE
-  together at E4). CPLD2: at E4 with LATCH high: `pix <= DE ? D[15:8] : 0; lo <= D[7:0];
-  active <= DE;` and at E0: `pix <= active ? lo : 0`. Each pixel is therefore 4 fast clocks =
-  166.7 ns; 320 pixels fill 53.3 us.
-* HSYNC and VSYNC (positive logic inside, inverted at the pins as the AD724 wants) go to the
-  AD724 which generates composite sync and burst. CPLD2 also receives them for the HSYNC
+  together at E4). CPLD2: at E4 with LATCH high: `pix <= DE ? D[15:8] : 0; lo <= DE ?
+  D[7:0] : 0` and at E0: `pix <= lo`. Each pixel is therefore 4 fast clocks = 139.7 ns
+  (7.16 MHz); 320 pixels fill 44.7 us, 85% of the standard active line.
+* **The pixel byte** is hue (bits 7..5), saturation (bit 4), luminance (bits 3..0).
+  LUMA3..0 are `pix[3:0]`, straight to a resistor DAC.
+* **Chroma** is a square wave at the subcarrier frequency: bit 2 of (slot phase + hue), so
+  hue n leads hue 0 by n eighths of a cycle. It leaves on three pins through resistors of
+  conductance a, b and a+b, driven so that every state has the same mean and switching
+  colour on and off does not move the luminance: no colour (1, 1, 0), nothing toggling;
+  burst (w, ~w, w), amplitude 2a; colour (w, w, w), amplitude 2a+2b. The pins are
+  registered, one fast clock behind the luminance, the burst and the colour alike.
+* **The burst** is hue 0 (a pixel is zero outside the active line, so this costs no logic).
+  CPLD2's audio step counter already counts slots from the leading edge of HSYNC; the burst
+  is on from slot `burst_start_slots` (19) to the end of the first audio step (29): 10
+  cycles, beginning two slots (0.6 us) after sync ends and ending 5.3 us before the picture.
+  There is none on the VSYNC lines.
+* **GPIO.MONO** removes the burst and the chroma (a colour set then shows greys, without
+  false colour on fine detail). **GPIO.HIRES** shows the word of each slot as four nibbles,
+  bits 15..12 first, two fast clocks each: 640 pixels a line of sixteen greys, from the
+  same fetch, the same addresses and the same page size. HIRES turns the chroma of the
+  picture off but leaves the burst to MONO.
+* **CSYNC** (low = sync) is HSYNC xor VSYNC, registered in CPLD2. HSYNC and VSYNC stay
+  separate between the CPLDs (active low at the pins); CPLD2 also uses them for the HSYNC
   and VBLANK interrupt flags (VBLANK flag = rising edge of VSYNC).
-* The eight pixel bits drive three resistor DACs (3+3+2 bits) scaled to 0.714 V full scale
-  into the AD724's RGB inputs.
+* The resistor values and the output stage are board design and are not chosen yet
+  (`docs/rev2-plan.md`). The emulator's colours are a model of an ideal set
+  (`emu/video.c`), not a measurement.
 
 ## 5. CPLD2 peripherals
 
@@ -223,11 +265,32 @@ fitter budget (section 7) does not allow them. SDIO reads back the six card line
   and the live DUART IRQ pin; enables in INTEN. IPL2..0 encodes the highest enabled pending
   level (1 VBLANK, 2 PS2, 3 DUART, 4 HSYNC); NMIBTN pressed forces level 7. VPA is asserted by CPLD1 on
   IACK so all vectors are autovectors (24 + level).
-* **PS/2 receiver**: PS2_CLK synchronised to CLK24, falling-edge detect, 11-bit frame shift
-  (start 0, 8 data LSB first, odd parity, stop 1). On the 11th bit: PS2DATA <- data, PS2RDY
-  <- 1, PS2ERR <- frame/parity bad. The frame aborts if no PS/2 clock edge for 3 HSYNC
-  periods (~190 us) so a glitch cannot desynchronise it permanently. Host-to-device
-  transmission is bit-banged by software through GPIO.PS2CLK/PS2DAT (open-drain pins).
+* **PS/2 receiver**: PS2_CLK synchronised to FCLK, falling-edge detect, 11-bit frame shift
+  (start 0, 8 data LSB first, odd parity, stop 1). On the 11th bit: PS2RDY <- 1, PS2ERR <-
+  stop bit not 1, and **CPLD2 holds the keyboard's clock low until PS2DATA is read**.
+  **Parity is the host's to check** (glue revision 3 on; Brad, 2026-11-27): PS2DATA shows
+  the frame's parity bit in bit 8 beside the byte, a good frame has an odd number of ones
+  in bits 8..0, and the BIOS's level-2 handler drops and counts a frame that has not.
+  There is no holding register: PS2DATA reads the shifter, which cannot move while the
+  clock is held. Holding the clock is the protocol's own way of making a keyboard wait, so
+  a byte that is not read at once waits in the keyboard instead of being overwritten
+  (whether every keyboard accepts a hold that begins inside the stop bit is to be tried:
+  `docs/rev2-plan.md`, "Room in CPLD2"). The frame aborts if no PS/2 clock edge for 3 HSYNC
+  periods (~190 us) so a glitch cannot desynchronise it permanently.
+* **PS/2, host to keyboard**: there is no transmitter. Software drives the two open-drain
+  lines through GPIO.PS2CLK/PS2DAT and watches them in INTSTAT: clock low for at least
+  100 us, data low, clock released; the keyboard then makes eleven clock pulses, the host
+  changes the data line after each of the first ten falling edges (eight bits, odd parity,
+  stop), and the keyboard pulls data low on the eleventh to acknowledge. **The BIOS needs
+  this**: a keyboard sends 0xAA when its self-test passes, and the keyboard this board was
+  built around repeats it, and sends no keys, until the host has sent it something. The
+  BIOS answers with the set-LEDs command and its data byte (0xED, 0x00), as the Griffin
+  firmware does (`fw/kbd.c`). The receiver cannot tell such a frame from the keyboard's
+  own: it shifts the bits in one late, and at the eleventh edge it sees the acknowledge
+  where a stop bit belongs, sets PS2RDY and PS2ERR and holds the clock. The sender
+  therefore masks the PS/2 interrupt for the frame, then reads PS2DATA and clears PS2ERR,
+  which releases the clock; the keyboard's reply (0xFA) follows as an ordinary byte. The
+  whole-board testbench runs this sequence against CPLD2.
 * **Serial**: not in the CPLDs. A 68681 DUART on the CPU bus provides channel A (FTDI
   header J2, 38400 8N1, the top of the chip's fixed baud table) and channel B (a second FTDI
   header, J11, since board rev C2). Its input port carries the Atari joystick switches (IP0..IP4)
@@ -244,8 +307,8 @@ fitter budget (section 7) does not allow them. SDIO reads back the six card line
   Rev B4 boards have SPI wiring instead (dividers on CS/CLK/MOSI, MISO straight in, DAT1/2
   only pulled up): see the `rev-b` tag.
 * **Audio** (spec rev 5+): the AUDIO register loads an 8-bit rotating PDM shifter whose MSB
-  drives the pin, one rotation at the HSYNC edge and every 24 slots (8 bits per line, about
-  126 kHz) -> 1 k / 33 nF low-pass (4.8 kHz; rev B4 has 10 nF = 16 kHz, which passes most of
+  drives the pin, one rotation at the HSYNC edge and every 29 slots (8 bits per line: seven
+  steps of 29 slots and one of 25, about 123 kHz) -> 1 k / 33 nF low-pass (4.8 kHz; rev B4 has 10 nF = 16 kHz, which passes most of
   the sigma-delta hiss) -> 10 k : 2.2 k divider -> 10 uF -> 3.5 mm jack. The BIOS
   streams pattern buffers from the HSYNC interrupt (audio_start/next/last); the SDK encodes
   8-bit samples with a sigma-delta table.
@@ -258,7 +321,7 @@ fitter budget (section 7) does not allow them. SDIO reads back the six card line
 Open-drain supervisor (plus pushbutton) -> SYSRESET, held >= 150 ms at power-up. Diodes
 from SYSRESET to the 68000's RESET and HALT (both pulled up separately, so the RESET
 instruction cannot pull HALT). SYSRESET is also the asynchronous reset of both CPLDs
-(overlay set, PAGE 0, NTSC, INTEN 0, GPIO released/idle, SDIO 0x3F = all six card lines released).
+(overlay set, PAGE 0, INTEN 0, GPIO released/idle with colour on and the 320-wide mode, SDIO 0x3F = all six card lines released).
 CPUCLK is the exception: the divider that makes it is not reset and runs from power-on, because
 the 68000 must be clocked while RESET and HALT are low.
 
@@ -266,13 +329,15 @@ the 68000 must be clocked while RESET and HALT are low.
 
 Measured with the Atmel fitter (hdl/README.md has the full ladder):
 
-* CPLD1: 27 inputs (A1..A23, AS, UDS, LDS, RW) + 32 outputs (incl. DUARTCS) = 59 regular
-  I/O of 60, plus CLK24 on GCLK1 and SYSRESET on GCLR. 98 of 128 macrocells before DUARTCS.
-* CPLD2: 14 inputs (incl. A18, A19), 24 bidirectional (D0..D15, PS/2, six SD lines), 16
-  outputs (incl. MA17, MA18) = 54 regular I/O. 107 of 128 macrocells at spec rev 4 (PS/2
-  receiver, no serial engine, the two upper SRAM address bits); 119/128 with the PDM audio
-  shifter (rev 5); 123/128 macrocells and 126/128 logic nodes with the six open-drain SD
-  lines read back and USERIO removed (rev 7). CPLD2 is full.
+* CPLD1: 27 inputs (A1..A23, AS, UDS, LDS, RW) + 33 outputs = all 60 regular I/O, plus
+  FCLK on GCLK1 and SYSRESET on GCLR. 106 of 128 macrocells (111 before PAL went).
+* CPLD2: 13 inputs (incl. A18, A19), 24 bidirectional (D0..D15, PS/2, six SD lines), 16
+  outputs (LUMA0..3, CHROMA0..2, CSYNC, IPL0..2, AUDIO, two LEDs, MA17, MA18) = 53 regular
+  I/O, seven spare. 119 of 128 macrocells with the video of spec revision 13; the PS/2
+  holding register and the parity check were given up to make room for it. It was 107 at spec rev 4, 119 with
+  the PDM audio shifter (rev 5) and 123 with the six open-drain SD lines (rev 7). CPLD2 is
+  full: it fits with pins the fitter chose and not with the pins of the rev C3 board
+  (`hdl/README.md`).
 
 History: the original plan (serial RX and PS/2 RX both in CPLD2, hardware serial TX
 optional) does not fit. The fitter refuses the transmitter outright and lands at 127/128
@@ -282,7 +347,7 @@ left for a 68681 (which also removes the interrupt-masking bit-banged transmitte
 
 ## 8. Emulator timing model
 
-Musashi runs 764 x 262 = 200,168 CPU clocks per NTSC frame (768 x 312 = 239,616 for PAL).
+Musashi runs 912 x 262 = 238,944 CPU clocks per frame.
 Per line: HSYNC flag at the line's sync start; VBLANK flag at the
 first vsync line. RAM accesses may optionally add the alignment penalty (average +1 clock)
 for realism; ROM accesses none. The 68681 is modelled at register level (FIFOs, status,

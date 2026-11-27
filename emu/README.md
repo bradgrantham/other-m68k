@@ -3,7 +3,7 @@
 `m68k-emu` runs the board's ROM on a Musashi 68000 core with a model of the two CPLDs and the
 peripherals: 1 MB RAM, the 1 MB ROM window (two SST39SF040 flash chips, in-system
 programmable) with the reset overlay, the CPLD2 registers, the soft
-switches, the 320x240 RGB332 framebuffer in an SDL2 window, the 68681 DUART (channel A is the
+switches, the framebuffer in an SDL2 window (320x240 hue/saturation/luminance bytes, or 640x240 in 16 greys; see "Video" below), the 68681 DUART (channel A is the
 host's stdin/stdout: the BIOS's POST and banner, then whatever a program sends to `/dev/ttya`), the PS/2 keyboard, an SDHC card on the native 4-bit SD bus (spec rev 7), the 8-bit PDM audio shifter (spec rev 5)
 and the NMI/reset buttons.
 Addresses, bits and timing constants come from `generated/hw.h` / `generated/emu_map.h`; nothing
@@ -23,7 +23,7 @@ m68k-emu --rom fw/build/flash.img [options]      # or --rom fw/build/rom.bin: BI
 
   --rom FILE          ROM window image (<= 1 MB, padded with 0xFF): flash.img = BIOS + C: volume    --sd FILE        SD card image, any multiple of 512 bytes (read/write)
   --rom-save FILE     write the flash contents to FILE at exit if a program/erase changed them (`make run` passes flash.img itself, so C: persists)
-  --scale N           window scale (default 3, nearest-neighbour)    --pal            fit the PAL jumper (INTSTAT.PALJMP = 1)
+  --scale N           window scale (default 3, nearest-neighbour)
   --fast              no real-time pacing (audio off)                --headless       no window, no audio (works without a display)
   --frames N          exit after N frames                            --trace          disassemble each instruction to stderr
   --trace-from ADDR   start tracing when PC first reaches ADDR       --break ADDR     dump registers and exit when PC reaches ADDR
@@ -36,8 +36,10 @@ m68k-emu --rom fw/build/flash.img [options]      # or --rom fw/build/rom.bin: BI
   --sd-trace          log SD commands to stderr                      --exit-on-berr   exit with status 2 on the first bus error
   --sd-sdsc           emulate a byte-addressed SDSC card (CSD v1)
   --io-trace          log CPLD2 and DUART register accesses, soft switches and serial RX arrivals with cycle stamps
+  --ps2-bad-parity N  the Nth byte the keyboard sends has a wrong parity bit
   --dump-regs-on-exit                                                --dump-mem ADDR LEN   hex dump at exit (repeatable)
   --text-dump FILE    the 53x24 console text decoded from page 0 at exit (- = stdout); the BIOS console is video only after the POST
+  --screenshot FILE   the last frame as a PPM picture at exit, 640x240 (the window shows it at twice that height)
   --no-audio          disable audio                                  --no-stdin       do not read serial RX from stdin
   --audio-wav FILE    write the rendered audio to a 48 kHz 16-bit mono WAV (also with --headless / --fast)
   --audio-edge-log FILE  log every audio pin edge as 'cycle level' (timing checks)
@@ -66,20 +68,34 @@ board, bytes that arrive while the receiver is disabled are lost and a burst lon
 it during the firmware's POST; `--io-trace` shows each arrival. If channel A is enabled at a
 rate other than `SERIAL_BAUD` the emulator says so once on stderr (data still flows).
 
+## Video
+
+The board has no encoder chip: a framebuffer byte is hue (bits 7..5), saturation (bit 4) and
+luminance (bits 3..0), and CPLD2 turns it into composite video. What a television makes of
+that is not known until a board exists, so the colours here are a **model** of an ideal
+NTSC set, stated at the top of `video.c`: 16 even luminance steps, chroma twice the size of
+the burst, hue code n at 180 + 45 n degrees, and red, green and blue clipped where a colour
+asks for more than there is. It gives every pixel its full colour, which a real set cannot
+do for a single pixel (one pixel is half a subcarrier cycle).
+
+GPIO.MONO shows luminance only. GPIO.HIRES shows each byte as two pixels of four bits, in
+greys, 640 to a line; on a colour set with the burst on those patterns would come out as
+false colour, which is not modelled. The mode bits are read once a frame. The picture is
+always 640 wide (a 320 pixel is two columns) and the window shows it at twice its height.
+
 ## Timing model
 
-* One Musashi slice per scanline: `line_clocks` CPU clocks (764 NTSC / 768 PAL). The slice
+* One Musashi slice per scanline: `line_clocks` CPU clocks (912). The slice
   begins at the HSYNC leading edge, where CPLD1's V counter advances: INTSTAT.HSYNC is set
-  there, and INTSTAT.VBLANK at the start of line `v_active + v_bottom` (243 NTSC, 270 PAL),
+  there, and INTSTAT.VBLANK at the start of line `v_active + v_bottom` (243),
   the leading edge of VSYNC. The instruction that overruns the budget is charged to the next
-  line, so a frame is exactly 764*262 = 200,168 (NTSC) or 768*312 = 239,616 (PAL) clocks and
+  line, so a frame is exactly 912*262 = 238,944 clocks and
   the cycle counter stays exact over any interval.
 * Live pins in INTSTAT are computed from the position inside the slice: HSYNCPIN during the
   first `h_sync` clocks, DEPIN during `[h_sync + h_back, + h_active)` on active lines,
   VSYNCPIN on the `v_sync` lines.
-* The soft switches (PAGE0/1, NTSC/PAL) are latched at the start of line 0 of the next frame,
-  as CPLD1 reloads VA. Reset selects NTSC; `--pal` only fits the jumper (PALJMP); firmware
-  picks the PAL table with SW_PAL.
+* The soft switches (PAGE0/1) are latched at the start of line 0 of the next frame, as CPLD1
+  reloads VA. There is one timing table (NTSC).
 * Interrupt priority is recomputed after every flag or enable change: the highest level among
   pending-and-enabled sources (VBLANK 1, PS2 2, DUART 3, HSYNC 4), 7 while the NMI button is
   held. The DUART source is level sensitive: level 3 is requested while the DUART's IRQ output
@@ -87,7 +103,7 @@ rate other than `SERIAL_BAUD` the emulator says so once on stderr (data still fl
   the start of a slice and on SR writes, so a memory handler that changes the level ends the
   slice and the CPU sees it after the current instruction.
 * The framebuffer is converted from the displayed page at the end of the last active line (239)
-  and presented at the end of the frame, paced to 59.95 Hz (NTSC) or 50.08 Hz (PAL) unless
+  and presented at the end of the frame, paced to 59.92 Hz unless
   `--fast`. `--headless` runs flat out with no SDL at all.
 * Memory accesses cost Musashi's nominal cycle counts. The slot alignment penalty of RAM
   accesses on the real board (0 or 2 extra clocks, see `docs/architecture.md` section 2) is not
@@ -118,7 +134,7 @@ rate other than `SERIAL_BAUD` the emulator says so once on stderr (data still fl
   levels, the AND of the host's drive and the card's; offset 12 (the old USERIO) has no
   register (reads 0, writes ignored); ID reads `IO_ID_RESET`.
   32-bit accesses are two word accesses, high word first.
-* SWITCHES region: a write at offsets 0/2/4/6 performs PAGE0/PAGE1/NTSC/PAL; reads return
+* SWITCHES region: a write at offsets 0/2 performs PAGE0/PAGE1; reads return
   0xFFFF.
 * DUART region: the 68681 is on D0..D7 with RS4..RS1 = A4..A1, so its registers are the odd
   bytes 0xF20001, 0xF20003, ... 0xF2001F, mirrored every 32 bytes through the region. Byte
@@ -174,9 +190,18 @@ function code comes from the zero-cost `M68K_SET_FC_CALLBACK` macro in `m68kconf
   mirrors only the POST and banner there, so `--text-dump` (video.c) decodes the 53x24
   console text from page 0 by matching 6x10 cells against the BIOS font.
 * **PS/2** (`ps2.c`): make/break sequences queued and delivered one byte per 1 ms of emulated
-  time, only while PS2RDY is clear (the register is a single holding latch). Host-to-device
-  traffic on GPIO.PS2CLK/PS2DAT is not emulated; the lines read back as the GPIO drives them
-  (pulled up when released).
+  time, only while PS2RDY is clear (CPLD2 holds the keyboard's clock until the byte is read).
+  The keyboard is modelled on the one the board was built around: it sends 0xAA half a second
+  after power-on and again every second, **and sends no keys, until the host has sent it a
+  byte**; keys typed before that wait. It takes bytes the host clocks out through
+  GPIO.PS2CLK/PS2DAT (a request is the clock held low 100 us and then data low with the clock
+  released; it clocks at 12.5 kHz and acknowledges), and answers the usual commands: 0xED and
+  0xF3 with their data byte, 0xF2, 0xF4, 0xF5, 0xEE, 0xFF (reset, then 0xAA again), anything
+  else with 0xFE. INTSTAT.PS2CLK/PS2DAT show the lines as the host, CPLD2 and the keyboard
+  together drive them. Every byte reaches PS2DATA with its parity bit in bit 8, which the BIOS
+  checks. CPLD2's view of a host frame is delivered as on the board: a
+  meaningless byte with PS2RDY and PS2ERR at the eleventh clock. `--io-trace` prints each
+  byte in either direction. The reset button (F11) does not power the keyboard down.
 * **SD card** (`sdcard.c`): a card on the native SD bus (not SPI), clocked by the host's
   writes to SDIO.CLK: it samples CMD and DAT0..3 on the rising edge and changes its own outputs
   after the falling edge, so a host that lowers CLK, reads SDIO, then raises CLK sees the card's
@@ -207,10 +232,11 @@ function code comes from the zero-cost `M68K_SET_FC_CALLBACK` macro in `m68kconf
   are applied up to each write, each line start and the end of each frame) and every change of
   bit 7 goes to the renderer as a cycle-stamped edge. The renderer runs the board's RC low-pass
   (`AUDIO_LP_R_OHM` / `AUDIO_LP_C_NF` from the spec, 1 k / 33 nF = 4.8 kHz) over the pin waveform
-  exactly, integrates its output over 240 kHz sub-samples, low-passes at 20 kHz with a 95-tap
+  exactly, integrates its output over 240 kHz sub-samples (59 or 60 CPU clocks each, placed so that the
+  rate is exact although the CPU clock is not a multiple of it), low-passes at 20 kHz with a 95-tap
   windowed-sinc FIR (the anti-alias filter of the sound card the jack would feed) and decimates
   to 48 kHz mono, then a one-pole high-pass stands in for the DC-blocking capacitor. (Up to
-  2026-10-22 it box-averaged the pin straight into 48 kHz samples, which let the 63 kHz idle
+  2026-10-22 it box-averaged the pin straight into 48 kHz samples, which let the idle
   tone and the sigma-delta noise above 24 kHz alias into the audio band at about -14 dB:
   the emulator hissed and whined even at idle, which the board does not.) The result is
   queued to SDL (not with `--headless`) and/or written to `--audio-wav FILE`, which works in every mode and receives
@@ -245,16 +271,16 @@ counter mode (X1/16, preload 64) reaches terminal count under polling and STOP_C
 and leaves a rolled-over count, timer mode (preload 72, 625 us) delivers 40..100 CTR interrupts
 during the three-frame VBLANK wait, VBLANK autovector interrupts are counted (and INTSTAT inside
 the handler shows VSYNCPIN without DEPIN), lines per frame measured by counting HSYNC flags
-between VBLANKs are 262/312/262 across SW_PAL and SW_NTSC, a read of 0x400000 produces exactly
+between VBLANKs are 262 three times running, a read of 0x400000 produces exactly
 one bus error whose frame carries fault address 0x400000 and access info 0x0015 (read,
 supervisor data), the SD card (native bus, 1-bit) gives CMD0 no response, answers CMD8 with the R7 echo, ACMD41
 twice (ready with CCS on the second poll), CMD2, CMD3 (RCA 0x1234), CMD7 and CMD17, and block 0
 matches, stdout equals the serial log, the end-of-run summary counts 6 bytes
 in with 2 overruns, and the total cycle count is a whole number of frames. The PDM shifter is
 checked from `--audio-edge-log`: after one write of 0xB1 every line produces 4 edges, alternating,
-three of the four gaps per line are exactly 96/192/288 clocks and the one spanning the line start
+three of the four gaps per line are exactly 116/232/348 clocks and the one spanning the line start
 is a 1..3 slot run plus the line-start jitter; the `--audio-wav` file has a consistent RIFF header,
-48 kHz, one sample per 250 clocks of the run, and is not silent.
+48 kHz, 48000 samples per second of CPU clocks, and is not silent.
 
 ## Layout
 
@@ -263,7 +289,7 @@ is a 1..3 slot run plus the line-start jitter; the `--audio-wav` file has a cons
 | `main.c` | options, Musashi setup, per-line loop, pacing, SDL events, dumps |
 | `bus.c/h` | decode, RAM/ROM, overlay, BERR frame, side-effect-free peeks, hex dump |
 | `io.c/h` | CPLD2 registers, W1C flags, write-only shadows, PDM audio shifter, IPL, soft-switch latches, `--io-trace` |
-| `video.c/h` | NTSC/PAL timing, live pins, RGB332 -> ARGB8888, SDL window |
+| `video.c/h` | video timing, live pins, the pixel byte -> ARGB8888 in the three modes, SDL window, `--screenshot` |
 | `duart.c/h` | MC68681 model: channels, FIFOs, ISR/IMR, counter/timer, bit timing |
 | `serial.c/h` | DUART channel A host side: stdout, logs, stdin raw mode, `--serial-type` |
 | `ps2.c/h` | scan code set 2 keyboard, `--type` |

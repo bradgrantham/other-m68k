@@ -227,6 +227,7 @@ static void cmd_info(void)
     kprintf("ticks %u (%u/s) INTSTAT %04x INTEN %04x\n", ticks, ticks_per_sec, IO_INTSTAT, inten_shadow);
     kprintf("GPIO %04x DUART SRA %02x rx overruns %u ps2 err %u\n", gpio_shadow, DUART_SRA,
             serial_rx_overruns, ps2_errors);
+    kprintf("keyboard power-on answered %u, send failures %u\n", kbd_bat_answered, kbd_send_failures);
     kprintf("go default %06x\n", last_entry);
     char cwd[FS_PATH_MAX], d[20];
     if (fs_getcwd(cwd, sizeof cwd) < 0) strcpy(cwd, "?");

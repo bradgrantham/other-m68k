@@ -3,8 +3,16 @@
  * SDL key events become scan code set 2 make/break sequences (E0 prefix for
  * the extended keys, F0 for release), queued and delivered one byte per
  * ~1 ms of emulated time (a real keyboard needs ~1.1 ms per 11-bit frame).
- * CPLD2's PS2DATA is a single holding register, so delivery waits while
- * PS2RDY is still set.  --type queues the sequences for a whole string.
+ * CPLD2 holds the keyboard's clock low while PS2RDY is set, so delivery
+ * waits until the byte has been read.  --type queues the sequences for a
+ * whole string.
+ *
+ * The keyboard is also a device the host can talk to ("the keyboard as a
+ * device" below): it sends 0xAA half a second after power-on, takes bytes
+ * the host clocks out through GPIO.PS2CLK / GPIO.PS2DAT, and answers them.
+ * It is modelled on the keyboard the board was built around, which sends
+ * 0xAA again every second, and sends no keys, until the host has sent it
+ * something.  Keys pressed or typed before that wait in the queue.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -156,8 +164,183 @@ static void push(uint16_t b)
     queue[q_len++] = b;
 }
 
+/* ---- the keyboard as a device ---------------------------------------------------
+ *
+ * Host-to-device frames.  The host asks to send by holding the clock low for at least
+ * 100 us and then leaving the data line low with the clock released.  The keyboard
+ * answers with eleven clock pulses (40 us low, 40 us high here).  It takes a bit from
+ * the data line at each of the first ten rising edges (eight data bits, odd parity,
+ * stop) and pulls the data line low itself during the eleventh pulse to acknowledge.
+ * The lines are evaluated lazily: io.c calls ps2_host_lines() before every change the
+ * host makes and ps2_dev_clk()/ps2_dev_dat() whenever the host looks, and each call
+ * first plays the keyboard's edges that are due.
+ *
+ * CPLD2's receiver sees those clock pulses like any others.  It samples the data line
+ * at each falling edge, a moment before the host changes it, so it shifts in the
+ * host's bits one late; at the eleventh edge it sees the acknowledge where a stop bit
+ * should be and sets PS2RDY with PS2ERR.  That is delivered here as it would happen.
+ *
+ * Every byte goes to CPLD2 with its parity bit (PS2DATA bit 8): the host checks parity. */
+#define BAT_DELAY   (CPU_CLOCK_HZ / 2)          /* self-test takes half a second */
+#define BAT_REPEAT  ((uint64_t)CPU_CLOCK_HZ)    /* 0xAA again every second until the host speaks */
+#define CLK_HALF    (CPU_CLOCK_HZ / 25000)      /* 40 us: a 12.5 kHz clock */
+#define RTS_MIN     (CPU_CLOCK_HZ / 10000)      /* the request: clock low for 100 us */
+#define RTS_DELAY   (CPU_CLOCK_HZ / 2000)       /* clocking starts 0.5 ms after the request */
+
+static int powered;
+static uint64_t bat_due;                /* when the next 0xAA goes out; 0 = none */
+static int host_spoke;                  /* the host has sent a byte since power-on or a reset command */
+static int scanning = 1;
+static uint8_t pending_cmd, leds;
+static uint8_t reply_q[8];
+static int reply_n;
+
+static int host_clk = 1, host_dat = 1;  /* the lines as the host's GPIO drives them, 1 = released */
+static uint64_t host_clk_low_since;
+static int dev_clk = 1, dev_dat = 1;    /* as the keyboard drives them */
+static int rx_active, rx_event;         /* a host-to-device frame; event 2k = falling edge k, 2k+1 = rising */
+static uint64_t rx_t0;
+static uint16_t rx_bits;                /* what the keyboard sampled */
+static uint16_t cpld_bits;              /* what CPLD2's receiver sampled: data in bits 7..0, parity bit 8 */
+
+/* A byte as a frame carries it: the odd parity bit in bit 8. */
+static uint16_t framed(uint8_t b)
+{
+    int ones = 0;
+    for (int i = 0; i < 8; i++)
+        ones += (b >> i) & 1;
+    return (uint16_t)(b | ((ones & 1) ? 0 : 0x100));
+}
+
+/* --ps2-bad-parity N: the Nth byte the keyboard sends goes out with its parity bit wrong. */
+static long sent_count;
+static uint16_t next_frame(uint8_t b)
+{
+    uint16_t f = framed(b);
+    if (++sent_count == opts.ps2_bad_parity)
+        f ^= 0x100;
+    return f;
+}
+
+static void reply(uint8_t b)
+{
+    if (reply_n < (int)sizeof reply_q)
+        reply_q[reply_n++] = b;
+}
+
+static void command(uint64_t now, uint8_t b)
+{
+    host_spoke = 1;
+    bat_due = 0;                                        /* no more power-on codes once spoken to */
+    if (opts.io_trace)
+        fprintf(stderr, "m68k-emu: ps2: %10llu host -> keyboard %02X\n", (unsigned long long)now, b);
+    if (pending_cmd == 0xED || pending_cmd == 0xF3) {   /* the data byte of set LEDs / set typematic */
+        if (pending_cmd == 0xED)
+            leds = b;
+        pending_cmd = 0;
+        reply(0xFA);
+        return;
+    }
+    switch (b) {
+    case 0xFF:                                          /* reset: acknowledge, then the self-test again */
+        q_len = q_head = 0;
+        reply_n = 0;
+        leds = 0;
+        scanning = 1;
+        host_spoke = 0;
+        reply(0xFA);
+        bat_due = now + BAT_DELAY;
+        break;
+    case 0xF2: reply(0xFA); reply(0xAB); reply(0x83); break;    /* identify: an MF2 keyboard */
+    case 0xED: case 0xF3: pending_cmd = b; reply(0xFA); break;
+    case 0xF4: scanning = 1; reply(0xFA); break;
+    case 0xF5: scanning = 0; reply(0xFA); break;
+    case 0xEE: reply(0xEE); break;                              /* echo */
+    default:   reply(0xFE); break;                              /* not understood: send it again */
+    }
+}
+
+/* Play the keyboard's side up to `now`. */
+static void advance(uint64_t now)
+{
+    if (bat_due && now >= bat_due) {
+        if (reply_n == 0)
+            reply(0xAA);
+        bat_due = host_spoke ? 0 : now + BAT_REPEAT;
+    }
+    while (rx_active) {
+        int k = rx_event >> 1;
+        uint64_t t = rx_t0 + (uint64_t)k * 2 * CLK_HALF + ((rx_event & 1) ? CLK_HALF : 0);
+        if (t > now)
+            break;
+        int line = host_dat & dev_dat;
+        if (!(rx_event & 1)) {                          /* falling edge k */
+            dev_clk = 0;
+            if (k >= 1 && k <= 9)
+                cpld_bits |= (uint16_t)(line << (k - 1));
+            if (k == 10)                                /* CPLD2: the stop edge; it is never a 1 here */
+                io_ps2_deliver(cpld_bits, !line);
+        } else {                                        /* rising edge k */
+            dev_clk = 1;
+            if (k <= 9)
+                rx_bits |= (uint16_t)(line << k);
+            if (k == 9)
+                dev_dat = 0;                            /* the acknowledge, through the eleventh pulse */
+            if (k == 10) {
+                int par = 0;
+                for (int i = 0; i < 9; i++)
+                    par ^= (rx_bits >> i) & 1;
+                dev_dat = 1;
+                rx_active = 0;
+                next_deliver = t + BYTE_INTERVAL;
+                if (par && (rx_bits & 0x200))
+                    command(t, (uint8_t)rx_bits);
+                else
+                    reply(0xFE);
+            }
+        }
+        rx_event++;
+    }
+}
+
+void ps2_host_lines(uint64_t now, int clk_released, int dat_released)
+{
+    advance(now);                                       /* edges before this change saw the old levels */
+    if (host_clk && !clk_released) {
+        host_clk_low_since = now;
+        if (rx_active) {                                /* the host stopped the frame */
+            rx_active = 0;
+            dev_clk = dev_dat = 1;
+        }
+    }
+    int was_request = host_clk && !host_dat;
+    int long_enough = host_clk || now - host_clk_low_since >= RTS_MIN;
+    host_clk = clk_released;
+    host_dat = dat_released;
+    if (!rx_active && host_clk && !host_dat && !was_request && long_enough) {
+        rx_active = 1;
+        rx_event = 0;
+        rx_t0 = now + RTS_DELAY;
+        rx_bits = cpld_bits = 0;
+    }
+}
+
+int ps2_dev_clk(uint64_t now)
+{
+    advance(now);
+    return dev_clk;
+}
+
+int ps2_dev_dat(uint64_t now)
+{
+    advance(now);
+    return dev_dat;
+}
+
 static void push_key(struct key k, int down)
 {
+    if (!scanning)
+        return;
     if (k.ext)
         push(0xE0);
     if (!down)
@@ -171,6 +354,14 @@ void ps2_reset(void)
         build_maps();
     q_len = q_head = 0;
     next_deliver = 0;
+    /* The reset button does not take the keyboard's power away: only the first call is a
+     * power-on, with its self-test.  A frame the host was sending is forgotten. */
+    if (!powered) {
+        powered = 1;
+        bat_due = BAT_DELAY;
+    }
+    host_clk = host_dat = dev_clk = dev_dat = 1;
+    rx_active = 0;
 }
 
 void ps2_key(int sdl_scancode, int down)
@@ -192,17 +383,30 @@ void ps2_key(int sdl_scancode, int down)
 
 void ps2_tick(uint64_t now)
 {
+    advance(now);
+    /* nothing goes to the host during a frame from it, while it holds the clock low, or
+     * while CPLD2 holds it because the last byte has not been read */
+    if (rx_active || !host_clk || now < next_deliver || io_ps2_ready())
+        return;
+    if (reply_n) {                                      /* answers go before keys */
+        if (opts.io_trace)
+            fprintf(stderr, "m68k-emu: ps2: %10llu keyboard -> host %02X\n", (unsigned long long)now, reply_q[0]);
+        io_ps2_deliver(next_frame(reply_q[0]), 0);
+        memmove(reply_q, reply_q + 1, (size_t)--reply_n);
+        next_deliver = now + BYTE_INTERVAL;
+        return;
+    }
     if (q_head == q_len) {
         q_head = q_len = 0;
         return;
     }
-    if (now < next_deliver || io_ps2_ready())
+    if (!host_spoke)                                    /* this keyboard sends no keys until then */
         return;
     if (queue[q_head] & 0x100) {
         next_deliver = now + (uint64_t)(queue[q_head++] & 0xFF) * (CPU_CLOCK_HZ / 10);
         return;
     }
-    io_ps2_deliver((uint8_t)queue[q_head++], 0);
+    io_ps2_deliver(next_frame((uint8_t)queue[q_head++]), 0);
     next_deliver = now + BYTE_INTERVAL;
 }
 

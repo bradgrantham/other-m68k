@@ -6,7 +6,7 @@
 #include "clock.h"
 #include "ff.h"                        /* DWORD, for get_fattime */
 
-uint32_t clock_frame_clocks = VIDEO_NTSC_LINE_CLOCKS * VIDEO_NTSC_LINES;   /* main.c sets PAL */
+uint32_t clock_frame_clocks = VIDEO_NTSC_LINE_CLOCKS * VIDEO_NTSC_LINES;
 static uint32_t clock_secs;                    /* 0 = not set */
 static uint32_t clock_acc;                     /* CPU clocks towards the next second */
 

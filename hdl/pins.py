@@ -35,7 +35,8 @@ def schematic_name(net, variant):
         if base.lower() == "a": return "A%d" % (idx + 1)      # cpld2 a[3:1]
         if base.lower() == "d": return "D%d" % idx
         if base == "ma": return "MA%d" % idx
-        if base == "rgb": return ["B0", "B1", "G0", "G1", "G2", "R0", "R1", "R2"][idx]
+        if base == "luma": return "LUMA%d" % idx
+        if base == "chroma": return "CHROMA%d" % idx
         if base == "ipl_n": return "IPL%d" % idx
         if base == "uio": return "UIO%d" % idx
         if base == "led": return "LED%d" % idx

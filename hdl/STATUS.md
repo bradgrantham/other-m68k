@@ -1,17 +1,55 @@
 # hdl/ status
 
+**This directory is board revision 2 (spec rev 13), which is not built.** Nothing here has
+run in a chip. The chips on the rev C3 board are at the tag `rev-c3`, and work on that
+board goes on the branch `rev-c3-bringup`.
+
 ## Done
 
 * `cpld1_mmu.v`, `cpld2_io.v`: complete implementations of architecture.md sections 2-5,
   Verilog-2001, one clock, async reset, no inferred memories. Lint clean (`iverilog -Wall`).
 * `tb/`: 68000 bus master, 512Kx8 55 ns SRAM model (AS6C4008-55 timings) with timing
   checks, SST39SF040 flash model (JEDEC program/erase/ID, busy status, write-timing checks)
-  and 74AHCT245 models, whole-board testbench with 17 tests, a frame/pixel monitor, a
-  bus-contention checker and an MA18..17 edge checker.
-  `make -C hdl sim` ends in `RESULT: PASS` (17 tests, 0 errors; ~30 s).
-* **Real Atmel fits** (`make fit`, `fit.sh`, `pins.py`; tables in README.md): CPLD1 111/128
-  (pass 5, fan-in 36/40, no I/O left) and CPLD2 123/128 (pass 1, 58/64 I/O, 126/128 nodes) with
-  the pin blocks kept. JEDs in `build/fit/`.
+  and 74AHCT245 models, whole-board testbench with 18 tests, a frame monitor, monitors on
+  the video pins, the burst and composite sync, a bus-contention checker and an MA18..17
+  edge checker; a second testbench for CPLD2's video alone.
+  `make -C hdl sim` ends in `RESULT: PASS` three times (18 tests, 0 errors, with slow and
+  with fast CPU delays; then the video bench; ~80 s).
+* **Real Atmel fits** (`make fit`, `fit.sh`, `pins.py`; tables in README.md): CPLD1 106/128
+  (pass 2, fan-in 34/40, no I/O left) and CPLD2 119/128 (pass 1, fan-in 34/40, 7 I/O
+  spare) with the pin blocks kept. JEDs in `build/fit/`. No SVF files have been made:
+  there is no board to take them, and they must not go into a rev C3 board.
+* **Board revision 2 (spec rev 13, 2026-11-27)**: the conversion planned in
+  `docs/rev2-plan.md`.
+  * The clock is 28.636 MHz (8 x the colour subcarrier), the CPU 14.318 MHz, and a line is
+    228 slots. The clock input is named `fclk` (it was `clk24`), and the net FCLK.
+  * CPLD1: the PAL table, the `pal` and `pal_req` flip-flops and the NTSC/PAL soft switches
+    are gone; the compare constants are fixed. 111 -> 106 macrocells, pins unchanged.
+  * CPLD2 is the experiment that was in `hdl/rev2/`: a pixel of hue, saturation and
+    luminance on four luminance pins and three chroma pins, the burst, composite sync,
+    GPIO.MONO, GPIO.HIRES (640 pixels of four bits), no PS/2 holding register (PS2DATA
+    reads the shifter and the keyboard's clock is held low until it is read), and a
+    29-slot audio step. The PALJMP input and its INTSTAT bit are gone. The audio step and
+    the burst start now come from the spec (`AUDIO_PDM_STEP_SLOTS`, `NTSC_BURST_START`),
+    and `tools/gen.py` checks that the burst lies between the end of sync and the picture.
+  * **CPLD2's pins all moved.** It fits with the rev C3 pins only when the fitter is left
+    to place the video pins, and not when that same placement is then fixed; a free
+    placement fits on pass 1 and fits again when fixed. README.md, "Results", has the
+    table and the fallback that keeps the rev C3 positions.
+  * Testbench: the clock period comes from `OSC_HZ`; the bus master has two sets of delays
+    and the suite runs with each; the pixel check is now on the luminance and chroma pins
+    on every fast clock; new checks for the burst, CSYNC, HIRES, MONO and the PS/2 clock
+    hold; the PAL test is gone. Eight deliberate faults in CPLD2 each fail it.
+  * PS/2 parity is checked by the host (Brad, 2026-11-27): the parity flip-flop and its
+    term in PS2ERR are gone, PS2DATA bit 8 is the frame's parity bit, PS2ERR is the stop
+    bit alone, and the ID register reads 0x6804. 121 -> 119 macrocells, pins unchanged.
+  * Host to keyboard (2026-11-27): no logic for it, the BIOS drives the lines through GPIO,
+    but the receiver sees the frame. A test runs the BIOS's sequence against CPLD2: the
+    receiver sets PS2RDY and PS2ERR at the eleventh clock and holds the clock until
+    PS2DATA is read, and the keyboard's reply is then received normally.
+  * Measured in simulation at the new clock: SRAM write pulse 69 ns (45 needed), data to
+    end of write 94 ns (25), flash write pulse 99 ns (40), no contention, RAM cycles of
+    4, 5, 6 and 7 clocks by alignment as before, ROM cycles of 4.
 * **DTACK release is registered (2026-11-23, found on the first rev C3 board)**: with the
   68681 fitted the CPU hung on its first DUART access with DTACK at a steady 2 V. The fitter
   (1918) had built the DTACK pin's output enable from the complement of a foldback node. The
@@ -20,7 +58,7 @@
   68681, and released it instead for AS-low addresses with A18..15 = 0010 and A22..19 not all
   ones (0x010000-0x017FFF and its images, where it would never have answered). The `.fit`
   equations looked right; the fault was found by decoding the product-term fuses. The release
-  is now the flip-flop `dtack_rel` (the DUART-cycle decode sampled on clk24), which reaches
+  is now the flip-flop `dtack_rel` (the DUART-cycle decode sampled on the fast clock), which reaches
   the enable as one literal: `dtack_n.OE = !id.Q`, confirmed in the JED. `fit.sh` gained two
   checks that refuse a fit: a foldback node used complemented, and a pin whose enable is the
   constant 0. The second caught a flaw in the synthesis script on the way: yosys did not
@@ -53,7 +91,7 @@
 * **Spec rev 4 (2026-10-20)**: the SRAMs became two AS6C4008-55 (512Kx8), 1 MB in all. The
   two new address lines MA18..MA17 come from CPLD2 (CPLD1 has no pin left): CPU A19..A18 are
   inputs on pins 54/55, MA17/MA18 outputs on pins 56/57, loaded at the same E4/E1 edges as
-  CPLD1's MA16..0 (both CPLDs run on clk24, so the SRAM sees one address change per edge).
+  CPLD1's MA16..0 (both CPLDs run on the same clock, so the SRAM sees one address change per edge).
   During the video fetch they carry `FB_PAGE_HI`, the fixed bits 19..18 of both framebuffer
   pages, which therefore live in the top 256 KB (0xDA800 and 0xED400); `tools/gen.py`
   asserts that both pages share those bits. The timing analysis does not change: the extra
@@ -68,9 +106,32 @@
   the DUART region; CPLD2 lost the serial receiver and gained the DUART IRQ input; INTEN,
   SDIO, GPIO, USERIO.OUT are write-only. The testbench has a 68681 bus-interface stub.
 
+## Open for board revision 2
+
+1. **Nothing has been tried in a chip.** The burst, the chroma levels and the colours
+   need a television; the resistor values are not chosen (`docs/rev2-plan.md`).
+2. **The PS/2 clock hold** depends on keyboards accepting a clock that is still low at the
+   end of the stop bit. One that does not would send the byte again (doubled keys). The
+   fallback is one flip-flop that starts the hold after the clock has risen. It could be
+   tried on the rev C3 board, but only once the PS/2 fault on that board is found.
+3. **Speed of the fitted logic at 28.636 MHz** has not been analysed; the fitter is not
+   given the clock. The parts are -7 grade and a fast clock is 34.9 ns. CPLD2's longest
+   paths go through foldbacks and four cascades.
+4. **CPLD2 is at 119 of 128**, one under the guide's limit of 120, with nine spare. A
+   hardware record mode for the audio input was measured at six (`docs/rev2-plan.md`).
+5. **Two limits of the 68681 at the shorter cycle** are to be read in its data sheet: how
+   soon it releases DTACK after chip select ends, and the shortest gap between selects.
+6. **The 68000 figures in the testbench and in architecture.md** are from memory of the
+   data sheet's 16 MHz column and are to be read again from the part's own sheet.
+7. `kicad/board.py` still draws rev C3 and uses the old net names and pin tables.
+
 ## Open on the first rev C3 board (2026-11-23)
 
-The plan for a second board revision is in `docs/rev2-plan.md`.
+Kept here because `docs/rev2-plan.md` refers to it. That board runs the chips at the tag
+`rev-c3`, not the ones in this directory, and anything found on it from now on is recorded
+on the branch `rev-c3-bringup`. Revision 2 answers items 2 and 3 by design: the line is a
+whole number of subcarrier cycles, so false colour on text stands still (and GPIO.MONO
+removes it), and the picture is 44.7 us wide and centred.
 
 The board boots: POST, `RAM ... OK` and the banner on serial A, and a picture on composite
 through a jumpered cable. Open, in the order found:
@@ -97,16 +158,20 @@ through a jumpered cable. Open, in the order found:
    and only 2 or 3 slots are available; a larger loss needs a margin in the console or a
    narrower active line.
 4. **PS/2 keyboard gives no response.** Not investigated. First check: J3 pin assignment
-   and 5 V at the jack (see item 1), then PS2 clock and data at CPLD2.
+   and 5 V at the jack (see item 1), then PS2 clock and data at CPLD2. (2026-11-27: the
+   keyboard in use sends only its power-on code until the host answers it, and that BIOS
+   never answers. `fw/kbd.c` on `main` does; `docs/rev2-plan.md`, "The keyboard has to be
+   answered".)
 
 ## Not done
 
-* The pin blocks are a free-placement harvest, not yet reconciled with board routing.
-* Bring-up of the programmed chips beyond the clock. On 2026-11-20 `cpld1_mmu.svf` went into
-  U6 (OpenOCD tap1) on the first rev C3 board and CPUCLK is 12 MHz; the rest of
-  `docs/bringup-checklist.md` stage D (CPLD2, video timing) is not recorded here yet.
+* The pin blocks are not reconciled with board routing: CPLD1's are the rev C3 board's,
+  CPLD2's are a free-placement harvest, and the revision 2 board is not drawn.
 
 ## Findings against docs/architecture.md (please review)
+
+(Written against the 24 MHz design; the times in item 1 are that clock's. The findings
+hold at 28.636 MHz, and the architecture document's table now says 7.)
 
 1. **Alignment table, S0 at E2: 7 clocks, not 6.** S0 at E2 puts S2 at E4, so AS is low at
    229 ns, after the E4 decision; the cycle is serviced in the next slot with DTACK at
@@ -145,6 +210,8 @@ through a jumpered cable. Open, in the order found:
 
 ## Open questions for the schematic
 
-* Which 68000 inputs go on CPLD1's two spare dedicated-input pins (OE1, GCLK2/OE2) to keep
-  I/O free for a composite-sync output.
-* AD724 sync polarity: `SYNC_ACTIVE_LOW=1` on both CPLDs by default.
+* CPLD1's two spare dedicated-input pins (OE1, GCLK2/OE2) could take two 68000 inputs and
+  free two I/O pins. (Composite sync, the reason this was first asked, now comes from CPLD2.)
+* HSYNC and VSYNC between the CPLDs are active low (`SYNC_ACTIVE_LOW=1` on both); nothing
+  outside the CPLDs uses them now, so the polarity is free.
+* Whether CPLD2's pins stay where the fitter put them (README.md, "Results").

@@ -84,11 +84,18 @@ void hexdump_line(char *out, uint32_t addr, const uint8_t *data, int n);
 /* ---- ps2.c: set-2 scan code decoder (pure) ---- */
 void ps2_init(void);
 void ps2_feed(uint8_t b);
-/* Sinks, provided by input.c (or the host test). */
+int ps2_parity_ok(uint16_t ps2data);    /* odd parity over PS2DATA bits 8..0 */
+/* Sinks, provided by input.c and kbd.c (or the host test). */
 void input_kbd_push(uint8_t ascii);
 void input_key_event_push(uint16_t ev);
+void kbd_response(uint8_t b);           /* 0xAA, 0xFA, 0xFE, 0xEE: a reply from the keyboard, not a key */
 
-/* ---- console.c: 53x24 text on a 320x240 RGB332 page, 6x10 font ---- */
+/* ---- kbd.c: host-to-keyboard bytes (bit-banged), the answer to the power-on code ---- */
+int kbd_send(uint8_t b);                /* 1 = clocked in and acknowledged; masks interrupts for ~1.2 ms */
+void kbd_service(void);                 /* once a frame, from the VBLANK interrupt */
+extern uint32_t kbd_bat_answered, kbd_send_failures;
+
+/* ---- console.c: 53x24 text on a 320x240 page (one byte a pixel), 6x10 font ---- */
 #define CON_FONT_W 6
 #define CON_FONT_H 10
 #define CON_COLS (VIDEO_WIDTH / CON_FONT_W)
@@ -168,7 +175,7 @@ const char *exception_name(int vector);
 struct trap_frame { uint32_t d0, d1, d2, d3, a0, a1; };
 void syscall_dispatch(struct trap_frame *f);
 void user_cleanup(void);                /* restore BIOS state after a user program */
-extern uint32_t video_standard;         /* VIDEO_STD_NTSC / VIDEO_STD_PAL */
+extern uint32_t video_standard;         /* VIDEO_STD_NTSC, the only one */
 extern uint32_t video_page;             /* displayed page */
 
 /* ---- monitor.c ---- */

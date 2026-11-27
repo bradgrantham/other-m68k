@@ -26,7 +26,7 @@ void io_update_ipl(void);
 int  io_current_ipl(void);
 
 /* Peripheral deliveries. */
-void io_ps2_deliver(uint8_t byte, int frame_error);
+void io_ps2_deliver(uint16_t data9, int frame_error);   /* byte and parity bit; frame_error = stop bit not 1 */
 int  io_ps2_ready(void);                   /* PS2RDY still set (byte unread) */
 
 /* Current GPIO output register (LEDs for the window title, etc.).  The
@@ -41,6 +41,5 @@ uint8_t io_pdm_reg(void);
 
 /* Soft-switch requests pending for the next frame. */
 int  io_pending_page(void);                /* 0 or 1 */
-int  io_pending_pal(void);                 /* 0 = NTSC, 1 = PAL */
 
 #endif

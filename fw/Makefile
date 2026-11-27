@@ -35,7 +35,7 @@ LDFLAGS = -m68000 -nostdlib -ffreestanding -T rom.ld -Wl,--gc-sections
 ASRCS = crt0.S post.S duart.S memops.S sd4.S flashram.S irq_hsync.S
 CSRCS = main.c console.c serial.c input.c ps2.c irq.c exception.c monitor.c srec.c queue.c \
         hexdump.c printf.c syscall.c string.c sd.c diskio.c fs.c elf.c exec.c flash.c audio.c \
-        clock.c flashdisk.c args.c lineedit.c joy.c
+        clock.c flashdisk.c args.c lineedit.c joy.c kbd.c
 CXXSRCS =
 FATFS = fatfs/ff.c fatfs/ffunicode.c
 OBJS  = $(patsubst %.S,$(B)/%.o,$(ASRCS)) $(patsubst %.c,$(B)/%.o,$(CSRCS)) \

@@ -1729,7 +1729,7 @@ Eight 16-bit registers selected by A1..A3; A4..A15 are not decoded, so the block
 | 0x2 | 0xF00002 | `IO_INTEN` | write only (reads 0) | 0x0000 | interrupt enables |
 | 0x4 | 0xF00004 | `IO_SDIO` | read/write (reads the line levels) | 0x003F | SD card lines (spec rev 7) |
 | 0x6 | 0xF00006 | `IO_GPIO` | write only (reads 0) | 0x0003 | PS/2 drive, LEDs |
-| 0x8 | 0xF00008 | `IO_PS2DATA` | read | 0x0000 | last PS/2 byte |
+| 0x8 | 0xF00008 | `IO_PS2DATA` | read | 0x0000 | last PS/2 byte and its parity bit |
 | 0xA | 0xF0000A | `IO_AUDIO` | write only (reads 0) | 0x0000 | PDM audio shifter (spec rev 5) |
 | 0xC | 0xF0000C | none | reads 0, writes ignored | | `USERIO` until spec rev 6; removed in rev 7 |
 | 0xE | 0xF0000E | `IO_ID` | read | 0x6802 | identification |
@@ -1742,7 +1742,7 @@ Eight 16-bit registers selected by A1..A3; A4..A15 are not decoded, so the block
 | 1 | `INTSTAT_HSYNC` | flag, W1C | set at the leading edge of every horizontal sync; level 4 when enabled |
 | 2 | `INTSTAT_PS2RDY` | flag | a PS/2 byte is in PS2DATA; cleared by reading PS2DATA (writing 1 does nothing); level 2 when enabled |
 | 3 | `INTSTAT_DUARTIRQ` | live | the 68681's IRQ output, inverted (1 = requesting); level 3 when enabled; cleared only by removing the cause in the DUART |
-| 5 | `INTSTAT_PS2ERR` | flag, W1C | framing or parity error in the last PS/2 frame (rewritten at the end of every frame) |
+| 5 | `INTSTAT_PS2ERR` | flag, W1C | the stop bit of the last PS/2 frame was not 1 (rewritten at the end of every frame); parity is not checked by the hardware, see PS2DATA |
 | 7 | `INTSTAT_NMIBTN` | live | 1 while the NMI button is pressed |
 | 9 | `INTSTAT_PS2CLK` | live | PS/2 clock line |
 | 10 | `INTSTAT_PS2DAT` | live | PS/2 data line |
@@ -1795,7 +1795,10 @@ and `SDIO_MOSI` in bits 0..2 and MISO in `INTSTAT`; code for that wiring does no
 | 3 | `GPIO_LED0` | LED 0, 1 = on |
 | 4 | `GPIO_LED1` | LED 1, 1 = on |
 
-**PS2DATA** (0xF00008), read: bits 7..0 (`PS2DATA_DATA_MASK`) are the last byte received.
+**PS2DATA** (0xF00008), read: bits 7..0 (`PS2DATA_DATA_MASK`) are the last byte received and
+bit 8 (`PS2DATA_PARITY`) is the parity bit that came with it. The hardware does not check
+parity: a good frame has an odd number of ones in bits 8..0, and whoever reads the register
+checks that (the BIOS does).
 Reading clears `INTSTAT_PS2RDY`; the byte itself stays until the next frame completes.
 
 **AUDIO** (0xF0000A), write only, reset 0x0000. Bits 7..0 (`AUDIO_PATTERN_MASK`) load an 8-bit
@@ -1853,7 +1856,7 @@ level-4 hook is installed or an audio buffer is playing or queued. The handlers:
 | level | BIOS handler |
 |---|---|
 | 1 | clear VBLANK, `ticks++`, advance the clock; while paddles are measured, store the frame's paddle result and short the capacitors, or, if no line rose after the last short, note the counter/timer and release them ([2.11](#the-input-and-output-ports)); call the level-1 hook |
-| 2 | read INTSTAT and PS2DATA; on PS2ERR clear it and count an error, else decode the byte into the character and key-event queues; call the level-2 hook |
+| 2 | read INTSTAT and PS2DATA; on PS2ERR clear it and count an error; on wrong parity (bits 8..0 of PS2DATA) count an error; else decode the byte into the character and key-event queues; call the level-2 hook |
 | 3 | read the DUART ISR; if RXRDYA, pop RBA into the 512-byte serial ring while SRA.RXRDY (counting overruns, clearing OE); if IPC (enabled only while paddles are measured), read IPCR, which clears it, and the counter/timer; after a short, a rising line means the discharge has been seen, and the handler notes the count and releases the capacitors; after the release, it records the paddle whose line fell; call the level-3 hook. The ring is what `sys_serial_getc` and `/dev/ttya` read; it fills whether or not a program reads it |
 | 4 | `irq_hsync.S`, assembler, two handlers. `irq_hsync_fast` (no callback, no level-4 hook): clear HSYNC, write the next byte of the playing stream buffer to AUDIO; at the end of a buffer release it and take the next queued one, or, with none queued, clear `INTEN_HSYNC` (through `inten_shadow`), writing the idle pattern 0xAA first if the stream was closed with `sys_audio_last`. `irq_hsync_slow`: clear HSYNC, call the audio callback if one is installed, otherwise run the same stream step in C (leaving the interrupt on while a hook is installed), then call the level-4 hook |
 | 7 | through the exception path: print registers, enter the monitor |
@@ -2238,28 +2241,34 @@ unrelated to the write, so the line rate is the natural one.
 
 ### The receiver
 
-CPLD2 receives PS/2 frames in hardware: it synchronises PS2_CLK to 24 MHz and on each falling
-edge shifts in start bit (0), 8 data bits LSB first, odd parity and stop (1). At the stop bit it
-loads `IO_PS2DATA`, sets `INTSTAT_PS2RDY` and sets `INTSTAT_PS2ERR` if the parity or stop
-bit was wrong (cleared otherwise). If the clock stops for about three HSYNC periods (~190 us)
-in the middle of a frame, the receiver abandons it, so a glitch cannot leave it out of step.
+CPLD2 receives PS/2 frames in hardware: it synchronises PS2_CLK to its clock and on each
+falling edge shifts in start bit (0), 8 data bits LSB first, the parity bit and stop (1). At the
+stop bit it sets `INTSTAT_PS2RDY`, and sets `INTSTAT_PS2ERR` if the stop bit was not 1 (cleared
+otherwise). It does not check parity: `IO_PS2DATA` shows the parity bit beside the byte and the
+reader checks it. If the clock stops for about three HSYNC periods (~190 us) in the middle of a
+frame, the receiver abandons it, so a glitch cannot leave it out of step.
 
-There is a single holding register and no overrun flag: if a second frame completes before
-PS2DATA is read, the first byte is lost. A frame takes about 0.7-1.1 ms (11 clocks at
-10-16.7 kHz), so a byte must be read within roughly a millisecond. Reading PS2DATA clears
-PS2RDY but leaves the byte in the register until the next frame, so a level-2 hook can read
-`IO_PS2DATA` again to see the raw byte the BIOS just decoded.
+There is no holding register. `IO_PS2DATA` reads the receiver's shift register, and from the
+stop bit until the register is read CPLD2 holds the keyboard's clock line low, which makes the
+keyboard keep its next byte: nothing is overwritten, however late the read. Reading PS2DATA
+clears PS2RDY and lets the clock go. The byte stays readable until the keyboard starts its next
+frame, about 50 us later at the soonest, so a level-2 hook, which runs straight after the BIOS's
+handler, can read `IO_PS2DATA` again to see the raw byte the BIOS just decoded.
 
 ### The BIOS decoder
 
-The level-2 handler drops bytes with PS2ERR (counting them; `info` shows the count) and feeds
+The level-2 handler drops bytes with PS2ERR or with wrong parity (counting them; `info` shows
+the count) and feeds
 the rest to a scan-code-set-2 state machine: `E0` marks an extended key, `F0` a release, the
 8-byte Pause sequence (`E1 ...`) is skipped, and `AA` (self-test passed), `FA` (ACK), `FE`
-(resend) and `EE` (echo) are ignored. Every key produces a raw event (`sys_key_event`); presses
+(resend) and `EE` (echo) are replies, not keys: they go to the BIOS's keyboard sender (below)
+and no further. Every key produces a raw event (`sys_key_event`); presses
 of printable and control keys also produce ASCII or an escape sequence (Part 1, 1.4) with
-Shift, Caps Lock and Ctrl applied; Alt is tracked but not used. The BIOS never sends anything to
-the keyboard: it relies on the keyboard's power-on defaults (scan code set 2, typematic on), and
-the keyboard's LEDs stay off.
+Shift, Caps Lock and Ctrl applied; Alt is tracked but not used. The BIOS sends the keyboard
+one thing: whenever an `AA` arrives it answers with the set-LEDs command, `ED 00`, because
+some keyboards (the one this board was built around is one) repeat `AA` and send no keys until
+the host has spoken. Otherwise it relies on the keyboard's power-on defaults (scan code set 2,
+typematic on), and the keyboard's LEDs stay off.
 
 ### Owning the keyboard
 
@@ -2275,55 +2284,31 @@ reading the lines back through `INTSTAT_PS2CLK`/`INTSTAT_PS2DAT`. The protocol: 
 low for at least 100 us, pull data low (start bit), release clock; the keyboard then generates
 11 clocks: put each data bit (LSB first), the odd parity bit and a 1 stop bit on data while
 clock is low; the keyboard samples on the rising edge and finally pulls data low for one clock
-as an acknowledgement, then answers `FA` through the normal receive path. While this happens the
-hardware receiver sees the keyboard's clock too and assembles a garbage byte, so disable the
-level-2 interrupt during the transfer and discard PS2DATA afterwards.
+as an acknowledgement, then answers `FA` through the normal receive path.
 
-```c
-/* ps2_send: one host-to-device byte. NOT TESTED: the emulator does not model this
- * direction and the board has not run it yet. Returns 0 if the keyboard acknowledged. */
-static uint16_t gpio_idle = GPIO_PS2CLK | GPIO_PS2DAT;   /* add the LED bits you want */
+The hardware receiver sees the keyboard's clock too. It shifts the host's bits in one late, so
+the byte it assembles means nothing, and at the eleventh clock it finds the acknowledge where
+a stop bit belongs: it sets PS2RDY and PS2ERR and, like after any byte, holds the keyboard's
+clock low until PS2DATA is read. The clock therefore never rises again after the eleventh
+pulse until the sender reads PS2DATA; a routine that waits for it to rise waits for ever. The
+level-2 interrupt has to be kept away for the length of the frame, or the BIOS would read
+that byte itself.
 
-static int ps2_wait_clk(uint16_t level)         /* level: 0 or INTSTAT_PS2CLK */
-{
-    for (uint32_t n = 0; n < 50000; n++)        /* ~50 ms */
-        if ((IO_INTSTAT & INTSTAT_PS2CLK) == level) return 0;
-    return -1;
-}
+The BIOS's sender is `kbd_send` in `fw/kbd.c`, and it is the tested form of all this (the
+emulator's keyboard takes bytes from the host, and the glue logic's testbench runs the same
+sequence against CPLD2). It holds the clock low for 350 us, not 100, so that the receiver's
+watchdog has dropped any frame the keyboard was in the middle of; it masks all interrupts
+from the start bit to the read of PS2DATA, about 1.2 ms; and it changes GPIO only through
+the BIOS's shadow of that register. It is used for one purpose, the answer to `AA`, and is
+stepped from the VBLANK interrupt.
 
-int ps2_send(uint8_t b)
-{
-    void *hook = sys_set_irq_handler(2, NULL);  /* (re)writes the BIOS's INTEN value */
-    IO_INTEN = INTEN_VBLANK | INTEN_DUART;      /* keep the receiver's garbage away from the BIOS */
-    IO_GPIO = gpio_idle & ~GPIO_PS2CLK;         /* 1. inhibit: clock low >= 100 us */
-    for (volatile int i = 0; i < 300; i++) ;
-    IO_GPIO = gpio_idle & ~(GPIO_PS2CLK | GPIO_PS2DAT);  /* 2. data low (start bit) */
-    IO_GPIO = gpio_idle & ~GPIO_PS2DAT;         /* 3. release clock: request to send */
-    unsigned parity = 1;
-    int rc = 0;
-    for (int i = 0; i < 10 && rc == 0; i++) {   /* 8 data bits LSB first, parity, stop */
-        unsigned bit = i < 8 ? (b >> i) & 1u : i == 8 ? parity : 1u;
-        if (i < 8) parity ^= bit;
-        rc = ps2_wait_clk(0);                   /* the keyboard pulls clock low ... */
-        IO_GPIO = bit ? gpio_idle : (gpio_idle & ~GPIO_PS2DAT);   /* ... we set the bit */
-        if (rc == 0) rc = ps2_wait_clk(INTSTAT_PS2CLK);           /* it samples on the rise */
-    }
-    if (rc == 0) rc = ps2_wait_clk(0);          /* acknowledge: data low with this clock */
-    int ack = rc == 0 && !(IO_INTSTAT & INTSTAT_PS2DAT);
-    if (rc == 0) rc = ps2_wait_clk(INTSTAT_PS2CLK);
-    IO_GPIO = gpio_idle;
-    (void)IO_PS2DATA;                           /* drop whatever the receiver assembled */
-    IO_INTSTAT = INTSTAT_PS2ERR;
-    sys_set_irq_handler(2, hook);               /* BIOS INTEN back, hook kept */
-    return (rc == 0 && ack) ? 0 : -1;
-}
-```
-
-(The INTEN value written above assumes no audio callback or level-4 hook is active; add
-`INTEN_HSYNC` if one is.) The keyboard's `FA` arrives through the BIOS, which ignores it; wait
-a few milliseconds before the next byte. Useful commands: `ED` then a byte with bit 0 Scroll
-Lock, bit 1 Num Lock, bit 2 Caps Lock to set the LEDs; `F3` then a byte to set the typematic
-rate and delay; `FF` to reset (the keyboard answers `FA`, then `AA`).
+There is no system call for sending to the keyboard yet. A program that needs one (to light
+the keyboard's LEDs, or to set the typematic rate) has to copy `kbd_send` and must keep the
+GPIO bits it does not own as the BIOS left them, which it cannot read back; this wants a
+system call before it is relied on. The commands a keyboard takes: `ED` then a byte with bit 0
+Scroll Lock, bit 1 Num Lock, bit 2 Caps Lock to set the LEDs; `F3` then a byte to set the
+typematic rate and delay; `FF` to reset (the keyboard answers `FA`, then `AA`, which the BIOS
+answers in turn).
 
 ## 2.10 SD card
 

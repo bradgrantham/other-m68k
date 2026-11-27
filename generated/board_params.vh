@@ -2,8 +2,8 @@
 `ifndef BOARD_PARAMS_VH
 `define BOARD_PARAMS_VH
 
-localparam OSC_HZ = 24000000;
-localparam CPU_CLOCK_HZ = 12000000;
+localparam OSC_HZ = 28636364;
+localparam CPU_CLOCK_HZ = 14318182;
 localparam SLOT_FAST_CLOCKS = 8;
 
 localparam [23:0] RAM_BASE = 24'h000000;
@@ -32,23 +32,16 @@ localparam [1:0] FB_PAGE_HI = 2'd3; // byte address bits 19..18 of every framebu
 localparam [16:0] FB_PAGE0_WORD = 17'h16A00; // (byte address 0x0ED400 >> 1) & 0x1FFFF: MA16..MA0 at the frame start
 localparam [16:0] FB_PAGE1_WORD = 17'h0D400; // (byte address 0x0DA800 >> 1) & 0x1FFFF: MA16..MA0 at the frame start
 // NTSC horizontal values in slots (4 CPU clocks each), vertical in lines
-localparam NTSC_H_TOTAL  = 191;
+localparam NTSC_H_TOTAL  = 228;
 localparam NTSC_H_ACTIVE = 160;
-localparam NTSC_H_SYNC_START = 164;
-localparam NTSC_H_SYNC_END   = 178;
+localparam NTSC_H_SYNC_START = 180;
+localparam NTSC_H_SYNC_END   = 197;
 localparam NTSC_V_TOTAL  = 262;
 localparam NTSC_V_ACTIVE = 240;
 localparam NTSC_V_SYNC_START = 243;
 localparam NTSC_V_SYNC_END   = 246;
-// PAL horizontal values in slots (4 CPU clocks each), vertical in lines
-localparam PAL_H_TOTAL  = 192;
-localparam PAL_H_ACTIVE = 160;
-localparam PAL_H_SYNC_START = 164;
-localparam PAL_H_SYNC_END   = 178;
-localparam PAL_V_TOTAL  = 312;
-localparam PAL_V_ACTIVE = 240;
-localparam PAL_V_SYNC_START = 270;
-localparam PAL_V_SYNC_END   = 273;
+localparam [4:0] NTSC_BURST_START = 5'd19; // slots after the leading edge of HSYNC; the burst ends with the first audio step
+localparam [4:0] AUDIO_PDM_STEP_SLOTS = 5'd29; // slots between rotations of the PDM shifter
 
 localparam [3:0] IO_INTSTAT_OFF = 4'd0; // byte offset 0
 localparam INTSTAT_VBLANK_BIT = 0;
@@ -59,7 +52,6 @@ localparam INTSTAT_PS2ERR_BIT = 5;
 localparam INTSTAT_NMIBTN_BIT = 7;
 localparam INTSTAT_PS2CLK_BIT = 9;
 localparam INTSTAT_PS2DAT_BIT = 10;
-localparam INTSTAT_PALJMP_BIT = 12;
 localparam INTSTAT_VSYNCPIN_BIT = 13;
 localparam INTSTAT_DEPIN_BIT = 14;
 localparam INTSTAT_HSYNCPIN_BIT = 15;
@@ -80,8 +72,11 @@ localparam GPIO_PS2CLK_BIT = 0;
 localparam GPIO_PS2DAT_BIT = 1;
 localparam GPIO_LED0_BIT = 3;
 localparam GPIO_LED1_BIT = 4;
+localparam GPIO_MONO_BIT = 2;
+localparam GPIO_HIRES_BIT = 5;
 localparam [3:0] IO_PS2DATA_OFF = 4'd4; // byte offset 8
 localparam PS2DATA_DATA_BIT = 0;
+localparam PS2DATA_PARITY_BIT = 8;
 localparam [3:0] IO_AUDIO_OFF = 4'd5; // byte offset 10
 localparam AUDIO_PATTERN_BIT = 0;
 localparam [3:0] IO_ID_OFF = 4'd7; // byte offset 14
@@ -89,9 +84,7 @@ localparam ID_REV_BIT = 0;
 localparam ID_MAGIC_BIT = 8;
 localparam [3:0] SW_PAGE0_OFF = 4'd0; // byte offset 0
 localparam [3:0] SW_PAGE1_OFF = 4'd1; // byte offset 2
-localparam [3:0] SW_NTSC_OFF = 4'd2; // byte offset 4
-localparam [3:0] SW_PAL_OFF = 4'd3; // byte offset 6
-localparam [15:0] ID_VALUE = 16'h6802;
+localparam [15:0] ID_VALUE = 16'h6804;
 
 localparam [2:0] IRQ_VBLANK_LEVEL = 3'd1;
 localparam [2:0] IRQ_PS2_LEVEL = 3'd2;

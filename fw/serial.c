@@ -40,7 +40,8 @@ void led_set(int n, int on)
 
 void delay_us(uint32_t us)
 {
-    delay_loops((us * 2 + 2) / 3);      /* 18 clocks per loop at 12 MHz */
+    /* one loop is 18 CPU clocks; the factor is rounded up, so a delay is never short */
+    delay_loops((us * ((CPU_CLOCK_HZ + 99999) / 100000) + 179) / 180);
 }
 
 void serial_init(void)

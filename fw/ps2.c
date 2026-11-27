@@ -71,6 +71,18 @@ static void push_str(const char *s)
     while (*s) input_kbd_push((uint8_t)*s++);
 }
 
+/* A frame as PS2DATA shows it: the byte in bits 7..0 and its parity bit in bit 8. The glue
+ * does not check parity (glue revision 3 on); a good frame has an odd number of ones. */
+int ps2_parity_ok(uint16_t d)
+{
+    d &= 0x1FF;
+    d ^= d >> 8;
+    d ^= d >> 4;
+    d ^= d >> 2;
+    d ^= d >> 1;
+    return d & 1;
+}
+
 void ps2_init(void)
 {
     memset(&st, 0, sizeof st);
@@ -107,6 +119,7 @@ void ps2_feed(uint8_t b)
     if (b == 0xE1) { st.skip = 7; return; }     /* Pause: E1 14 77 E1 F0 14 F0 77 */
     if (b == 0xAA || b == 0xFA || b == 0xFE || b == 0xEE) {      /* BAT ok, ACK, resend, echo */
         st.ext = st.release = 0;
+        kbd_response(b);                        /* kbd.c answers the power-on code */
         return;
     }
 

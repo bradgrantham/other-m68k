@@ -27,21 +27,19 @@ static const struct video_timing ntsc = {
     (double)CPU_CLOCK_HZ / (double)VIDEO_NTSC_FRAME_CLOCKS,
 };
 
-static const struct video_timing pal = {
-    "PAL", VIDEO_PAL_LINE_CLOCKS,
-    VIDEO_PAL_H_ACTIVE, VIDEO_PAL_H_FRONT, VIDEO_PAL_H_SYNC, VIDEO_PAL_H_BACK,
-    VIDEO_PAL_LINES,
-    VIDEO_PAL_V_ACTIVE, VIDEO_PAL_V_BOTTOM, VIDEO_PAL_V_SYNC, VIDEO_PAL_V_TOP,
-    (double)CPU_CLOCK_HZ / (double)VIDEO_PAL_FRAME_CLOCKS,
-};
+/* The picture handed to SDL is always as wide as the 640-wide mode (a 320 pixel is two
+ * columns of it) and is shown at twice its height, so both modes fill the same 4:3 window. */
+#define OUT_WIDTH    VIDEO_HIRES_WIDTH
+#define OUT_ASPECT_H (2 * VIDEO_HEIGHT)
 
 static const struct video_timing *cur = &ntsc;
 static int cur_page;
 static int cur_line;
 static uint64_t line_start_cycle;
 
-static uint32_t pixels[VIDEO_WIDTH * VIDEO_HEIGHT];
+static uint32_t pixels[OUT_WIDTH * VIDEO_HEIGHT];
 static uint32_t palette[256];
+static uint32_t grey[16];           /* luminance alone: MONO, and the 640-wide mode */
 
 static SDL_Window *window;
 static SDL_Renderer *renderer;
@@ -50,14 +48,48 @@ static int have_window;
 static uint16_t title_leds = 0xFFFF;
 static const struct video_timing *title_std;
 
+/* A byte is hue (3 bits), saturation (1), luminance (4), and the board sends it to the
+ * television as composite video with no encoder chip (spec "video"; hdl/rev2/cpld2_io.v).
+ * What follows is a MODEL of what an ideal NTSC receiver would make of it, not a
+ * measurement: no such board exists yet.
+ *   luminance  16 even steps from black to white (no set-up pedestal);
+ *   chroma     a square wave whose size is CHROMA_OVER_BURST times the burst's.  The
+ *              receiver scales everything so that the burst is 20 IRE of amplitude (40
+ *              peak to peak), and the burst is a square wave too, so the ratio is what
+ *              counts: the colour is 2 x 20 = 40 IRE of amplitude, 0.40 of white;
+ *   hue        code n leads the burst by n eighths of a cycle, and the burst sits at 180
+ *              degrees on the (B-Y, R-Y) plane, so the angle is 180 + 45 n degrees.
+ * A real set will differ: the resistors set the sizes, the square wave has harmonics, a
+ * pixel is only half a subcarrier cycle long (a single coloured pixel cannot show its
+ * hue; the model gives every pixel its full colour), and R, G and B clip where a dark or
+ * bright colour asks for more than the tube can give (modelled, by clamping). */
+#define CHROMA_OVER_BURST 2.0
+#define BURST_AMPLITUDE   0.20      /* of white */
+#include <math.h>
+
+static uint32_t pack_rgb(double r, double g, double b)
+{
+    double c[3] = { r, g, b };
+    unsigned v[3];
+    for (int i = 0; i < 3; i++) {
+        double x = c[i] < 0 ? 0 : c[i] > 1 ? 1 : c[i];
+        v[i] = (unsigned)(x * 255.0 + 0.5);
+    }
+    return 0xFF000000u | (v[0] << 16) | (v[1] << 8) | v[2];
+}
+
 static void build_palette(void)
 {
+    const double pi = 3.14159265358979323846;
+    for (int i = 0; i < 16; i++)
+        grey[i] = pack_rgb(i / 15.0, i / 15.0, i / 15.0);
     for (int i = 0; i < 256; i++) {
-        unsigned r = (i >> 5) & 7, g = (i >> 2) & 7, b = i & 3;
-        r = (r * 255 + 3) / 7;
-        g = (g * 255 + 3) / 7;
-        b = (b * 255 + 1) / 3;
-        palette[i] = 0xFF000000u | (r << 16) | (g << 8) | b;
+        int hue = (i >> 5) & 7, sat = (i >> 4) & 1, lum = i & 15;
+        double y = lum / 15.0;
+        double c = sat ? CHROMA_OVER_BURST * BURST_AMPLITUDE : 0.0;
+        double th = (180.0 + 45.0 * hue) * pi / 180.0;
+        double u = c * cos(th), v = c * sin(th);        /* B-Y and R-Y, scaled as broadcast */
+        palette[i] = pack_rgb(y + 1.140 * v, y - 0.395 * u - 0.581 * v, y + 2.032 * u);
     }
 }
 
@@ -84,10 +116,10 @@ int video_init(int scale, int headless)
         fprintf(stderr, "m68k-emu: SDL_CreateRenderer: %s\n", SDL_GetError());
         return -1;
     }
-    SDL_RenderSetLogicalSize(renderer, VIDEO_WIDTH, VIDEO_HEIGHT);
+    SDL_RenderSetLogicalSize(renderer, OUT_WIDTH, OUT_ASPECT_H);
     SDL_RenderSetIntegerScale(renderer, SDL_FALSE);
     texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING,
-                                VIDEO_WIDTH, VIDEO_HEIGHT);
+                                OUT_WIDTH, VIDEO_HEIGHT);
     if (!texture) {
         fprintf(stderr, "m68k-emu: SDL_CreateTexture: %s\n", SDL_GetError());
         return -1;
@@ -127,9 +159,8 @@ int video_page(void)
 void video_line_start(int v, uint64_t cycle)
 {
     if (v == 0) {
-        /* VA reload and timing table swap happen at the start of the frame. */
+        /* VA reload happens at the start of the frame. */
         cur_page = io_pending_page();
-        cur = io_pending_pal() ? &pal : &ntsc;
     }
     cur_line = v;
     line_start_cycle = cycle;
@@ -163,13 +194,47 @@ void video_render(void)
     uint32_t base = cur_page ? FB_PAGE1_ADDR : FB_PAGE0_ADDR;
     const uint8_t *src = &bus_ram[base - RAM_BASE];
     uint32_t *dst = pixels;
-    for (int i = 0; i < VIDEO_WIDTH * VIDEO_HEIGHT; i++)
-        dst[i] = palette[src[i]];
+    /* The mode bits are read once a frame, here: a program that changes them part of the
+     * way down the screen gets the last setting for the whole picture.  The 640-wide mode
+     * is shown in greys whatever MONO says; on a colour set with the burst on, its
+     * patterns would come out as false colour, which this does not model. */
+    uint16_t g = io_gpio();
+    if (g & GPIO_HIRES) {
+        for (int i = 0; i < VIDEO_WIDTH * VIDEO_HEIGHT; i++) {
+            dst[2 * i]     = grey[src[i] >> 4];
+            dst[2 * i + 1] = grey[src[i] & 15];
+        }
+    } else if (g & GPIO_MONO) {
+        for (int i = 0; i < VIDEO_WIDTH * VIDEO_HEIGHT; i++)
+            dst[2 * i] = dst[2 * i + 1] = grey[src[i] & 15];
+    } else {
+        for (int i = 0; i < VIDEO_WIDTH * VIDEO_HEIGHT; i++)
+            dst[2 * i] = dst[2 * i + 1] = palette[src[i]];
+    }
 }
 
 const uint32_t *video_pixels(void)
 {
     return pixels;
+}
+
+int video_out_width(void)
+{
+    return OUT_WIDTH;
+}
+
+/* Write the last rendered frame as a binary PPM, as wide as video_out_width(). */
+int video_screenshot(const char *path)
+{
+    FILE *f = fopen(path, "wb");
+    if (!f)
+        return -1;
+    fprintf(f, "P6\n%d %d\n255\n", OUT_WIDTH, VIDEO_HEIGHT);
+    for (int i = 0; i < OUT_WIDTH * VIDEO_HEIGHT; i++) {
+        unsigned char rgb[3] = { (unsigned char)(pixels[i] >> 16), (unsigned char)(pixels[i] >> 8), (unsigned char)pixels[i] };
+        fwrite(rgb, 1, 3, f);
+    }
+    return fclose(f);
 }
 
 /* Decode the BIOS's 53x24 text console from framebuffer page 0 by matching 6x10 cells
@@ -242,7 +307,7 @@ int video_present(void)
 {
     if (!have_window)
         return -1;
-    SDL_UpdateTexture(texture, NULL, pixels, VIDEO_WIDTH * sizeof(uint32_t));
+    SDL_UpdateTexture(texture, NULL, pixels, OUT_WIDTH * sizeof(uint32_t));
     SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
     SDL_RenderClear(renderer);
     SDL_RenderCopy(renderer, texture, NULL, NULL);

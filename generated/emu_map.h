@@ -29,10 +29,8 @@ static const char *const emu_io_reg_names[] = {
 static const char *const emu_switches_reg_names[] = {
     "PAGE0",
     "PAGE1",
-    "NTSC",
-    "PAL",
 };
-#define EMU_SW_REG_COUNT 4
+#define EMU_SW_REG_COUNT 2
 static const char *const emu_duart_reg_names[] = {
     "MRA",
     "SRA/CSRA",

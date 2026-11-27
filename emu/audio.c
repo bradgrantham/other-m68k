@@ -5,10 +5,11 @@
  * is passed through the board's RC low-pass (AUDIO_LP_R_OHM / AUDIO_LP_C_NF
  * from the spec, 1 k / 33 nF = 4.8 kHz; the response to each constant segment
  * of the pin is computed exactly), integrated over 240 kHz sub-samples
- * (CPU_CLOCK_HZ / 240000 = 50 clocks, exact), low-passed at 20 kHz by a
+ * (59 or 60 CPU clocks each: the clock is not a multiple of 240 kHz, so sub-sample k
+ * ends at clock k * CPU_CLOCK_HZ / 240000, which keeps the rate exact), low-passed at 20 kHz by a
  * windowed-sinc FIR standing in for the anti-alias filter of the sound card
  * the jack would feed, and decimated by 5 to 48 kHz.  Without the RC and the
- * FIR the 63 kHz idle tone and the sigma-delta noise above 24 kHz aliased
+ * FIR the 62 kHz idle tone and the sigma-delta noise above 24 kHz aliased
  * into the audio band at about -14 dB, audible as hiss and a whine even at
  * idle; the board's own output has them, but above hearing.  Then a one-pole
  * high-pass standing in for the DC-blocking capacitor, and the samples are
@@ -31,11 +32,11 @@
 #define SAMPLE_RATE 48000
 #define OVERSAMPLE 5
 #define SUB_RATE (SAMPLE_RATE * OVERSAMPLE)                 /* 240 kHz */
-#define CLOCKS_PER_SUB (CPU_CLOCK_HZ / SUB_RATE)            /* 50 */
-#define CLOCKS_PER_SAMPLE (CPU_CLOCK_HZ / SAMPLE_RATE)      /* 250 */
+/* the CPU clock at which sub-sample k begins (and k-1 ends) */
+#define SUB_START(k) ((uint64_t)((unsigned __int128)(k) * CPU_CLOCK_HZ / SUB_RATE))
 #define FIR_TAPS 95                                         /* windowed sinc, 20 kHz, at 240 kHz */
 #define FIR_CUTOFF_HZ 20000.0
-/* RC time constant in CPU clocks: R * C * f = 1000 * 33e-9 * 12e6 = 396 */
+/* RC time constant in CPU clocks: R * C * f = 1000 * 33e-9 * 14.318e6 = 472 */
 #define RC_TAU_CLOCKS ((double)AUDIO_LP_R_OHM * (double)AUDIO_LP_C_NF * 1e-9 * (double)CPU_CLOCK_HZ)
 #define AMPLITUDE 9000.0
 #define MAX_QUEUED_BYTES (SAMPLE_RATE * 2 / 10)      /* 100 ms */
@@ -81,6 +82,7 @@ static double fir_out(void)
     return acc;
 }
 static uint64_t render_pos;         /* next sample starts here */
+static uint64_t sub_pos;            /* sub-samples rendered; render_pos == SUB_START(sub_pos) */
 static double hp_prev_in, hp_prev_out;
 static int16_t *buf;
 static size_t buf_cap;
@@ -208,12 +210,14 @@ void audio_frame(uint64_t now)
 {
     if (!enabled) {
         edge_count = 0;
-        render_pos = now;
+        sub_pos = (uint64_t)((unsigned __int128)now * SUB_RATE / CPU_CLOCK_HZ);
+        render_pos = SUB_START(sub_pos);
         return;
     }
     /* render_pos starts at 0, so the first frame is rendered too (the WAV then
-     * holds exactly one sample per 250 clocks from power-up) */
-    size_t nsamples = (size_t)((now - render_pos) / CLOCKS_PER_SAMPLE);
+     * holds exactly SAMPLE_RATE samples per CPU_CLOCK_HZ clocks from power-up) */
+    uint64_t subs_done = (uint64_t)((unsigned __int128)now * SUB_RATE / CPU_CLOCK_HZ);   /* SUB_START(subs_done) <= now */
+    size_t nsamples = (size_t)((subs_done - sub_pos) / OVERSAMPLE);
     if (nsamples > buf_cap) {
         buf_cap = nsamples;
         buf = realloc(buf, buf_cap * sizeof *buf);
@@ -228,8 +232,8 @@ void audio_frame(uint64_t now)
     double v = rc_v;
     for (size_t s = 0; s < nsamples; s++) {
         for (int sub = 0; sub < OVERSAMPLE; sub++) {
-            uint64_t t0 = render_pos + s * CLOCKS_PER_SAMPLE + (uint64_t)sub * CLOCKS_PER_SUB;
-            uint64_t t1 = t0 + CLOCKS_PER_SUB;
+            uint64_t k = sub_pos + s * OVERSAMPLE + (uint64_t)sub;
+            uint64_t t0 = SUB_START(k), t1 = SUB_START(k + 1);
             /* Run the RC over each constant segment of the pin inside [t0, t1) and
              * integrate its output: for input x over a span of d clocks,
              * v(t) = x + (v0 - x) e^(-t/tau), whose integral is
@@ -247,7 +251,7 @@ void audio_frame(uint64_t now)
             }
             RC_SEGMENT((double)cur, t1 - pos);
             #undef RC_SEGMENT
-            fir_push(integral / (double)CLOCKS_PER_SUB);
+            fir_push(integral / (double)(t1 - t0));
         }
         double x = fir_out() * 2.0 - 1.0;
         double y = x - hp_prev_in + 0.995 * hp_prev_out;
@@ -258,7 +262,8 @@ void audio_frame(uint64_t now)
         if (v < -32768) v = -32768;
         buf[s] = (int16_t)v;
     }
-    render_pos += nsamples * CLOCKS_PER_SAMPLE;
+    sub_pos += nsamples * OVERSAMPLE;
+    render_pos = SUB_START(sub_pos);
     level_at_start = cur;
     rc_v = v;
     /* Drop consumed edges; keep those at or after render_pos. */

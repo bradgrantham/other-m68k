@@ -24,7 +24,7 @@ int sstv_send(const uint8_t *fb, uint8_t *scratch, sstv_mode_t mode, sstv_progre
     struct video_info vi;
     sys_video_info(&vi);
     memcpy(scratch, fb, FB_SIZE);
-    uint32_t den = vi.standard == VIDEO_STD_PAL ? VIDEO_PAL_LINE_CLOCKS : VIDEO_NTSC_LINE_CLOCKS;
+    uint32_t den = VIDEO_NTSC_LINE_CLOCKS;
     if (sstv_encoder_init(&enc, scratch, (int)vi.width, (int)vi.height, (int)vi.bytes_per_line, mode, CPU_CLOCK_HZ, den) != 0)
         return -1;
     uint8_t *buf = sys_audio_start(AUDIO_BUF_MAX);

@@ -46,18 +46,21 @@ __attribute__((interrupt_handler)) void irq_vblank(void)
     ticks++;
     clock_tick();
     joy_vblank();                               /* paddles: finish this frame's measurement, start the next */
+    kbd_service();                              /* answer a keyboard's power-on code, a step a frame */
     if (irq_user_hook[IRQ_VBLANK_LEVEL]) irq_user_hook[IRQ_VBLANK_LEVEL]();
 }
 
 __attribute__((interrupt_handler)) void irq_ps2(void)
 {
     uint16_t st = IO_INTSTAT;
-    uint8_t b = (uint8_t)IO_PS2DATA;          /* clears PS2RDY */
-    if (st & INTSTAT_PS2ERR) {
+    uint16_t d = IO_PS2DATA;                  /* clears PS2RDY and lets the keyboard's clock go */
+    if (st & INTSTAT_PS2ERR) {                /* the stop bit was not 1 */
         IO_INTSTAT = INTSTAT_PS2ERR;
         ps2_errors++;
+    } else if (!ps2_parity_ok(d)) {           /* the glue leaves parity to us */
+        ps2_errors++;
     } else {
-        ps2_feed(b);
+        ps2_feed((uint8_t)d);
     }
     if (irq_user_hook[IRQ_PS2_LEVEL]) irq_user_hook[IRQ_PS2_LEVEL]();
 }

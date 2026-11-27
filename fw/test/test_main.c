@@ -10,6 +10,8 @@ static char kbd_out[256]; static int kbd_n;
 static uint16_t ev_out[64]; static int ev_n;
 void input_kbd_push(uint8_t c) { if (kbd_n < 255) kbd_out[kbd_n++] = (char)c; kbd_out[kbd_n] = 0; }
 void input_key_event_push(uint16_t ev) { if (ev_n < 64) ev_out[ev_n++] = ev; }
+static uint8_t reply_out[8]; static int reply_n;
+void kbd_response(uint8_t b) { if (reply_n < 8) reply_out[reply_n++] = b; }
 static void kbd_reset(void) { kbd_n = 0; kbd_out[0] = 0; ev_n = 0; }
 
 /* ---- stand-ins for joy.c (only joy_scale is exercised; the rest touches the DUART) ---- */
@@ -131,8 +133,15 @@ static void test_ps2(void)
     CHECK_STR(kbd_out, " ");
     kbd_reset();
     static const uint8_t seq9[] = { 0xFA, 0xAA, 0x12, 0x4E, 0xF0, 0x4E, 0xF0, 0x12, 0x55 };  /* ack, bat, Shift+- , = */
+    reply_n = 0;
     feed(seq9, sizeof seq9);
     CHECK_STR(kbd_out, "_=");
+    CHECK(reply_n == 2 && reply_out[0] == 0xFA && reply_out[1] == 0xAA);    /* replies go to kbd.c, not the queue */
+    /* parity is checked here, not in the glue: PS2DATA bit 8 is the frame's parity bit */
+    CHECK(ps2_parity_ok(0x01C) && !ps2_parity_ok(0x11C));       /* 0x1C has three ones */
+    CHECK(ps2_parity_ok(0x1F0) && !ps2_parity_ok(0x0F0));       /* 0xF0 has four */
+    CHECK(ps2_parity_ok(0x100) && !ps2_parity_ok(0x000) && !ps2_parity_ok(0x0FF) && ps2_parity_ok(0x1FF));
+    CHECK(ps2_parity_ok(0xFE1C));                               /* bits above 8 do not count */
 }
 
 /* ---- console ---- */

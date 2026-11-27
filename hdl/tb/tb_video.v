@@ -1,22 +1,22 @@
-// tb_video.v -- checks rev2/cpld2_io.v by itself (no CPU, no CPLD1): the luminance pins in
-// both widths, the chroma pins against hue and saturation, the burst window, composite
-// sync, the audio step, and the PS/2 clock hold.  Line timing here is a stand-in for what a
-// rev 2 CPLD1 would send: 228 slots, 160 active, sync 17 slots wide starting at slot 180.
-//
-//   make -C hdl sim-rev2
+// tb_video.v -- checks cpld2_io.v by itself (no CPU, no CPLD1), on every fast clock: the
+// luminance pins in both widths, the chroma pins against hue and saturation, the burst
+// window, composite sync, the audio step, and the PS/2 clock hold.  The line has the spec's
+// horizontal timing; the frame is ten lines, eight of them active, to keep the run short
+// (tb_system.v has the real frame).  Run by `make -C hdl sim` after tb_system.
 `timescale 1ns/1ps
 
-module tb_rev2_video;
+module tb_video;
 `ifdef BOARD_PARAMS_VH
 `undef BOARD_PARAMS_VH
 `endif
 `include "board_params.vh"
 
-localparam SLOTS = 228, ACTIVE = 160, HS0 = 180, HSW = 17;
+localparam SLOTS = NTSC_H_TOTAL, ACTIVE = NTSC_H_ACTIVE, HS0 = NTSC_H_SYNC_START, HSW = NTSC_H_SYNC_END - NTSC_H_SYNC_START;
+localparam BURST0 = NTSC_BURST_START, STEP = AUDIO_PDM_STEP_SLOTS, BURST_CYCLES = STEP - BURST0;
 localparam LINES = 10, VACT = 8, VSLINE = 8;
 
 reg clk = 0;
-always #17.46 clk = ~clk;                // 28.636 MHz
+always #(0.5e9 / OSC_HZ) clk = ~clk;      // the board's oscillator
 
 reg        rst_n = 0;
 reg  [2:0] ph = 0;                       // the same count as the chip's ph2
@@ -48,12 +48,12 @@ wire       sd3, sdc, sdm, sd0, sd1, sd2;
 pullup(sd3); pullup(sdc); pullup(sdm); pullup(sd0); pullup(sd1); pullup(sd2);
 
 cpld2_io dut (
-    .clk24(clk), .sysreset_n(rst_n), .a(a), .iocs_n(iocs_n), .rw(rw),
+    .fclk(clk), .sysreset_n(rst_n), .a(a), .iocs_n(iocs_n), .rw(rw),
     .latch(latch), .de(de), .hsync(~hs), .vsync(~vs), .d(d), .ipl_n(ipl_n),
     .luma(luma), .chroma(chroma), .csync_n(csync_n),
     .sd_dat3(sd3), .sd_clk(sdc), .sd_cmd(sdm), .sd_dat0(sd0), .sd_dat1(sd1), .sd_dat2(sd2),
     .ps2_clk(ps2_clk), .ps2_dat(ps2_dat), .duart_irq_n(1'b1),
-    .audio(audio), .led(led), .paljmp(1'b0), .nmibtn(1'b0),
+    .audio(audio), .led(led), .nmibtn(1'b0),
     .a18(1'b0), .a19(1'b0), .ma17(ma17), .ma18(ma18));
 
 integer errors = 0;
@@ -84,7 +84,7 @@ reg        mono_tb = 0, hires_tb = 0;    // what the test last wrote to GPIO
 reg  [7:0] ppix;  reg [2:0] pph;  reg pburst, phs, pvs;
 always @(posedge clk) begin
     ppix <= dut.pix; pph <= dut.ph2; phs <= hs; pvs <= vs;
-    pburst <= (slot >= HS0 + 19 && slot <= HS0 + 28) && !vs && !mono_tb;
+    pburst <= (slot >= HS0 + BURST0 && slot < HS0 + STEP) && !vs && !mono_tb;
 end
 wire       xw   = ((pph + ppix[7:5]) & 3'd4) != 0;
 wire       xcol = ppix[4] & ~hires_tb & ~mono_tb;
@@ -160,7 +160,7 @@ end endtask
 integer i, l, s, t0, t1, t2;
 reg [15:0] v;
 initial begin
-    if ($test$plusargs("vcd")) begin $dumpfile("build/tb_rev2_video.vcd"); $dumpvars(0, tb_rev2_video); end
+    if ($test$plusargs("vcd")) begin $dumpfile("build/tb_video.vcd"); $dumpvars(0, tb_video); end
     // line l is hue l at full saturation, with every luminance; the low byte has no colour
     for (l = 0; l < VACT; l = l + 1) for (s = 0; s < ACTIVE; s = s + 1)
         fb[l*ACTIVE + s] = {l[2:0], 1'b1, s[3:0], s[2:0], 1'b0, ~s[3:0]};
@@ -170,8 +170,8 @@ initial begin
     // ---- 1. colour, 320 wide
     next_frame; checking = 1;
     whole_frame;
-    if (burst_edges != (LINES-1)*10) begin
-        $display("FAIL: %0d burst cycles in a frame, expected %0d (10 on each line but the VSYNC line)", burst_edges, (LINES-1)*10);
+    if (burst_edges != (LINES-1)*BURST_CYCLES) begin
+        $display("FAIL: %0d burst cycles in a frame, expected %0d (%0d on each line but the VSYNC line)", burst_edges, (LINES-1)*BURST_CYCLES, BURST_CYCLES);
         errors = errors + 1;
     end
     if (csum != 2*cn) begin $display("FAIL: chroma mean %0d/%0d, expected 2", csum, cn); errors = errors + 1; end
@@ -201,7 +201,7 @@ initial begin
     for (i = 0; i < VACT*ACTIVE; i = i + 1) fb[i] = i * 16'h1235 + 16'h0BAD;
     gpio(0, 1); next_frame; checking = 1;
     whole_frame;
-    if (burst_edges != (LINES-1)*10) begin $display("FAIL: %0d burst cycles, 640 wide", burst_edges); errors = errors + 1; end
+    if (burst_edges != (LINES-1)*BURST_CYCLES) begin $display("FAIL: %0d burst cycles, 640 wide", burst_edges); errors = errors + 1; end
     $display("640 wide: %0d burst cycles, chroma mean %0d/%0d", burst_edges, csum, cn);
     checking = 0; gpio(0, 0); next_frame; checking = 1;
 

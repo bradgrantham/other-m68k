@@ -16,7 +16,6 @@ struct emu_opts {
     const char *paddle_opt;     /* --paddle: "A,B" (0..1023) or "pad" */
     const char *serial_type_text;
     int scale;
-    int pal_jumper;
     int fast;
     int headless;
     long frames;            /* -1 = run until closed */
@@ -29,6 +28,7 @@ struct emu_opts {
     int sd_trace;
     int sd_sdsc;                /* emulate a byte-addressed SDSC card */
     int io_trace;
+    long ps2_bad_parity;        /* the Nth byte from the keyboard has a wrong parity bit; 0 = none */
     int exit_on_berr;
     int dump_regs;
     int no_audio;
@@ -38,6 +38,7 @@ struct emu_opts {
     struct { uint32_t addr, len; } dump_mem[8];
     int dump_mem_count;
     const char *text_dump_path;     /* --text-dump: decode the 53x24 console text from page 0 at exit */
+    const char *screenshot_path;    /* --screenshot: write the last frame as a PPM at exit */
 };
 
 extern struct emu_opts opts;

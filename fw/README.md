@@ -18,7 +18,7 @@ make flash            # (top level, part of `make all`) fw/build/c.img: the C: v
                       # fw/build/rom_even.bin (U4, D15..D8) and rom_odd.bin (U5, D7..D0): its
                       # byte lanes, the two 512 KB chip images for the TL866
 make run              # (top level) the emulator on flash.img, --rom-save flash.img: C: persists
-make -C fw test       # host unit tests (590 checks): printf, queue, srec, ps2, console, hexdump,
+make -C fw test       # host unit tests (650 checks): printf, queue, srec, ps2, console, hexdump,
                       # the SD driver against the emulator's card model, ELF parser
                       # (+ ../sdk/build/hello.elf), the clock's calendar arithmetic, FatFs + fd
                       # table on both drives: D: a FAT32 image, C: a FAT12 image in a simulated
@@ -252,8 +252,8 @@ install their own handlers by writing RAM vectors (they run in supervisor mode).
 
 | level | source | handler |
 |---|---|---|
-| 1 | VBLANK | `ticks++`, the wall clock (`clock_tick`, see "Clock"), user hook (`sys_set_irq_handler(1, fn)`) |
-| 2 | PS/2 byte | set-2 decode to ASCII / escape sequences, raw event queue, user hook |
+| 1 | VBLANK | `ticks++`, the wall clock (`clock_tick`, see "Clock"), the paddles, the answer to a keyboard's power-on code (`kbd_service`, see "Keyboard"), user hook (`sys_set_irq_handler(1, fn)`) |
+| 2 | PS/2 byte | the parity check (the glue leaves it to the BIOS: PS2DATA bit 8 is the parity bit; a bad frame is dropped and counted with the framing errors), set-2 decode to ASCII / escape sequences, raw event queue; the keyboard's replies (0xAA, 0xFA, 0xFE) go to `kbd.c`; user hook |
 | 3 | DUART IRQ pin (RXRDYA unmasked) | drains the RX FIFO into a 512-byte ring (overruns counted, `info` shows them), user hook |
 | 4 | HSYNC (15.7 kHz) | `irq_hsync.S`: the audio stream (see Audio); enabled while a buffer is playing or queued or an audio callback or level-4 hook is installed |
 | 7 | NMI button | prints the registers and enters the monitor | With paddles being measured, IMR.IPC is also set and the level-3 handler feeds `joy_ipc`; the VBLANK handler calls `joy_vblank` every frame (a few register writes and a 20 us wait while paddles are on, nothing otherwise).
@@ -503,6 +503,20 @@ Keyboard: US layout, shift/caps/ctrl. Arrows -> `ESC [ A/B/C/D`, Home/End -> `ES
 Ins/Del/PgUp/PgDn -> `ESC [ 2~/3~/5~/6~`, F1-F4 -> `ESC O P..S`, F5-F12 -> `ESC [ 15~ 17~
 18~ 19~ 20~ 21~ 23~ 24~`.
 
+The keyboard's power-on code (`kbd.c`). A PS/2 keyboard sends 0xAA when its self-test has
+passed. The keyboard this board was built around sends it again and again, and no keys,
+until the host has sent it something, so the BIOS answers every 0xAA as the Griffin
+firmware does: the set-LEDs command 0xED and its data byte 0x00 (all off), each acknowledged
+by the keyboard with 0xFA. CPLD2 has no transmitter; `kbd_send` drives the clock and data
+lines through GPIO and watches them in INTSTAT, with interrupts masked for the 1.2 ms of the
+frame (a playing sound repeats one byte for about 19 lines). CPLD2's receiver takes the
+frame for a byte from the keyboard, so `kbd_send` ends by reading PS2DATA and clearing
+PS2ERR. The exchange is a small state machine stepped once a frame from the VBLANK
+interrupt: 0xED, wait for 0xFA, 0x00, wait for 0xFA, with three tries; it takes about 50 ms
+and happens whenever a 0xAA arrives, so a keyboard plugged in later is answered too.
+`info` shows how often it has happened and how many frames failed. In the emulator the
+keyboard behaves the same way, so no typed key arrives unless this works.
+
 ## Exceptions
 
 Any unexpected exception prints the vector number and name, PC, SR, D0-D7, A0-A7, SSP and
@@ -548,7 +562,7 @@ prompt the monitor writes back the C: cache.
 | `ramtest` | destructive test of 0x8000-0xFFFFF (user RAM and both framebuffers) |
 | `beep` | 1 kHz for 200 ms (0xFF/0x00 patterns to `IO_AUDIO`) |
 | `cls` | clear the console |
-| `info` | firmware version, ROM size and checksum word, C: and RAM sizes, video standard and baud rate (the identifying data the power-on banner leaves out), ID register, user RAM range, tick rate, INTSTAT, INTEN and GPIO shadows, DUART SRA, RX overruns, PS/2 errors, `go` default, current directory, clock, C: erase/program cycles since boot (and whether the cache is dirty) |
+| `info` | firmware version, ROM size and checksum word, C: and RAM sizes, video standard and baud rate (the identifying data the power-on banner leaves out), ID register, user RAM range, tick rate, INTSTAT, INTEN and GPIO shadows, DUART SRA, RX overruns, PS/2 errors, how many times a keyboard's power-on code was answered and how many bytes to the keyboard failed, `go` default, current directory, clock, C: erase/program cycles since boot (and whether the cache is dirty) |
 | `sd` | re-initialise the card; print type, bus width, RCA, capacity, CID, CSD (also drops D:'s mount and open files) |
 | `sd rd lba` | hex dump of one 512-byte block |
 | `C:` / `D:` | make that drive current |
@@ -627,6 +641,7 @@ direction and `lseek` on them `E_INVAL`.
 | `main.c` | `bios_main`, the power-on banner, `print_ident` for `info`, `putchar_both` |
 | `console.c`, `font6x10.h`, `mkfont.py` | video console |
 | `serial.c`, `input.c`, `queue.c`, `ps2.c`, `irq.c` | GPIO shadow, polled DUART TX, input rings, PS/2 decoder, ISRs (DUART RX drain) |
+| `kbd.c` | bytes to the keyboard, bit-banged through GPIO; the answer to its power-on code |
 | `exception.c`, `syscall.c`, `monitor.c`, `srec.c`, `hexdump.c`, `printf.c` | as named; `syscall.c` holds the user pointer checks and the fs/SD/exec call wrappers |
 | `sd.c`, `sd.h`, `sd4.S` | SD driver on the native 4-bit bus (init, CMD17/CMD24, CSD/CID); asm command, idle-clock, read, write and CRC16 paths |
 | `fatfs/` | FatFs R0.15 (`ff.c`, `ff.h`, `ffunicode.c`, `diskio.h`, configured `ffconf.h`, `LICENSE.txt`) |

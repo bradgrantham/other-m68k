@@ -14,7 +14,7 @@ int main(void)
                (unsigned long)vi.width, (unsigned long)vi.height, (unsigned long)vi.bpp,
                (unsigned long)vi.bytes_per_line, (unsigned long)vi.page_addr[0],
                (unsigned long)vi.page_addr[1], (unsigned long)vi.current_page,
-               vi.standard == VIDEO_STD_PAL ? "PAL" : "NTSC");
+               vi.standard == VIDEO_STD_NTSC ? "NTSC" : "?");
     if (sys_mem_info(&mi) == 0)
         printf("user RAM %06lx-%06lx\n (to %06lx without page 1)\n",
                (unsigned long)mi.user_start, (unsigned long)mi.user_end - 1,

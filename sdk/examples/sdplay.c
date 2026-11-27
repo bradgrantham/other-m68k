@@ -21,6 +21,7 @@
 #include <stdint.h>
 #include "syscalls.h"
 #include "pdm.h"
+#include "hw.h"                                 /* CPU_CLOCK_HZ, VIDEO_NTSC_LINE_CLOCKS */
 
 #define BUFSIZE AUDIO_BUF_MAX           /* 512 bytes = 33 ms */
 
@@ -38,10 +39,8 @@ int main(int argc, char **argv)
     }
     if (!path) { printf("usage: sdplay [-pcm|-half] FILE\n"); return 1; }
 
-    struct video_info vi;
-    sys_video_info(&vi);
-    uint32_t tps = vi.standard == VIDEO_STD_PAL ? 50 : 60;
-    uint32_t line_hz = vi.standard == VIDEO_STD_PAL ? 15625 : 15707;
+    uint32_t tps = 60;
+    uint32_t line_hz = (CPU_CLOCK_HZ + VIDEO_NTSC_LINE_CLOCKS / 2) / VIDEO_NTSC_LINE_CLOCKS;   /* 15700 */
 
     int fd = sys_open(O_RDONLY, path);
     if (fd < 0) { printf("sdplay: cannot open %s (%d)\n", path, fd); return 1; }

@@ -218,17 +218,10 @@ char *getcwd(char *buf, size_t size)
 }
 
 /* sys_ticks() counts frames. The frame length in CPU clocks comes from the video standard
- * the BIOS selected at boot (video_info.standard; it cannot change while a program runs):
- * 764 x 262 clocks on NTSC (59.95 Hz), 768 x 312 on PAL (50.08 Hz), at CPU_CLOCK_HZ. */
+ * (there is one, NTSC): VIDEO_NTSC_FRAME_CLOCKS clocks at CPU_CLOCK_HZ. */
 static uint32_t frame_clocks(void)
 {
-    static uint32_t fc;
-    if (!fc) {
-        struct video_info vi;
-        fc = (sys_video_info(&vi) == 0 && vi.standard == VIDEO_STD_PAL)
-            ? VIDEO_PAL_FRAME_CLOCKS : VIDEO_NTSC_FRAME_CLOCKS;
-    }
-    return fc;
+    return VIDEO_NTSC_FRAME_CLOCKS;
 }
 
 /* CPU clocks since boot, at frame resolution (64 bits: 32 overflow after ~6 minutes) */
@@ -257,7 +250,8 @@ int gettimeofday(struct timeval *tv, void *tz)
         uint64_t c = uptime_clocks();
         uint32_t now = sys_time();
         tv->tv_sec = now ? (time_t)now : (time_t)(c / CPU_CLOCK_HZ);
-        tv->tv_usec = (suseconds_t)((uint32_t)(c % CPU_CLOCK_HZ) / (CPU_CLOCK_HZ / 1000000));
+        /* CPU_CLOCK_HZ is not a whole number of megahertz: scale in 64 bits */
+        tv->tv_usec = (suseconds_t)((c % CPU_CLOCK_HZ) * 1000000u / CPU_CLOCK_HZ);
     }
     return 0;
 }

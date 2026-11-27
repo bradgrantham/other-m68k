@@ -1,4 +1,4 @@
-/* 53x24 text console on a 320x240 RGB332 page, 6x10 font (X11 misc-fixed, font6x10.h).
+/* 53x24 text console on a 320x240 page of hue/saturation/luminance bytes, 6x10 font (X11 misc-fixed, font6x10.h).
  * Renders through con_fb so the host tests can point it at a malloc'd buffer. A cell starts
  * at byte x*6 of its line, which is long aligned for even x and word aligned for odd x, so
  * each glyph row is one aligned long write and one aligned word write taken from a 4-pixel
@@ -11,7 +11,7 @@ _Static_assert(CON_FONT_W == FONT6X10_W && CON_FONT_H == FONT6X10_H, "console ce
 
 uint8_t *con_fb;
 static int cx, cy;
-static uint8_t fg = 0xFF, bg = RGB332(0, 0, 96);
+static uint8_t fg = HSL(0, 0, 15), bg = HSL(4, 1, 1);    /* white on deep blue */
 static uint32_t pix4[16];                   /* 4 pixels, bit 3 of the index leftmost, memory order */
 static uint16_t pix2[4];                    /* 2 pixels, bit 1 leftmost */
 static uint32_t bg4;

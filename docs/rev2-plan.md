@@ -1,9 +1,73 @@
 # Board revision 2: plan
 
-Started 2026-11-23, after the first rev C3 board booted. **Nothing here is decided.** This
-file collects what a second board has to fix, what it might add, and what it may cost, so the
-decisions can be made in one place. Rev C3 stays the released board until this plan turns into
-changes in `spec/board.json`, `kicad/` and `enclosure/`.
+Started 2026-11-23, after the first rev C3 board booted. This file collects what a second
+board has to fix, what it might add, and what it may cost, with the decisions as they were
+made. Sections written before a decision still say "nothing decided"; the dated notes in
+them are what holds.
+
+## State of `main` (2026-11-26)
+
+**`main` is board revision 2 from this date** (Brad: rev C3 "should be branched and tagged,
+so that can go on its own path, probably short, and `main` should become just rev 2"). The
+last commit of rev C3 on `main` is the tag `rev-c3`; the branch `rev-c3-bringup` starts
+there and is where work on the board that exists goes (its open faults, its firmware).
+There is one spec and one build; there is no switch between boards.
+
+The conversion goes down the layers in order, and `main` is part-way:
+
+| layer | state |
+|---|---|
+| `spec/board.json`, `tools/gen.py`, `generated/` | **rev 2**: 28.636 MHz and a 14.318 MHz CPU, the hue/saturation/luminance pixel, the 640-wide mode, a 912-clock line, 29-slot audio steps, GPIO.MONO and GPIO.HIRES, PS2DATA holding the keyboard's clock, no PAL (timing table, soft switches, PALJMP and `VIDEO_STD_PAL` are gone) |
+| `emu/` | **rev 2**: colours from a model of an ideal NTSC set (`emu/video.c` says what it assumes), MONO, the 640-wide mode in greys, the audio step, an audio resampler that is exact for a clock that is not a multiple of 48 kHz, `--screenshot`, a keyboard that takes bytes from the host and sends no keys until it has (as Brad's does); its tests pass (101) |
+| `fw/` | **boots and passes its tests** (649 host checks, the constructor test). Console is white on deep blue in the new format; PAL path removed; `delay_us` follows `CPU_CLOCK_HZ`. The keyboard's power-on code is answered (0xED 0x00, bit-banged; `kbd.c`, 2026-11-27). Not done: the 640-wide console and the mode switch (design below), the fault screen's colours if any, `fw/README.md` |
+| `sdk/` | **builds; colours not converted.** PAL branches removed, the microsecond division fixed, `sdplay` takes its line rate from the spec. Programs that draw in colour (`plasma`, `bmpview`, `sstv`, `edit`'s highlights) still write RGB332 bytes and show the wrong colours. `tests/sstv` fails on the WAV the target writes (a 15,707 Hz assumption); `tests/edit` and `tests/sdk-ctors` pass |
+| `hdl/` | **rev 2** (2026-11-27): PAL out of CPLD1 (106 of 128 macrocells, pins as on rev C3); the experiment's CPLD2 is `hdl/cpld2_io.v` (119 of 128 with PS/2 parity left to the host, **every pin moved**: with the rev C3 pins it is at the fitter's limit, `hdl/README.md` "Results"); the clock net is FCLK; the whole-board testbench runs at the new clock with two sets of CPU delays and checks the luminance and chroma pins, the burst, composite sync, the 640-wide mode, MONO, the PS/2 clock hold and a byte sent from the host to the keyboard. Lint, the three simulations, both fits and the pin check pass. Open items in `hdl/STATUS.md` |
+| BASIC (`../polybasic`) | not touched; the BASIC.ELF on C: is the rev C3 build and runs with the wrong colours |
+| documents | `README.md`, `emu/README.md`, `hdl/README.md`, `hdl/STATUS.md`, `docs/architecture.md` and this file are current. `docs/programmers-guide.md`, `docs/users-guide/`, `fw/README.md`, `sdk/README.md`, `docs/atf15xx.md` (its examples and counts) still describe rev C3 |
+| `kicad/`, `enclosure/` | rev C3. `kicad/board.py` reads `hdl/pins_*.json`, which are now revision 2's (net FCLK, no PALJMP or RGB pins, CPLD2's pins moved), so it does not run until it is converted |
+
+The SD card's slow mode needs no change after all: it clocks identification at about
+25 kHz, so 16% faster is still far under 400 kHz.
+
+### The console in two widths (Brad, 2026-11-26; not built)
+
+* The BIOS console starts 320 wide, as now.
+* A switcher, a program or a monitor command, goes between that and the 640-wide console.
+  It can be put in AUTOEXEC.CMD by whoever wants 640 from the start.
+* A program either asks which mode is on and works in it (EDIT), or forces the one it
+  needs. When it returns, the monitor puts its own mode back.
+
+What two modes complicate, to be settled when this is built:
+
+1. **The same bytes mean different pictures.** A switch has to clear or redraw the
+   screen. The console keeps a copy of its text (`text[][]` in `fw/console.c`), so it can
+   redraw itself; a program's graphics cannot be kept.
+2. **Programs that draw must force 320.** A program that writes the frame buffer without
+   asking, started from a 640 console, would draw garbage. All of ours are being touched
+   for the colours anyway; the rule has to be in the programmer's guide for anyone else.
+3. **The mode has to live in the BIOS.** GPIO is write-only and shared with the LEDs and
+   the PS/2 lines, so a program must change mode through a system call, never the
+   register, or the BIOS's copy goes stale and the monitor cannot restore.
+4. **`video_info` changes meaning.** Width 640, 4 bits, 320 bytes a line: a program that
+   reads width and assumes a byte a pixel overruns. The structure needs the mode in it.
+5. **No colour at 640.** Sixteen greys only. Anything that uses colour to mean something
+   (the editor's highlights, a prompt, BASIC's colour statements, the fault screen) needs
+   a grey form, and the fault screen has to work from either mode.
+6. **MONO goes with it.** With the burst on, 640-wide text on a colour set turns to false
+   colour, so the switcher should set MONO with HIRES unless asked not to.
+7. **Two renderers in the BIOS.** A 640 glyph row is 3 bytes (six nibbles) where a 320 one
+   is 6, so drawing is no slower and scrolling moves the same 76,800 bytes; but glyph
+   drawing, the cursor and the clear are separate code, and columns become 106 with the
+   6-pixel font or 80 with an 8-pixel one (which would have strokes two pixels wide and
+   suit a television better). `con_info` reports the size; programs must not cache it
+   across a switch.
+8. **Everything that reads the screen.** The emulator's text dump (how the tests and the
+   guide's captures read the console), the screenshot, `sstv` (it sends the frame buffer)
+   and any screen-saving program each need to know the mode.
+9. **BASIC.** Its text follows the console; its graphics statements assume 320 x 240 and
+   have to force that mode or refuse.
+10. **The guide.** Two kinds of screen to explain and to capture.
+
 
 Each item says where its details live. The findings themselves stay in those files; this one
 is the list.
@@ -77,7 +141,9 @@ Not board faults, but open on rev C3 and likely to shape rev 2 (all in `hdl/STAT
 * **Cross-colour on text** over composite. See "Video" below.
 * **Picture wider than the screen.** On the monitor used, the left edge is lost and the
   right edge shows no black, so it is cut on both sides. See "Video" below.
-* **PS/2 keyboard silent.** Not investigated yet; the result may add a fix to the table.
+* **PS/2 keyboard silent.** Not investigated on the board. A likely cause was found on
+  2026-11-27 and it is in the firmware, not the board: the keyboard waits for the host to
+  answer its power-on code ("The keyboard has to be answered", under "Room in CPLD2").
 
 Two faults found on rev C3 were in the CPLD images, not the board, and are fixed there
 (`hdl/STATUS.md`): CPUCLK stopping during reset, and the DTACK enable the fitter built wrong.
@@ -125,9 +191,9 @@ is. A frame buffer that stores what composite carries needs almost nothing: lumi
 resistor DAC, hue is the phase of a 3.58 MHz square wave and saturation is its size. The
 Atari 400/800 worked this way (four bits of hue, four of luminance).
 
-**Built and fitted (2026-11-26): the CPLD2 for this board exists as `hdl/rev2/cpld2_io.v` and
-fits, with the 640-wide mode in.** It is an experiment beside the released source, not a
-replacement; `make -C hdl fit-rev2` and `sim-rev2` build and check it.
+**Built and fitted (2026-11-26): the CPLD2 for this board exists and fits, with the 640-wide
+mode in.** It was written as an experiment beside the rev C3 source (`hdl/rev2/`) and
+became `hdl/cpld2_io.v` on 2026-11-27, when `hdl/` was converted ("State of `main`" above).
 
 | CPLD2 | macrocells of 128 | flip-flops | foldbacks |
 |---|---|---|---|
@@ -166,7 +232,7 @@ reasoning):
   colour television will turn the grey patterns into false colour, as the Apple II did).
 * **The audio step becomes 29 slots**: 228 slots do not divide by eight, and a step of 28
   would rotate the pattern nine times a line. Seven steps of 29 and one of 25.
-* **Checked in simulation** (`hdl/rev2/tb_video.v`, CPLD2 alone with stand-in line timing):
+* **Checked in simulation** (now `hdl/tb/tb_video.v`, CPLD2 alone on a short frame):
   luminance in both widths, the chroma pins against hue and saturation, eight hues an
   eighth of a cycle apart, ten burst cycles on every line but the VSYNC line and none in
   MONO, the chroma average constant, composite sync, eight audio steps a line, and the
@@ -293,7 +359,7 @@ arithmetic on the slot edges; none of this is built.
 |---|---|
 | `spec/board.json` | oscillator, CPU clock and CPU part; pixel format and description; the encoder entry; NTSC line timing (912 clocks: 640 active, 80 front, 68 sync, 124 back); PAL timing, the PAL soft switch and the PALJMP bit go; GPIO bits MONO and HIRES; PS2DATA (clock held until read); AUDIO (29-slot steps); a system call to set the video mode; revision |
 | `tools/gen.py`, `generated/` | whatever names RGB332 or PAL; `HARDWARE.md` |
-| `hdl/` | CPLD1 constants and PAL removal; `rev2/cpld2_io.v` becomes the source, with a pin block for the new board; the whole-board testbench (pixel monitor on luminance and chroma, audio step, PS/2 hold, no PAL test) |
+| `hdl/` | (done 2026-11-27) CPLD1 constants and PAL removal; `rev2/cpld2_io.v` becomes the source, with a pin block for the new board; the whole-board testbench (pixel monitor on luminance and chroma, audio step, PS/2 hold, no PAL test) |
 | `emu/` | a table from the hue/saturation/luminance byte to screen colours (from a model of the resistors and an NTSC decoder; the true colours are not known until a television shows them); MONO; the 640-wide mode; the audio step; the hard-coded rates in its tests. Its PS/2 model already waits for the read |
 | `fw/` | console colours and the fault screen (RGB332 bytes today); a 640-wide console renderer and the mode switch; the GPIO shadow; the delays and SD slow mode above; the PAL path in `clock.c` and `main.c`; nothing in the PS/2 handler |
 | `sdk/` | the colour constants and macros; `bmp.c` (it dithers to RGB332: it needs a nearest-colour table for the new byte); `sstv` (its tables are per RGB332 channel); `plasma`, `bmpview`, `edit_ui`; `pdm` weights and rates; `newlib_shim.c` |
@@ -390,9 +456,10 @@ guide. The glue logic is ahead of all of them now.
   What is known: holding the clock low is the protocol's own way for the host to make a
   keyboard wait, the keyboard has to keep its bytes until the clock is released, and a hold
   that starts after the falling edge of the eleventh clock (ours does; it cannot start
-  earlier) is not an abort. The BIOS reads PS2DATA once per interrupt and never transmits to
-  the keyboard, so `fw/` needs no change, and the emulator already delivers a byte only when
-  the last one has been read. It is better than today in one way: a byte that is not read
+  earlier) is not an abort. The BIOS reads PS2DATA once per interrupt, and the emulator
+  already delivers a byte only when the last one has been read. (This paragraph said the BIOS
+  never transmits to the keyboard and so needs no change. That was wrong for Brad's
+  keyboard: see "The keyboard has to be answered" below.) It is better than today in one way: a byte that is not read
   within a millisecond is overwritten by the next now (interrupts are masked for about
   100 ms during a flash write), and would wait in the keyboard instead. What is not known:
   whether every keyboard treats a clock still low at the end of the stop bit as complete. One
@@ -403,6 +470,69 @@ guide. The glue logic is ahead of all of them now.
 
   The first is enough by itself and needs no part. The first two together leave about 29
   free. CPLD1 has 17 free macrocells but no free pin, so it cannot take any of this.
+* **The keyboard has to be answered (Brad, 2026-11-27; done in the BIOS and the emulator).**
+  His keyboard sends its power-on code, 0xAA, until the host responds, and nothing else
+  until then. The Griffin firmware (`../griffin/firmware/rom.cpp`, `process_ps2_inputs`)
+  answers every 0xAA with the set-LEDs command and its data byte, 0xED 0x00, through a
+  transmitter in its CPLD. This board has no transmitter and no room for one, so the BIOS
+  sends the two bytes by driving the lines through GPIO (`fw/kbd.c`; `fw/README.md`,
+  "Keyboard"). What that meets in CPLD2: the receiver takes the host's frame for one from
+  the keyboard, sets PS2RDY and PS2ERR at the eleventh clock and holds the clock, so the
+  sender reads PS2DATA to let it go. Checked three ways: the whole-board testbench runs the
+  sequence against CPLD2 (the keyboard model gets the byte, the receiver does what is
+  described, the reply arrives after); the emulator's keyboard now behaves like his (0xAA
+  every second and no keys until spoken to), so every test that types depends on the
+  answer, and with the answer taken out of the BIOS no key arrives; and the BIOS's `info`
+  counts answers and failed frames. Not checked: a real keyboard. The cost is interrupts
+  masked for 1.2 ms per byte, twice, when a keyboard powers up.
+  **This may be why the keyboard is silent on the rev C3 board** (section 1): that BIOS
+  never transmits, and this keyboard would send nothing but 0xAA. The driver does not
+  depend on the board revision (the rev C3 chip has the same GPIO and INTSTAT bits and no
+  clock hold, and reading PS2DATA after the frame is right there too), and it is on the
+  branch `rev-c3-bringup` to be tried; the jack's footprint is still unchecked.
+* **Parity is checked by the host (Brad, 2026-11-27; done).** CPLD2 no longer checks the
+  parity of a PS/2 frame. PS2DATA bit 8 is the parity bit as received, PS2ERR means only
+  that the stop bit was not 1, and the BIOS's interrupt handler checks for an odd number
+  of ones and drops and counts a frame without it. Fitted with the pins kept: **121 ->
+  119 macrocells**. The ID register's revision byte tells the forms apart: 2 is the rev
+  C3 chip as built, 3 the rev C3 chip with parity left to the host, 4 this board.
+  **Both this and the answer to the keyboard are also on the branch `rev-c3-bringup`**
+  (commit 39248b5), so that they can be tried on the board that exists: its CPLD2 becomes
+  glue revision 3 with every pin where it was (123 of 128, as before), and its BIOS asks
+  the ID register which chip it has, so the BIOS can be changed before the chip or without
+  it. Not yet programmed into the board.
+* **A second PS/2 port, for a mouse (asked 2026-11-27; nothing decided).** Measured by
+  fitting scratch copies of the converted `hdl/cpld2_io.v` (121 macrocells) with free
+  placement. None of the two-port logic has been simulated.
+
+  | CPLD2 | result |
+  |---|---|
+  | as converted (parity still checked in the chip, as in every row but the last) | 121 of 128, worst fan-in 34 of 40 |
+  | PS/2 receiver removed | 108: the receiver is 13 macrocells and 20 flip-flops as the fitter counts it now |
+  | a second receiver of its own | does not fit ("design is large") |
+  | one receiver shared by two ports | does not fit (the fitter cannot group it), in three forms |
+  | MA18..17 moved to CPLD1, nothing else | 119 |
+  | MA18..17 moved to CPLD1, and the shared receiver | **127 of 128, fan-in 40 of 40**; 125 if software checks parity (the parity bit read in PS2DATA) |
+
+  *The shared receiver:* one shifter and two pairs of pins. The port whose clock falls
+  first owns the frame; the other port's clock is held low until the byte has been read,
+  and a device stopped that way sends again (the protocol's rule; the PC's 8042 served its
+  two ports with one receiver in the same way, from memory). INTSTAT gains a bit that says
+  which port the byte came from and the levels of the second port's lines; GPIO gains its
+  two drive bits. About eight macrocells.
+  *Moving MA18..17 to CPLD1* is what makes it fit at all. CPLD1 takes them with free
+  placement at 100 of 128 on the first pass, with two address inputs on its two
+  input-only pins, which leaves CPLD1 with no pin of any kind spare.
+  *What a mouse needs:* it sends nothing until the host has sent it a command (0xF4). The
+  BIOS can transmit now (it has to, for the keyboard: above), so that part exists; with
+  two ports the sender would need to know which one it is driving. A mouse then sends
+  three bytes up to a hundred times a second, an interrupt each.
+  *Reading:* it fits, at the ceiling. 125 to 127 cells with a block at full fan-in leaves
+  nothing for the next change (the one-flip-flop fallback for the clock hold, for one),
+  and `docs/atf15xx.md` calls that state not shippable. To have it with room, about eight
+  more macrocells would have to leave CPLD2, and the only blocks of that size are the
+  audio shifter (16, kept on purpose) and the receiver itself. The serial mouse on DUART
+  channel B costs nothing in the CPLDs.
 
 ### Serial
 

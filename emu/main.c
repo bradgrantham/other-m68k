@@ -1,7 +1,7 @@
 /* other-m68k emulator: Musashi 68000 + the two CPLDs + peripherals.
  *
  * Timing model: the CPU runs one scanline at a time (line_clocks cycles,
- * from the NTSC/PAL table latched at the start of each frame).  Each slice
+ * from the video timing table).  Each slice
  * begins at the HSYNC leading edge: the HSYNC flag (and VBLANK on the first
  * vsync line) is raised, then m68k_execute() runs until the line's cycle
  * budget is spent; the overshoot of the last instruction is carried into the
@@ -224,7 +224,6 @@ static void usage(FILE *f)
         "  --rom-save FILE     write the flash contents to FILE at exit if they were reprogrammed\n"
         "  --sd FILE           SD card image (multiple of 512 bytes, read/write)\n"
         "  --scale N           window scale factor (default 3)\n"
-        "  --pal               fit the PAL jumper (INTSTAT.PALJMP = 1)\n"
         "  --fast              do not pace to real time (also disables audio)\n"
         "  --headless          no window, no audio\n"
         "  --frames N          exit after N frames\n"
@@ -244,11 +243,14 @@ static void usage(FILE *f)
         "  --sd-trace          log SD card commands to stderr\n"
         "  --sd-sdsc           emulate a byte-addressed SDSC card (CSD v1) instead of SDHC\n"
         "  --io-trace          log CPLD2 register accesses and soft switches to stderr\n"
+        "  --ps2-bad-parity N  the Nth byte the keyboard sends has a wrong parity bit\n"
         "  --exit-on-berr      exit with status 2 on the first bus error\n"
         "  --dump-regs-on-exit print the CPU registers at exit\n"
         "  --dump-mem ADDR LEN hex dump memory at exit (repeatable)\n"
         "  --text-dump FILE    at exit, write the 53x24 console text decoded from page 0 to FILE\n"
         "                      (- for stdout); the console is not on serial after the POST\n"
+        "  --screenshot FILE   at exit, write the last frame as a PPM picture, 640 x 240 (shown at\n"
+        "                      twice that height on the screen); the colours are a model, see video.c\n"
         "  --no-audio          disable audio output\n"
         "  --audio-wav FILE    write the rendered audio (48 kHz, 16-bit mono WAV) to FILE;\n"
         "                      works with --headless and --fast too\n"
@@ -287,7 +289,6 @@ static void parse_args(int argc, char **argv)
         else if (!strcmp(a, "--rom-save")) opts.rom_save_path = need_arg(argc, argv, &i);
         else if (!strcmp(a, "--sd")) opts.sd_path = need_arg(argc, argv, &i);
         else if (!strcmp(a, "--scale")) opts.scale = (int)parse_num(need_arg(argc, argv, &i), "scale");
-        else if (!strcmp(a, "--pal")) opts.pal_jumper = 1;
         else if (!strcmp(a, "--fast")) opts.fast = 1;
         else if (!strcmp(a, "--headless")) opts.headless = 1;
         else if (!strcmp(a, "--frames")) opts.frames = (long)parse_num(need_arg(argc, argv, &i), "frame count");
@@ -311,9 +312,11 @@ static void parse_args(int argc, char **argv)
         else if (!strcmp(a, "--sd-trace")) opts.sd_trace = 1;
         else if (!strcmp(a, "--sd-sdsc")) opts.sd_sdsc = 1;
         else if (!strcmp(a, "--io-trace")) opts.io_trace = 1;
+        else if (!strcmp(a, "--ps2-bad-parity")) opts.ps2_bad_parity = (long)parse_num(need_arg(argc, argv, &i), "byte number");
         else if (!strcmp(a, "--exit-on-berr")) opts.exit_on_berr = 1;
         else if (!strcmp(a, "--dump-regs-on-exit")) opts.dump_regs = 1;
         else if (!strcmp(a, "--text-dump")) opts.text_dump_path = need_arg(argc, argv, &i);
+        else if (!strcmp(a, "--screenshot")) opts.screenshot_path = need_arg(argc, argv, &i);
         else if (!strcmp(a, "--dump-mem")) {
             if (opts.dump_mem_count >= 8) {
                 fprintf(stderr, "m68k-emu: too many --dump-mem\n");
@@ -479,6 +482,10 @@ int main(int argc, char **argv)
         FILE *f = !strcmp(opts.text_dump_path, "-") ? stdout : fopen(opts.text_dump_path, "w");
         if (!f) perror(opts.text_dump_path);
         else { video_text_dump(f); if (f != stdout) fclose(f); }
+    }
+    if (opts.screenshot_path) {
+        video_render();
+        if (video_screenshot(opts.screenshot_path) != 0) perror(opts.screenshot_path);
     }
     if (opts.rom_save_path) {
         if (bus_rom_modified)

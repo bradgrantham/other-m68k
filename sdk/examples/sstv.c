@@ -126,7 +126,7 @@ int main(int argc, char **argv)
 
     struct video_info vi;
     if (sys_video_info(&vi) != 0 || vi.bpp != 8) { printf("sstv: no 8 bpp framebuffer\n"); return 1; }
-    uint32_t num = CPU_CLOCK_HZ, den = vi.standard == VIDEO_STD_PAL ? VIDEO_PAL_LINE_CLOCKS : VIDEO_NTSC_LINE_CLOCKS;
+    uint32_t num = CPU_CLOCK_HZ, den = VIDEO_NTSC_LINE_CLOCKS;
     uint8_t *page1 = (uint8_t *)vi.page_addr[1];
     struct ui u = { !noui, NULL, 0, 0, sstv_mode_name(mode) };
     const uint8_t *src;
@@ -171,7 +171,7 @@ int main(int argc, char **argv)
             if (rc < 0) { printf("sstv: audio stream unavailable (%d)\n", rc); rc = 1; break; }
             if (rc == 1) rc = 2;
         }
-        uint32_t dt = sys_ticks() - t0, hz = vi.standard == VIDEO_STD_PAL ? 50 : 60;
+        uint32_t dt = sys_ticks() - t0, hz = 60;
         passes++;
         if (u.console) printf("\n");
         if (rc == 0) {

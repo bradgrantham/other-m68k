@@ -3,12 +3,17 @@
 A complete homebrew 68000 single-board computer: hardware, glue logic, firmware, SDK and
 emulator, all generated from one specification.
 
+**`main` is board revision 2, which is planned and not yet built**, and is part-way through its
+conversion: `docs/rev2-plan.md` ("State of `main`") says which layers are done. The board that
+was built, rev C3 (12 MHz, RGB332, AD724 encoder), is the tag `rev-c3`; work on it continues on
+the branch `rev-c3-bringup`. The table below is revision 2.
+
 | | |
 |---|---|
-| CPU | MC68000 at 12 MHz (24 MHz oscillator divided in the glue) |
+| CPU | MC68HC000 at 14.318 MHz (a 28.636 MHz oscillator, 8 x the NTSC colour subcarrier, divided in the glue) |
 | RAM | 1 MB: 2x AS6C4008-55PCN 512Kx8 SRAM, word wide, time-sliced with the video fetch |
 | ROM | 1 MB window: 2x SST39SF040 flash, word wide; 256 KB BIOS image (in-system programmable, overlaid at address 0 at reset) plus a 768 KB FAT12 volume the BIOS mounts as drive C: |
-| Video | memory-mapped 320x240, 8 bpp RGB332 framebuffer, two pages; AD724 encoder with composite and S-video outputs, NTSC (PAL by build option) |
+| Video | memory-mapped 320x240 framebuffer of hue/saturation/luminance bytes, two pages, and a 640x240 mode of 16 greys in the same memory; composite video made by the glue and a few resistors, with no encoder chip; NTSC |
 | Glue | two ATF1508AS CPLDs ("MMU" and "I/O + shifter"), two 74AHCT245 bus transceivers |
 | I/O | PS/2 keyboard, Atari joystick/paddle port (DE-9 on the DUART's I/O pins), microSD card on a bit-banged 4-bit SD bus, 68681 DUART serial on two FTDI headers (channel A at 38400 8N1 carries the POST and banner, then belongs to programs as `/dev/ttya`; channel B is free), 8-bit PDM audio (one byte per video line shifted out by the CPLD), 2 LEDs, NMI button |
 | Power | USB-C, 5 V |
@@ -26,7 +31,7 @@ emulator, all generated from one specification.
 | `docs/users-guide/` | user's guide: the machine from the keyboard, built to a PDF (`make -C docs/users-guide`); every screen in it is captured from the emulator |
 | `docs/experience-plan.md` | the programs and systems the machine should have |
 | `docs/bringup-rev-c3.md` | bring-up record of the first rev C3 board: what was tested, each fault and how it was found, and what to carry to other boards |
-| `docs/rev2-plan.md` | what a second board revision has to fix, what it might add and what it may cost (nothing decided) |
+| `docs/rev2-plan.md` | board revision 2: the state of `main`, what the revision fixes and adds, the decisions and the checks behind them |
 | `docs/tape-in-brief.md` | the brief for an audio input built from a few passive parts; what has been checked is in the rev 2 plan |
 | `hdl/` | Verilog for both CPLDs plus a system testbench with a 68000 bus model |
 | `emu/` | SDL2 emulator (Musashi 68000 core), used to run the firmware and user programs |

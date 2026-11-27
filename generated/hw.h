@@ -4,9 +4,9 @@
 #include <stdint.h>
 
 #define BOARD_NAME "Griffin Jr."
-#define BOARD_REVISION 12
-#define OSC_HZ 24000000UL
-#define CPU_CLOCK_HZ 12000000UL
+#define BOARD_REVISION 13
+#define OSC_HZ 28636364UL
+#define CPU_CLOCK_HZ 14318182UL
 #define SLOT_CPU_CLOCKS 4
 
 /* ---- memory regions ---- */
@@ -43,6 +43,7 @@
 /* ---- audio output filter (spec "audio"): first-order RC after the PDM pin ---- */
 #define AUDIO_LP_R_OHM 1000
 #define AUDIO_LP_C_NF 33
+#define AUDIO_PDM_STEP_SLOTS 29   /* bus slots between rotations of the PDM shifter; the eighth step of a line is cut at HSYNC */
 
 /* ---- joystick / paddle port on the DUART's IP/OP pins (spec "joystick") ---- */
 #define JOY_IP_UP_BIT 0
@@ -91,29 +92,20 @@
 #define FB_PAGE0_ADDR 0x0ED400UL
 #define FB_PAGE1_ADDR 0x0DA800UL
 #define FB_SIZE (VIDEO_BYTES_PER_LINE * VIDEO_HEIGHT)
-#define RGB332(r, g, b) ((uint8_t)((((r) >> 5) << 5) | (((g) >> 5) << 2) | ((b) >> 6)))
-#define VIDEO_NTSC_LINE_CLOCKS 764
+#define HSL(h, s, l) ((uint8_t)(((h) << 5) | ((s) << 4) | (l)))   /* a pixel: hue 0..7, saturation 0..1, luminance 0..15 */
+#define VIDEO_HIRES_WIDTH 640   /* with GPIO_HIRES: this many pixels a line, VIDEO_HIRES_BPP bits each, luminance only */
+#define VIDEO_HIRES_BPP 4
+#define VIDEO_NTSC_LINE_CLOCKS 912
 #define VIDEO_NTSC_H_ACTIVE 640
-#define VIDEO_NTSC_H_FRONT 16
-#define VIDEO_NTSC_H_SYNC 56
-#define VIDEO_NTSC_H_BACK 52
+#define VIDEO_NTSC_H_FRONT 80
+#define VIDEO_NTSC_H_SYNC 68
+#define VIDEO_NTSC_H_BACK 124
 #define VIDEO_NTSC_LINES 262
 #define VIDEO_NTSC_V_ACTIVE 240
 #define VIDEO_NTSC_V_BOTTOM 3
 #define VIDEO_NTSC_V_SYNC 3
 #define VIDEO_NTSC_V_TOP 16
-#define VIDEO_NTSC_FRAME_CLOCKS (764UL * 262UL)
-#define VIDEO_PAL_LINE_CLOCKS 768
-#define VIDEO_PAL_H_ACTIVE 640
-#define VIDEO_PAL_H_FRONT 16
-#define VIDEO_PAL_H_SYNC 56
-#define VIDEO_PAL_H_BACK 56
-#define VIDEO_PAL_LINES 312
-#define VIDEO_PAL_V_ACTIVE 240
-#define VIDEO_PAL_V_BOTTOM 30
-#define VIDEO_PAL_V_SYNC 3
-#define VIDEO_PAL_V_TOP 39
-#define VIDEO_PAL_FRAME_CLOCKS (768UL * 312UL)
+#define VIDEO_NTSC_FRAME_CLOCKS (912UL * 262UL)
 
 /* ---- registers ---- */
 #define IO_BASE 0xF00000UL
@@ -136,8 +128,6 @@
 #define INTSTAT_PS2CLK (1u << 9)
 #define INTSTAT_PS2DAT_BIT 10
 #define INTSTAT_PS2DAT (1u << 10)
-#define INTSTAT_PALJMP_BIT 12
-#define INTSTAT_PALJMP (1u << 12)
 #define INTSTAT_VSYNCPIN_BIT 13
 #define INTSTAT_VSYNCPIN (1u << 13)
 #define INTSTAT_DEPIN_BIT 14
@@ -184,6 +174,10 @@
 #define GPIO_LED0 (1u << 3)
 #define GPIO_LED1_BIT 4
 #define GPIO_LED1 (1u << 4)
+#define GPIO_MONO_BIT 2
+#define GPIO_MONO (1u << 2)
+#define GPIO_HIRES_BIT 5
+#define GPIO_HIRES (1u << 5)
 #define IO_PS2DATA_OFFSET 8
 #define IO_PS2DATA_ADDR (IO_BASE + 8)
 #define IO_PS2DATA (*(volatile uint16_t *)IO_PS2DATA_ADDR)
@@ -191,6 +185,8 @@
 #define PS2DATA_DATA_SHIFT 0
 #define PS2DATA_DATA_WIDTH 8
 #define PS2DATA_DATA_MASK 0x00FF
+#define PS2DATA_PARITY_BIT 8
+#define PS2DATA_PARITY (1u << 8)
 #define IO_AUDIO_OFFSET 10
 #define IO_AUDIO_ADDR (IO_BASE + 10)
 #define IO_AUDIO (*(volatile uint16_t *)IO_AUDIO_ADDR)
@@ -202,7 +198,7 @@
 #define IO_ID_OFFSET 14
 #define IO_ID_ADDR (IO_BASE + 14)
 #define IO_ID (*(volatile uint16_t *)IO_ID_ADDR)
-#define IO_ID_RESET 0x6802
+#define IO_ID_RESET 0x6804
 #define ID_REV_BIT 0
 #define ID_REV_SHIFT 0
 #define ID_REV_WIDTH 8
@@ -218,17 +214,9 @@
 #define SW_PAGE1_OFFSET 2
 #define SW_PAGE1_ADDR (SW_BASE + 2)
 #define SW_PAGE1 (*(volatile uint16_t *)SW_PAGE1_ADDR)
-#define SW_NTSC_OFFSET 4
-#define SW_NTSC_ADDR (SW_BASE + 4)
-#define SW_NTSC (*(volatile uint16_t *)SW_NTSC_ADDR)
-#define SW_PAL_OFFSET 6
-#define SW_PAL_ADDR (SW_BASE + 6)
-#define SW_PAL (*(volatile uint16_t *)SW_PAL_ADDR)
 /* soft switches: writing any value performs the action */
 #define SW_PAGE0_SET() do { SW_PAGE0 = 0; } while (0)
 #define SW_PAGE1_SET() do { SW_PAGE1 = 0; } while (0)
-#define SW_NTSC_SET() do { SW_NTSC = 0; } while (0)
-#define SW_PAL_SET() do { SW_PAL = 0; } while (0)
 #define DUART_BASE 0xF20000UL
 #define DUART_MRA_OFFSET 1
 #define DUART_MRA_ADDR (DUART_BASE + 1)

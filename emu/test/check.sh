@@ -54,7 +54,7 @@ MR2RD=$(field 78 1); IVR=$(field 79 1); CUR=$(field 80 2); WORDRD=$(field 82 2)
 
 echo "results: RAMOK=$RAMOK BERRCNT=$BERRCNT BERRADR=$BERRADR BERRINFO=$BERRINFO VBLANKS=$VBLANKS"
 echo "         SD=$SDFLAGS R1s=$SDR1 OCR=$OCR MARKER=$MARKER ID=$ID UNEXP=$UNEXP INTSTAT=$INTSTAT"
-echo "         block0=$SDDATA lines/frame NTSC=$LINES0 PAL=$LINES1 NTSC=$LINES2"
+echo "         block0=$SDDATA lines/frame $LINES0 $LINES1 $LINES2"
 echo "duart:   IVR=$IVR MR1=$MR1RD MR2=$MR2RD SRA0=$SRA0 SRA1=$SRA1 WORDRD=$WORDRD SRARX=$SRARX first=$RXFIRST"
 echo "         isr-buf=$RXBUF irqs=$IRQCNT ISR=$ISRVAL INTSTAT.lo=$INTSTAT3 gated=$GATED/$GATEDCNT SRAERR=$SRAERR"
 echo "         counter: polls=$CTPOLL ISR tc/stop=$ISRTC/$ISRSTOP CUR:CLR=$CUR  timer irqs=$CTCNT"
@@ -86,16 +86,13 @@ check "SD trace lists the 10 commands and the block read" [ "$(grep -c 'm68k-emu
 "$B/sdtest" > "$B/sdtest.txt" 2>&1; sdstatus=$?
 cat "$B/sdtest.txt"
 if [ $sdstatus -ne 0 ] || grep -q '^FAIL' "$B/sdtest.txt"; then fail=1; fi
-check "lines per frame: NTSC 262 before the switch" [ "$(hexval "$LINES0")" -eq 262 ]
-check "lines per frame: PAL 312 after SW_PAL" [ "$(hexval "$LINES1")" -eq 312 ]
-check "lines per frame: NTSC 262 after SW_NTSC" [ "$(hexval "$LINES2")" -eq 262 ]
-# Total cycles must be an exact mix of NTSC (764*262) and PAL (768*312) frames.
+check "lines per frame: 262" [ "$(hexval "$LINES0")" -eq 262 ]
+check "lines per frame: 262 again" [ "$(hexval "$LINES1")" -eq 262 ]
+check "lines per frame: 262 a third time" [ "$(hexval "$LINES2")" -eq 262 ]
+# Total cycles must be exactly 120 frames of 262 lines of 912 CPU clocks (228 slots).
+LINE=912; STEP=116                       # CPU clocks in a line and in a PDM step (29 slots)
 CYCLES=$(sed -n 's/^m68k-emu: 120 frames, \([0-9]*\) cycles.*/\1/p' "$B/stderr.txt")
-NTSC_F=$(( 764 * 262 )); PAL_F=$(( 768 * 312 ))
-PALFRAMES=$(( (CYCLES - 120 * NTSC_F) / (PAL_F - NTSC_F) ))
-check "cycle count is 120 whole frames ($PALFRAMES of them PAL)" \
-    [ $(( (CYCLES - 120 * NTSC_F) % (PAL_F - NTSC_F) )) -eq 0 ]
-check "a plausible number of PAL frames (1..12)" [ "$PALFRAMES" -ge 1 ]
+check "cycle count is 120 whole frames ($CYCLES)" [ "$CYCLES" -eq $(( 120 * LINE * 262 )) ]
 
 # DUART
 check "DUART: IVR reads 0F after reset" [ "$IVR" = "0F" ]
@@ -124,32 +121,31 @@ check "DUART: timer mode interrupts during ~2.5 frames (40..100, got $(hexval "$
 check "summary counts 2 overruns and nothing lost" grep -q "6 in (2 overruns, 0 lost)" "$B/stderr.txt"
 
 # PDM audio: the ROM writes 0xB1 (1011 0001) to AUDIO once.  Bit 7 is the pin; the register
-# rotates left at the HSYNC edge and then every 96 CPU clocks (24 slots), 8 slots per line.
+# rotates left at the HSYNC edge and then every 116 CPU clocks (29 slots), 8 steps per line.
 # Cyclically the pattern has 4 transitions, so every line produces 4 edges, and the runs are
-# 1, 2, 3 and (across the line boundary) 2 slots long: three gaps per line are exactly 96,
-# 192 or 288 clocks and the one that spans the line start is 96*r - 4 clocks (764-clock
-# lines) plus the emulator's line-start jitter (the instruction that overruns a line is
+# 1, 2, 3 and (across the line boundary) 2 steps long: three gaps per line are exactly 116,
+# 232 or 348 clocks and the one that spans the line start is 116*r - 16 clocks (a line is
+# 912 clocks, so its eighth step is 100) plus the emulator's line-start jitter (the instruction that overruns a line is
 # charged to the next one).  Which run spans the boundary depends on the slot the write
 # landed in, so only the counts are checked.
 NEDGES=$(wc -l < "$B/edges.txt")
-EXACT=$(awk 'NR > 2 { d = $1 - prev; if (d == 96 || d == 192 || d == 288) n++ } { prev = $1 } END { print n + 0 }' "$B/edges.txt")
-WRAPS=$(awk 'NR > 2 { d = $1 - prev; if (d != 96 && d != 192 && d != 288) n++ } { prev = $1 } END { print n + 0 }' "$B/edges.txt")
-BADWRAP=$(awk 'NR > 2 { d = $1 - prev; if (d != 96 && d != 192 && d != 288 && (d < 60 || d > 320)) n++ } { prev = $1 } END { print n + 0 }' "$B/edges.txt")
+EXACT=$(awk -v s=$STEP 'NR > 2 { d = $1 - prev; if (d == s || d == 2*s || d == 3*s) n++ } { prev = $1 } END { print n + 0 }' "$B/edges.txt")
+WRAPS=$(awk -v s=$STEP 'NR > 2 { d = $1 - prev; if (d != s && d != 2*s && d != 3*s) n++ } { prev = $1 } END { print n + 0 }' "$B/edges.txt")
+BADWRAP=$(awk -v s=$STEP 'NR > 2 { d = $1 - prev; if (d != s && d != 2*s && d != 3*s && (d < s - 56 || d > 3*s + 20)) n++ } { prev = $1 } END { print n + 0 }' "$B/edges.txt")
 FIRSTLVL=$(awk 'NR == 1 { print $2 }' "$B/edges.txt")
 ALTERN=$(awk 'NR > 1 && $2 == prev { bad++ } { prev = $2 } END { print bad + 0 }' "$B/edges.txt")
-LINES_TOTAL=$(( 120 * 262 + PALFRAMES * (312 - 262) ))
+LINES_TOTAL=$(( 120 * 262 ))
 check "PDM: edge log written ($NEDGES edges)" [ "$NEDGES" -gt 100000 ]
 check "PDM: first edge is the write (pin 0 -> 1)" [ "$FIRSTLVL" = "1" ]
 check "PDM: edges alternate level" [ "$ALTERN" = "0" ]
 check "PDM: 4 edges per line ($NEDGES for $LINES_TOTAL lines)" \
     [ "$NEDGES" -ge $(( LINES_TOTAL * 4 - 4 * 262 )) ] && [ "$NEDGES" -le $(( LINES_TOTAL * 4 )) ]
-check "PDM: three gaps per line are exactly 96/192/288 clocks ($EXACT)" \
-    [ "$EXACT" -ge $(( LINES_TOTAL * 3 - 3 * 262 )) ] && [ "$EXACT" -le $(( LINES_TOTAL * 3 + PALFRAMES * 312 + 2 * 262 )) ]
-# (on PAL lines, 768 clocks, the spanning gap is an exact 288 and is counted above instead)
-check "PDM: about one gap per line spans the line start ($WRAPS, $PALFRAMES PAL frames)" \
-    [ "$WRAPS" -ge $(( LINES_TOTAL - PALFRAMES * 312 - 2 * 262 )) ] && [ "$WRAPS" -le $(( LINES_TOTAL + 2 )) ]
+check "PDM: three gaps per line are exactly $STEP/$((2*STEP))/$((3*STEP)) clocks ($EXACT)" \
+    [ "$EXACT" -ge $(( LINES_TOTAL * 3 - 3 * 262 )) ] && [ "$EXACT" -le $(( LINES_TOTAL * 3 + 2 * 262 )) ]
+check "PDM: about one gap per line spans the line start ($WRAPS)" \
+    [ "$WRAPS" -ge $(( LINES_TOTAL - 2 * 262 )) ] && [ "$WRAPS" -le $(( LINES_TOTAL + 2 )) ]
 check "PDM: every spanning gap is a run of 1..3 slots plus jitter (bad: $BADWRAP)" [ "$BADWRAP" = "0" ]
-# WAV: RIFF header, sizes consistent with the file, one sample per 250 clocks, non-silent
+# WAV: RIFF header, sizes consistent with the file, 48000 samples per second of CPU clocks, non-silent
 WAVLEN=$(wc -c < "$B/audio.wav")
 RIFF=$(head -c 4 "$B/audio.wav"); WAVE=$(dd if="$B/audio.wav" bs=1 skip=8 count=4 2>/dev/null)
 le32() { od -An -tu4 -j "$1" -N 4 "$B/audio.wav" | tr -d ' '; }
@@ -157,8 +153,9 @@ RIFFSZ=$(le32 4); RATE=$(le32 24); DATASZ=$(le32 40)
 check "WAV: RIFF/WAVE header" [ "$RIFF" = "RIFF" ] && [ "$WAVE" = "WAVE" ]
 check "WAV: 48000 Hz" [ "$RATE" = "48000" ]
 check "WAV: sizes match the file ($WAVLEN bytes)" [ "$RIFFSZ" -eq $(( WAVLEN - 8 )) ] && [ "$DATASZ" -eq $(( WAVLEN - 44 )) ]
-check "WAV: one sample per 250 clocks ($(( DATASZ / 2 )) samples for $CYCLES cycles)" \
-    [ $(( DATASZ / 2 )) -ge $(( CYCLES / 250 - 1 )) ] && [ $(( DATASZ / 2 )) -le $(( CYCLES / 250 + 1 )) ]
+CPUHZ=$(sed -n 's/^#define CPU_CLOCK_HZ \([0-9]*\)UL.*/\1/p' ../../generated/hw.h)
+check "WAV: 48000 samples per $CPUHZ clocks ($(( DATASZ / 2 )) samples for $CYCLES cycles)" \
+    [ $(( DATASZ / 2 )) -ge $(( CYCLES * 48000 / CPUHZ - 1 )) ] && [ $(( DATASZ / 2 )) -le $(( CYCLES * 48000 / CPUHZ + 1 )) ]
 check "WAV: not silent" [ "$(od -An -tx1 -j 44 "$B/audio.wav" | tr -d ' \n' | tr -d 0 | head -c 1 | wc -c)" -eq 1 ]
 
 if [ $fail -eq 0 ]; then
