@@ -66,6 +66,7 @@ assign d       = drv ? dout : 16'bzzzzzzzzzzzzzzzz;
 assign driving = drv;
 
 real    t_rel = 0.0;              // write data release delay after S7 ends (0..60)
+real    t_assert = T_CLSA;        // clock to AS/DS/RW asserted; a test may set the 3 ns minimum (#9)
 
 integer last_clocks = 0;
 integer last_status = 0;
@@ -110,12 +111,12 @@ task cycle;
         a  <= #(T_CLAV) addr[23:1];
         @(negedge clk);                                    // S1
         @(posedge clk);                                    // S2
-        as_n <= #(T_CLSA) 1'b0;
+        as_n <= #(t_assert) 1'b0;
         if (is_write) begin
-            rw <= #(T_CLSA) 1'b0;
+            rw <= #(t_assert) 1'b0;
         end else begin
-            uds_n <= #(T_CLSA) ~upper;
-            lds_n <= #(T_CLSA) ~lower;
+            uds_n <= #(t_assert) ~upper;
+            lds_n <= #(t_assert) ~lower;
         end
         @(negedge clk);                                    // S3
         if (is_write) begin
@@ -124,8 +125,8 @@ task cycle;
         end
         @(posedge clk);                                    // S4
         if (is_write) begin
-            uds_n <= #(T_CLSA) ~upper;
-            lds_n <= #(T_CLSA) ~lower;
+            uds_n <= #(t_assert) ~upper;
+            lds_n <= #(t_assert) ~lower;
         end
         // wait for a termination at a falling edge (end of S4 / wait states)
         done  = 0;

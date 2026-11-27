@@ -18,10 +18,10 @@ The conversion goes down the layers in order, and `main` is part-way:
 | layer | state |
 |---|---|
 | `spec/board.json`, `tools/gen.py`, `generated/` | **rev 2**: 28.636 MHz and a 14.318 MHz CPU, the hue/saturation/luminance pixel, the 640-wide mode, a 912-clock line, 29-slot audio steps, GPIO.MONO and GPIO.HIRES, PS2DATA holding the keyboard's clock, no PAL (timing table, soft switches, PALJMP and `VIDEO_STD_PAL` are gone) |
-| `emu/` | **rev 2**: colours from a model of an ideal NTSC set (`emu/video.c` says what it assumes), MONO, the 640-wide mode in greys, the audio step, an audio resampler that is exact for a clock that is not a multiple of 48 kHz, `--screenshot`, a keyboard that takes bytes from the host and sends no keys until it has (as Brad's does); its tests pass (101) |
-| `fw/` | **boots and passes its tests** (649 host checks, the constructor test). Console is white on deep blue in the new format; PAL path removed; `delay_us` follows `CPU_CLOCK_HZ`. The keyboard's power-on code is answered (0xED 0x00, bit-banged; `kbd.c`, 2026-11-27). Not done: the 640-wide console and the mode switch (design below), the fault screen's colours if any, `fw/README.md` |
+| `emu/` | **rev 2**: colours from a model of an ideal NTSC set (`emu/video.c` says what it assumes), MONO, the 640-wide mode in greys, the audio step, an audio resampler that is exact for a clock that is not a multiple of 48 kHz, `--screenshot`, a keyboard that takes bytes from the host and sends no keys until it has (as Brad's does); its tests pass (101); the GPIO and INTSTAT bits of the second PS/2 port, with nothing on that port yet |
+| `fw/` | **boots and passes its tests** (649 host checks, the constructor test). Console is white on deep blue in the new format; PAL path removed; `delay_us` follows `CPU_CLOCK_HZ`. The keyboard's power-on code is answered (0xED 0x00, bit-banged; `kbd.c`, 2026-11-27). Bytes from PS/2 port B are queued raw (no mouse driver or call yet). Not done: the 640-wide console and the mode switch (design below), the fault screen's colours if any, `fw/README.md` |
 | `sdk/` | **builds; colours not converted.** PAL branches removed, the microsecond division fixed, `sdplay` takes its line rate from the spec. Programs that draw in colour (`plasma`, `bmpview`, `sstv`, `edit`'s highlights) still write RGB332 bytes and show the wrong colours. `tests/sstv` fails on the WAV the target writes (a 15,707 Hz assumption); `tests/edit` and `tests/sdk-ctors` pass |
-| `hdl/` | **rev 2** (2026-11-27): PAL out of CPLD1 (106 of 128 macrocells, pins as on rev C3); the experiment's CPLD2 is `hdl/cpld2_io.v` (119 of 128 with PS/2 parity left to the host, **every pin moved**: with the rev C3 pins it is at the fitter's limit, `hdl/README.md` "Results"); the clock net is FCLK; the whole-board testbench runs at the new clock with two sets of CPU delays and checks the luminance and chroma pins, the burst, composite sync, the 640-wide mode, MONO, the PS/2 clock hold and a byte sent from the host to the keyboard. Lint, the three simulations, both fits and the pin check pass. Open items in `hdl/STATUS.md` |
+| `hdl/` | **rev 2** (2026-11-27): PAL out of CPLD1; the experiment's CPLD2 is `hdl/cpld2_io.v`; the clock net is FCLK; PS/2 parity left to the host; **CPLD1 times the audio steps and the burst and spaces the DUART selects (113 of 128, no pin left); CPLD2 has a second PS/2 port on its one receiver (126 of 128: full)**; both pin blocks from a free placement. The whole-board testbench (19 tests, two sets of CPU delays taken from the manual) checks the luminance and chroma pins, the burst, composite sync, the 640-wide mode, MONO, the PS/2 clock hold, bytes from the host to either port, two ports at once, and DUART cycles in a row. Lint, the three simulations, both fits and the pin check pass. Open items in `hdl/STATUS.md` |
 | BASIC (`../polybasic`) | not touched; the BASIC.ELF on C: is the rev C3 build and runs with the wrong colours |
 | documents | `README.md`, `emu/README.md`, `hdl/README.md`, `hdl/STATUS.md`, `docs/architecture.md` and this file are current. `docs/programmers-guide.md`, `docs/users-guide/`, `fw/README.md`, `sdk/README.md`, `docs/atf15xx.md` (its examples and counts) still describe rev C3 |
 | `kicad/`, `enclosure/` | rev C3. `kicad/board.py` reads `hdl/pins_*.json`, which are now revision 2's (net FCLK, no PALJMP or RGB pins, CPLD2's pins moved), so it does not run until it is converted |
@@ -307,10 +307,11 @@ interval by the same 16% and changes no schedule.
      cycle follows another with no other cycle between: a `bset` or `or.b` on a DUART
      register, `movep`, or a move from one DUART register to another. The BIOS has an
      instruction fetch between its DUART accesses, so it has not been seen. Rev C3 is at
-     the edge of the same limit (88 ns by the 12.5 MHz column). **To do in CPLD1:** hold
-     DUARTCS off until four fast clocks (140 ns) have passed since it was last on; a
-     two-bit counter, and CPLD1 has the room. Until then the rule is: no instruction that
-     touches the DUART twice.
+     the edge of the same limit (88 ns by the 12.5 MHz column). **Done in CPLD1
+     (2026-11-27):** DUARTCS stays off until four fast clocks have passed since it was last
+     on; three flip-flops. With the strobes at their limits the testbench measures selects
+     117 and 137 ns apart where AS alone gave 58 and 78. On rev C3 the rule stands: no
+     instruction that touches the DUART twice.
   2. **DTACK let go: up to 100 ns after chip select ends** (off the bus by 125), and the
      68000 wants it gone 110 ns after AS. With CPLD1's 7.5 ns between AS and DUARTCS that
      is 2.5 ns to spare by the worst figures; CPLD1 drives DTACK high itself one fast
@@ -656,6 +657,27 @@ guide. The glue logic is ahead of all of them now.
   should be settled first, so that its flip-flop is in the design or known to be unneeded
   before the pins are fixed. None of the two-port logic or the new split has been
   simulated, and the BIOS, the emulator and the spec know nothing of a second port yet.
+
+  **Built on 2026-11-27 (Brad: "commit, step 1, step 2").** The split and the second
+  port are in `hdl/` and simulated; `hdl/README.md` has the mechanism and the tests.
+  What changed from the scratch versions above:
+  * A register bit for the host to hold the other port quiet (GPIO.PS2INH), with
+    GPIO.PS2SEL choosing which port the two drive bits act on and INTSTAT shows. Without
+    it a byte sent to one device could be cut across by the other. It took the place of
+    the hardware's hold of the other port during a frame, which is not needed: a device
+    that starts during the other's frame is stopped by the hold that follows it.
+  * While the host holds port B, the receiver stays turned to port A. So a byte the BIOS
+    sends to the keyboard goes through the receiver whole, as it did with one port, and
+    one sent to the mouse with the keyboard held is not seen at all.
+  * The clock pins are driven from flip-flops.
+  * Final fits: **CPLD1 113 of 128** (pass 1, fan-in 36, every pin used including both
+    input-only pins), **CPLD2 126 of 128** (pass 2 with its pins fixed, fan-in 36, four
+    I/O spare). CPLD2 is full; the hold fallback would not go in as things are.
+  * The emulator still turns the audio shifter at the start of a marked slot; the chips
+    do it half a slot (140 ns) later. Not audible; noted so nobody hunts for it.
+  * Not done: a mouse. The BIOS queues port B's bytes raw, the emulator has nothing on
+    port B, there is no driver, no system call, and the mouse must be sent 0xF4 before it
+    says anything (the BIOS can send, to the keyboard; the sender needs a port argument).
 
   *Earlier reading (before parity moved and before the new split):* it fits, at the ceiling. 125 to 127 cells with a block at full fan-in leaves
   nothing for the next change (the one-flip-flop fallback for the clock hold, for one),

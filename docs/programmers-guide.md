@@ -1744,8 +1744,9 @@ Eight 16-bit registers selected by A1..A3; A4..A15 are not decoded, so the block
 | 3 | `INTSTAT_DUARTIRQ` | live | the 68681's IRQ output, inverted (1 = requesting); level 3 when enabled; cleared only by removing the cause in the DUART |
 | 5 | `INTSTAT_PS2ERR` | flag, W1C | the stop bit of the last PS/2 frame was not 1 (rewritten at the end of every frame); parity is not checked by the hardware, see PS2DATA |
 | 7 | `INTSTAT_NMIBTN` | live | 1 while the NMI button is pressed |
-| 9 | `INTSTAT_PS2CLK` | live | PS/2 clock line |
-| 10 | `INTSTAT_PS2DAT` | live | PS/2 data line |
+| 4 | `INTSTAT_PS2PORT` | live | which PS/2 port the receiver is serving: 0 = port A (keyboard), 1 = port B (mouse). While PS2RDY is set, the port the byte in PS2DATA came from |
+| 9 | `INTSTAT_PS2CLK` | live | clock line of the PS/2 port `GPIO_PS2SEL` selects |
+| 10 | `INTSTAT_PS2DAT` | live | data line of the PS/2 port `GPIO_PS2SEL` selects |
 | 12 | `INTSTAT_PALJMP` | live | 1 = board strapped for PAL; 0 on rev B4 and C1 |
 | 13 | `INTSTAT_VSYNCPIN` | live | 1 during the vertical sync lines |
 | 14 | `INTSTAT_DEPIN` | live | 1 during visible fetch slots |
@@ -1789,11 +1790,14 @@ and `SDIO_MOSI` in bits 0..2 and MISO in `INTSTAT`; code for that wiring does no
 
 | bit | name | |
 |---|---|---|
-| 0 | `GPIO_PS2CLK` | PS/2 clock drive: 1 releases the line (pulled up; read it in INTSTAT), 0 pulls it low |
-| 1 | `GPIO_PS2DAT` | PS/2 data drive, same convention |
-| 2 | none | unused since revision 5 (it was `GPIO_AUDIO`); stored but drives nothing; write 0 |
+| 0 | `GPIO_PS2CLK` | clock drive of the PS/2 port `GPIO_PS2SEL` selects: 1 releases the line (pulled up; read it in INTSTAT), 0 pulls it low |
+| 1 | `GPIO_PS2DAT` | data drive of the selected PS/2 port, likewise; the other port's data line is always released |
+| 2 | `GPIO_MONO` | 1 = no colour burst and no chroma: a monochrome picture |
 | 3 | `GPIO_LED0` | LED 0, 1 = on |
 | 4 | `GPIO_LED1` | LED 1, 1 = on |
+| 5 | `GPIO_HIRES` | 1 = 640 pixels a line, four bits each, luminance only |
+| 6 | `GPIO_PS2SEL` | which PS/2 port bits 0 and 1 drive and INTSTAT bits 9 and 10 show: 0 = port A (keyboard), 1 = port B (mouse). It does not choose what is received |
+| 7 | `GPIO_PS2INH` | 1 holds the clock of the port PS2SEL does not select low, so that device keeps quiet; set while sending to the selected port |
 
 **PS2DATA** (0xF00008), read: bits 7..0 (`PS2DATA_DATA_MASK`) are the last byte received and
 bit 8 (`PS2DATA_PARITY`) is the parity bit that came with it. The hardware does not check
@@ -2270,6 +2274,16 @@ some keyboards (the one this board was built around is one) repeat `AA` and send
 the host has spoken. Otherwise it relies on the keyboard's power-on defaults (scan code set 2,
 typematic on), and the keyboard's LEDs stay off.
 
+### The second port
+
+There are two PS/2 ports, A for the keyboard and B for a mouse, and one receiver. A byte
+from either raises the same interrupt; `INTSTAT_PS2PORT`, read before PS2DATA, says which
+port it came from. While the byte waits both ports' clocks are held, and a device that was
+in the middle of its own byte gives it up and sends it again afterwards. The BIOS decodes
+port A's bytes as keys and puts port B's bytes, as they are, in a small queue: there is no
+mouse driver and no system call for it yet, and a PS/2 mouse says nothing until it has been
+sent the enable command (`F4`).
+
 ### Owning the keyboard
 
 * Read events with `sys_key_event` (cheapest).
@@ -2298,8 +2312,9 @@ The BIOS's sender is `kbd_send` in `fw/kbd.c`, and it is the tested form of all 
 emulator's keyboard takes bytes from the host, and the glue logic's testbench runs the same
 sequence against CPLD2). It holds the clock low for 350 us, not 100, so that the receiver's
 watchdog has dropped any frame the keyboard was in the middle of; it masks all interrupts
-from the start bit to the read of PS2DATA, about 1.2 ms; and it changes GPIO only through
-the BIOS's shadow of that register. It is used for one purpose, the answer to `AA`, and is
+from the start bit to the read of PS2DATA, about 1.2 ms; it sets `GPIO_PS2INH` for the whole
+exchange, so that the mouse port stays quiet and the one receiver stays turned to the
+keyboard; and it changes GPIO only through the BIOS's shadow of that register. It is used for one purpose, the answer to `AA`, and is
 stepped from the VBLANK interrupt.
 
 There is no system call for sending to the keyboard yet. A program that needs one (to light

@@ -508,13 +508,16 @@ passed. The keyboard this board was built around sends it again and again, and n
 until the host has sent it something, so the BIOS answers every 0xAA as the Griffin
 firmware does: the set-LEDs command 0xED and its data byte 0x00 (all off), each acknowledged
 by the keyboard with 0xFA. CPLD2 has no transmitter; `kbd_send` drives the clock and data
-lines through GPIO and watches them in INTSTAT, with interrupts masked for the 1.2 ms of the
-frame (a playing sound repeats one byte for about 19 lines). CPLD2's receiver takes the
+lines through GPIO and watches them in INTSTAT (GPIO.PS2INH set throughout, which keeps the
+mouse port quiet and the receiver turned to the keyboard), with interrupts masked for the
+1.2 ms of the frame (a playing sound repeats one byte for about 19 lines). CPLD2's receiver takes the
 frame for a byte from the keyboard, so `kbd_send` ends by reading PS2DATA and clearing
 PS2ERR. The exchange is a small state machine stepped once a frame from the VBLANK
 interrupt: 0xED, wait for 0xFA, 0x00, wait for 0xFA, with three tries; it takes about 50 ms
 and happens whenever a 0xAA arrives, so a keyboard plugged in later is answered too.
-`info` shows how often it has happened and how many frames failed. In the emulator the
+`info` shows how often it has happened and how many frames failed. Bytes from the second
+PS/2 port (INTSTAT.PS2PORT set) are not keys: `irq_ps2` puts them in a 64-byte queue
+(`input_mouse_byte`) for a mouse driver that does not exist yet. In the emulator the
 keyboard behaves the same way, so no typed key arrives unless this works.
 
 ## Exceptions

@@ -202,7 +202,11 @@ function code comes from the zero-cost `M68K_SET_FC_CALLBACK` macro in `m68kconf
   together drive them. Every byte reaches PS2DATA with its parity bit in bit 8, which the BIOS
   checks. CPLD2's view of a host frame is delivered as on the board: a
   meaningless byte with PS2RDY and PS2ERR at the eleventh clock. `--io-trace` prints each
-  byte in either direction. The reset button (F11) does not power the keyboard down.
+  byte in either direction. The reset button (F11) does not power the keyboard down. The
+  keyboard is on PS/2 port A. GPIO.PS2SEL and PS2INH and INTSTAT.PS2PORT behave as in CPLD2,
+  but nothing is modelled on port B (no mouse yet): its lines are high unless the host drives
+  them. (One small difference from the chips: the audio shifter turns at the start of each
+  of its slots here and half a slot, 140 ns, later there.)
 * **SD card** (`sdcard.c`): a card on the native SD bus (not SPI), clocked by the host's
   writes to SDIO.CLK: it samples CMD and DAT0..3 on the rising edge and changes its own outputs
   after the falling edge, so a host that lowers CLK, reads SDIO, then raises CLK sees the card's

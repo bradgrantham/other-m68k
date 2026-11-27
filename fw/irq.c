@@ -53,12 +53,14 @@ __attribute__((interrupt_handler)) void irq_vblank(void)
 __attribute__((interrupt_handler)) void irq_ps2(void)
 {
     uint16_t st = IO_INTSTAT;
-    uint16_t d = IO_PS2DATA;                  /* clears PS2RDY and lets the keyboard's clock go */
+    uint16_t d = IO_PS2DATA;                  /* clears PS2RDY and lets both ports' clocks go */
     if (st & INTSTAT_PS2ERR) {                /* the stop bit was not 1 */
         IO_INTSTAT = INTSTAT_PS2ERR;
         ps2_errors++;
     } else if (!ps2_parity_ok(d)) {           /* the glue leaves parity to us */
         ps2_errors++;
+    } else if (st & INTSTAT_PS2PORT) {        /* port B: the mouse. No driver yet: kept raw */
+        input_mouse_push((uint8_t)d);
     } else {
         ps2_feed((uint8_t)d);
     }

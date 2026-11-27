@@ -45,14 +45,21 @@ wire [2:0] ipl_n;
 wire [1:0] led;
 wire       ma17, ma18;
 wire       sd3, sdc, sdm, sd0, sd1, sd2;
+wire       ps2b_clk, ps2b_dat;
+pullup(ps2b_clk); pullup(ps2b_dat);
+// what CPLD1 sends: AUDSTEP in the slot where HSYNC begins and every STEP after it, BURST from
+// BURST0 slots after that to the end of the first step, not on the VSYNC line
+wire [31:0] since_hs = (slot + SLOTS - HS0) % SLOTS;
+wire       audstep = (since_hs % STEP) == 0;
+wire       burst_in = (since_hs >= BURST0) && (since_hs < STEP) && !vs;
 pullup(sd3); pullup(sdc); pullup(sdm); pullup(sd0); pullup(sd1); pullup(sd2);
 
 cpld2_io dut (
     .fclk(clk), .sysreset_n(rst_n), .a(a), .iocs_n(iocs_n), .rw(rw),
-    .latch(latch), .de(de), .hsync(~hs), .vsync(~vs), .d(d), .ipl_n(ipl_n),
+    .latch(latch), .de(de), .hsync(~hs), .vsync(~vs), .audstep(audstep), .burst_in(burst_in), .d(d), .ipl_n(ipl_n),
     .luma(luma), .chroma(chroma), .csync_n(csync_n),
     .sd_dat3(sd3), .sd_clk(sdc), .sd_cmd(sdm), .sd_dat0(sd0), .sd_dat1(sd1), .sd_dat2(sd2),
-    .ps2_clk(ps2_clk), .ps2_dat(ps2_dat), .duart_irq_n(1'b1),
+    .ps2_clk(ps2_clk), .ps2_dat(ps2_dat), .ps2b_clk(ps2b_clk), .ps2b_dat(ps2b_dat), .duart_irq_n(1'b1),
     .audio(audio), .led(led), .nmibtn(1'b0),
     .a18(1'b0), .a19(1'b0), .ma17(ma17), .ma18(ma18));
 

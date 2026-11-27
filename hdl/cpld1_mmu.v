@@ -36,11 +36,13 @@ module cpld1_mmu #(
     output wire        iocs_n,
     output wire        bufen_n,       // 74AHCT245 enable
     output wire        duartcs_n,     // 68681 chip select (CPU bus, byte registers)
-    // to CPLD2
+    // to CPLD2 (latch, de, hsync, vsync, and audstep and burst below)
     output reg         latch,         // high during F3 of every slot
     output reg         de,            // display enable, in the slot of the fetch
     output wire        hsync,
-    output wire        vsync
+    output wire        vsync,
+    output reg         audstep,       // high in each slot where CPLD2 turns its audio shifter
+    output reg         burst          // high in the slots of the colour burst
 );
 
 `ifdef BOARD_PARAMS_VH
@@ -109,7 +111,16 @@ assign vpa_n   = ~(as_low & iack);
 // X1 edge, and at the end CPLD1 drives DTACK high again within one fclk period and a pin delay
 // of AS rising.
 wire   du_cycle = as_low & du_region;
-assign duartcs_n = ~du_cycle;
+// The 68681 wants its chip select high for 90 ns between cycles (tCSWH).  AS is high for only
+// about 78 ns between two bus cycles at this clock, so a DUART cycle that follows another
+// directly (bset or or.b on a register, movep) would break that.  du_gap counts fast clocks
+// since the select was last on and the next select waits for the fourth: 105 ns at least,
+// 140 at most.  The CPU just waits longer for the 68681's DTACK.  A select that follows any
+// other kind of cycle is not delayed: the counter has long been full.
+reg  [1:0] du_gap;
+reg        du_cs_q;
+wire       du_cs = du_cycle & (&du_gap);
+assign duartcs_n = ~du_cs;
 assign dtack_n = dtack_rel ? 1'bz : ~(dtack_r | (as_low & (rom_sel | sw_region)));
 assign weu_n   = ~(we_phase & ~uds_n);
 assign wel_n   = ~(we_phase & ~lds_n);
@@ -140,6 +151,14 @@ localparam [8:0] V_SYNC_END_M1   = NTSC_V_SYNC_END-1;
 assign hsync = SYNC_ACTIVE_LOW ? ~hsync_i : hsync_i;
 assign vsync = SYNC_ACTIVE_LOW ? ~vsync_i : vsync_i;
 
+// h in the slot before audio step k begins, and before the burst begins and ends
+function [7:0] STEP_AT;
+    input integer k;
+    begin STEP_AT = (NTSC_H_SYNC_START + k * AUDIO_PDM_STEP_SLOTS + NTSC_H_TOTAL - 1) % NTSC_H_TOTAL; end
+endfunction
+localparam [7:0] BURST_ON  = (NTSC_H_SYNC_START + NTSC_BURST_START + NTSC_H_TOTAL - 1) % NTSC_H_TOTAL;
+localparam [7:0] BURST_OFF = (NTSC_H_SYNC_START + AUDIO_PDM_STEP_SLOTS + NTSC_H_TOTAL - 1) % NTSC_H_TOTAL;
+
 // ---------------------------------------------------------------- the one process
 always @(posedge fclk or negedge sysreset_n) begin
     if (!sysreset_n) begin
@@ -149,6 +168,10 @@ always @(posedge fclk or negedge sysreset_n) begin
         serviced <= 1'b0;
         dtack_r  <= 1'b0;
         dtack_rel <= 1'b0;
+        du_gap   <= 2'd3;
+        du_cs_q  <= 1'b0;
+        audstep  <= 1'b0;
+        burst    <= 1'b0;
         ramoe    <= 1'b0;
         bufen    <= 1'b0;
         iocs     <= 1'b0;
@@ -166,6 +189,11 @@ always @(posedge fclk or negedge sysreset_n) begin
     end else begin
         // -------- cycle bookkeeping sampled on every fast edge
         dtack_rel <= du_cycle;                // see the note at dtack_n
+        du_cs_q   <= du_cs;
+        if (!du_cs) begin                     // (full while the select is on, so it stays on)
+            if (du_cs_q)       du_gap <= 2'd0;
+            else if (~&du_gap) du_gap <= du_gap + 2'd1;
+        end
         if (as_n) begin
             serviced <= 1'b0;                 // AS seen high: the cycle is over
             if (rom_cyc) overlay <= 1'b0;     // AS rose after a real-ROM access
@@ -189,6 +217,15 @@ always @(posedge fclk or negedge sysreset_n) begin
             ramoe    <= 1'b0;                  // (not in the doc's E0 list; harmless, see README)
             if (service) serviced <= 1'b1;     // set wins over the AS-high clear above
             service  <= 1'b0;
+
+            // for CPLD2, from the slot counter (it has no counter of its own for these):
+            // AUDSTEP in the slot where HSYNC begins and every AUDIO_PDM_STEP_SLOTS after it,
+            // BURST from NTSC_BURST_START slots after that slot to the end of the first step,
+            // except on the lines of vertical sync
+            audstep <= (h == STEP_AT(0)) | (h == STEP_AT(1)) | (h == STEP_AT(2)) | (h == STEP_AT(3)) |
+                       (h == STEP_AT(4)) | (h == STEP_AT(5)) | (h == STEP_AT(6)) | (h == STEP_AT(7));
+            if (h == BURST_ON)  burst <= ~vsync_i;
+            if (h == BURST_OFF) burst <= 1'b0;
 
             // horizontal counter advances at E0
             if (h == H_TOTAL_M1) begin
@@ -251,65 +288,67 @@ endmodule
 // ---- pin block (written by pins.py from a fitter run; see hdl/README.md) ----
 //PIN: CHIP "cpld1_mmu" ASSIGNED TO AN PLCC84
 //PIN: sysreset_n     : 1
-//PIN: A_9            : 4
-//PIN: A_10           : 5
-//PIN: A_16           : 6
-//PIN: A_15           : 8
-//PIN: A_11           : 9
-//PIN: A_12           : 10
-//PIN: A_13           : 11
-//PIN: A_14           : 12
-//PIN: vsync          : 15
-//PIN: A_22           : 16
+//PIN: A_13           : 2
+//PIN: ma_0           : 4
+//PIN: A_19           : 5
+//PIN: A_15           : 6
+//PIN: A_20           : 8
+//PIN: A_8            : 9
+//PIN: A_9            : 10
+//PIN: A_21           : 11
+//PIN: A_22           : 12
+//PIN: de             : 15
+//PIN: as_n           : 16
 //PIN: A_4            : 17
-//PIN: A_5            : 18
-//PIN: A_6            : 20
-//PIN: A_7            : 21
-//PIN: A_8            : 22
+//PIN: vsync          : 18
+//PIN: A_5            : 20
+//PIN: A_6            : 21
+//PIN: A_7            : 22
 //PIN: berr_n         : 24
-//PIN: dtack_n        : 25
+//PIN: A_17           : 25
 //PIN: vpa_n          : 27
-//PIN: duartcs_n      : 28
-//PIN: A_19           : 29
-//PIN: A_20           : 30
-//PIN: A_21           : 31
-//PIN: ramoe_n        : 33
-//PIN: iocs_n         : 34
-//PIN: bufen_n        : 35
+//PIN: A_18           : 28
+//PIN: A_0            : 29
+//PIN: rw             : 30
+//PIN: A_16           : 31
+//PIN: iocs_n         : 33
+//PIN: ramoe_n        : 34
+//PIN: dtack_n        : 35
 //PIN: romoe_n        : 36
-//PIN: cpuclk         : 37
-//PIN: A_1            : 39
-//PIN: A_3            : 40
-//PIN: A_18           : 41
-//PIN: A_0            : 44
-//PIN: rw             : 45
-//PIN: A_2            : 46
-//PIN: lds_n          : 48
-//PIN: uds_n          : 49
-//PIN: romwe_n        : 50
-//PIN: hsync          : 51
-//PIN: de             : 52
-//PIN: ma_0           : 54
-//PIN: ma_1           : 55
-//PIN: ma_2           : 56
+//PIN: duartcs_n      : 37
+//PIN: cpuclk         : 39
+//PIN: A_14           : 40
+//PIN: A_3            : 41
+//PIN: A_1            : 44
+//PIN: uds_n          : 45
+//PIN: weu_n          : 46
+//PIN: wel_n          : 48
+//PIN: romwe_n        : 49
+//PIN: hsync          : 50
+//PIN: audstep        : 51
+//PIN: burst          : 52
+//PIN: ma_8           : 54
+//PIN: ma_4           : 55
+//PIN: ma_6           : 56
 //PIN: ma_5           : 57
-//PIN: ma_4           : 58
-//PIN: ma_3           : 60
-//PIN: ma_6           : 61
-//PIN: ma_11          : 63
-//PIN: ma_10          : 64
-//PIN: ma_14          : 65
-//PIN: ma_12          : 67
-//PIN: ma_9           : 68
-//PIN: ma_8           : 69
+//PIN: ma_3           : 58
+//PIN: ma_2           : 60
+//PIN: ma_1           : 61
+//PIN: ma_14          : 63
+//PIN: ma_12          : 64
+//PIN: ma_13          : 65
+//PIN: ma_10          : 67
+//PIN: ma_11          : 68
+//PIN: ma_9           : 69
 //PIN: ma_7           : 70
-//PIN: A_17           : 73
-//PIN: as_n           : 74
-//PIN: weu_n          : 75
-//PIN: wel_n          : 76
+//PIN: lds_n          : 73
+//PIN: A_12           : 74
+//PIN: A_11           : 75
+//PIN: A_10           : 76
 //PIN: LATCH          : 77
-//PIN: ma_13          : 79
+//PIN: bufen_n        : 79
 //PIN: ma_15          : 80
 //PIN: ma_16          : 81
 //PIN: fclk           : 83
+//PIN: A_2            : 84
 // ---- end pin block ----

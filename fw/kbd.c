@@ -8,6 +8,9 @@
  * There is no transmitter in CPLD2. The byte is sent by driving the two open-drain lines
  * through GPIO.PS2CLK / GPIO.PS2DAT and watching them in INTSTAT.PS2CLK / INTSTAT.PS2DAT:
  *
+ *   0. the keyboard is PS/2 port A: GPIO.PS2SEL is 0, as it always is at rest. GPIO.PS2INH is
+ *      set for the whole exchange, which holds port B (the mouse) quiet and keeps CPLD2's
+ *      one receiver turned to port A.
  *   1. clock low for 350 us. 100 us is what the keyboard needs to see as a request; the
  *      rest lets CPLD2's receiver give up a frame the keyboard may have been sending
  *      (its watchdog takes four line times).
@@ -68,6 +71,7 @@ int kbd_send(uint8_t b)
     bits |= 0x200;                      /* stop */
     int ok = 0;
 
+    gpio_set(GPIO_PS2INH);              /* port B waits */
     gpio_clear(GPIO_PS2CLK);
     delay_us(350);
     uint16_t sr = irq_disable();
@@ -88,6 +92,7 @@ out:
     gpio_set(GPIO_PS2CLK | GPIO_PS2DAT);
     (void)IO_PS2DATA;                   /* what the receiver made of the frame; frees the clock */
     IO_INTSTAT = INTSTAT_PS2ERR;
+    gpio_clear(GPIO_PS2INH);
     irq_restore(sr);
     if (!ok) kbd_send_failures++;
     return ok;

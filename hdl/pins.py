@@ -40,6 +40,7 @@ def schematic_name(net, variant):
         if base == "ipl_n": return "IPL%d" % idx
         if base == "uio": return "UIO%d" % idx
         if base == "led": return "LED%d" % idx
+    if net == "burst_in": return "BURST"            # CPLD2's input is CPLD1's BURST
     return net.upper().replace("_N", "") if net.endswith("_n") else net.upper()
 
 def block_text(chip, pins):

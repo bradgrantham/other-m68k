@@ -112,12 +112,13 @@ Interrupt and pin status. Reading returns flags and live pin levels; bits not li
 |---|---|---|
 | 0 | VBLANK | Set at the leading edge of vertical sync (3 lines after the last active line on NTSC). W1C. |
 | 1 | HSYNC | Set at start of each horizontal sync. W1C. |
-| 2 | PS2RDY | PS/2 byte received; cleared by reading PS2DATA. |
+| 2 | PS2RDY | PS/2 byte received, from either port (PS2PORT says which); cleared by reading PS2DATA. |
+| 4 | PS2PORT | Which PS/2 port the receiver is serving: 0 = port A (keyboard), 1 = port B (mouse). While PS2RDY is set it is the port the byte in PS2DATA came from. Between bytes it rests at 1 while port A's clock line is high. |
 | 3 | DUARTIRQ | Live level of the DUART IRQ pin, inverted (1 = DUART requesting). Read the DUART ISR for the cause. |
 | 5 | PS2ERR | The stop bit of the last PS/2 frame was not 1 (a framing error). Parity is not checked in CPLD2: the parity bit is PS2DATA.PARITY and the host checks it. W1C. |
 | 7 | NMIBTN | Live level of the NMI/break pushbutton (1 = pressed). |
-| 9 | PS2CLK | Live level of PS/2 clock line. |
-| 10 | PS2DAT | Live level of PS/2 data line. |
+| 9 | PS2CLK | Live level of the clock line of the PS/2 port GPIO.PS2SEL selects (0 = port A, the keyboard; 1 = port B, the mouse). |
+| 10 | PS2DAT | Live level of the data line of the PS/2 port GPIO.PS2SEL selects. |
 | 13 | VSYNCPIN | Live vertical sync (1 during vsync lines). |
 | 14 | DEPIN | Live display enable (1 during active video). |
 | 15 | HSYNCPIN | Live horizontal sync (1 during sync). |
@@ -152,12 +153,14 @@ Misc outputs (write-only, reads 0). PS/2 lines are open-drain: 1 releases the li
 
 | Bit | Name | Description |
 |---|---|---|
-| 0 | PS2CLK | PS/2 clock drive (1 = release). |
-| 1 | PS2DAT | PS/2 data drive (1 = release). |
+| 0 | PS2CLK | Clock drive of the PS/2 port PS2SEL selects (1 = release, 0 = pull low). |
+| 1 | PS2DAT | Data drive of the PS/2 port PS2SEL selects (1 = release, 0 = pull low). The other port's data line is always released. |
 | 3 | LED0 | Diagnostic LED 0 (1 = on). |
 | 4 | LED1 | Diagnostic LED 1 (1 = on). |
 | 2 | MONO | 1 = no colour burst and no chroma: a monochrome picture. |
 | 5 | HIRES | 1 = 640 pixels a line, four bits each, luminance only (see video.pixel_desc). The burst stays under MONO. |
+| 6 | PS2SEL | Which PS/2 port the PS2CLK and PS2DAT drive bits act on and INTSTAT.PS2CLK and PS2DAT show: 0 = port A (keyboard), 1 = port B (mouse). It does not choose which port is received: the receiver takes a byte from whichever port starts one. |
+| 7 | PS2INH | 1 = hold the clock line of the port PS2SEL does NOT select low, so that device stays quiet. Set while sending a byte to the selected port; 0 otherwise. |
 
 ### PS2DATA @ 0xF00008 (R)
 
@@ -170,7 +173,7 @@ Last PS/2 byte received (bits 7..0) and its parity bit (bit 8). Reading clears I
 
 ### AUDIO @ 0xF0000A (W) reset 0x0000
 
-PDM audio shifter (write-only, reads 0). The low byte is loaded into an 8-bit rotating shift register whose bit 7 drives the audio pin. CPLD2 rotates it left one place at the leading edge of HSYNC and then every 29 bus slots (116 CPU clocks), i.e. 8 bits per video line, bit 7 first, ~123 kHz PDM (a line is 228 slots, so the eighth bit of a line lasts 25 slots, not 29); the rotation is resynchronised to HSYNC so it never drifts. Because the register rotates rather than shifting in zeros, a line without a write repeats the previous byte. Write once per line from the HSYNC interrupt, as early in the line as possible; the write replaces the register immediately. The bit pattern is a pulse-density code: the fraction of 1 bits sets the output level (0x00 silence/low, 0xAA or 0x55 mid-level, 0xFF high). The BIOS encodes 8-bit unsigned samples into patterns with a first-order sigma-delta table (the SDK's pdm_encode; the BIOS streams them with audio_start/audio_next/audio_last); a program may also write patterns directly. Writing 0x00 or 0xFF for whole lines and toggling between them gives the old 1-bit behaviour.
+PDM audio shifter (write-only, reads 0). The low byte is loaded into an 8-bit rotating shift register whose bit 7 drives the audio pin. CPLD2 rotates it left one place in the slot where HSYNC begins and then every 29 bus slots (116 CPU clocks), each time in the middle of the slot (CPLD1's slot counter marks the slots: AUDSTEP), i.e. 8 bits per video line, bit 7 first, ~123 kHz PDM (a line is 228 slots, so the eighth bit of a line lasts 25 slots, not 29); the rotation is resynchronised to HSYNC so it never drifts. Because the register rotates rather than shifting in zeros, a line without a write repeats the previous byte. Write once per line from the HSYNC interrupt, as early in the line as possible; the write replaces the register immediately. The bit pattern is a pulse-density code: the fraction of 1 bits sets the output level (0x00 silence/low, 0xAA or 0x55 mid-level, 0xFF high). The BIOS encodes 8-bit unsigned samples into patterns with a first-order sigma-delta table (the SDK's pdm_encode; the BIOS streams them with audio_start/audio_next/audio_last); a program may also write patterns directly. Writing 0x00 or 0xFF for whole lines and toggling between them gives the old 1-bit behaviour.
 
 | Bit | Name | Description |
 |---|---|---|
@@ -522,15 +525,15 @@ TRAP #15 with the call number in D0.W. Integer args in D1..D3, pointer args in A
 
 ## Glue logic
 
-**CPLD1** (ATF1508AS-7JX84): MMU: CPU clock divider, address decode, ROM overlay, flash read/write strobes, DTACK/BERR/VPA, SRAM address mux and strobes, video address counter, H/V timing, soft switches, DUART chip select (DTACK released during DUART cycles)
+**CPLD1** (ATF1508AS-7JX84): MMU: CPU clock divider, address decode, ROM overlay, flash read/write strobes, DTACK/BERR/VPA, SRAM address mux and strobes, video address counter, H/V timing and from it the audio step and colour burst windows for CPLD2, soft switches, DUART chip select (spaced 140 ns apart; DTACK released during DUART cycles)
 
 * inputs: FCLK, SYSRESET, A1..A23, AS, UDS, LDS, RW
-* outputs: CPUCLK, MA0..MA16, DTACK, BERR, VPA, RAMOE, WEU, WEL, ROMOE, ROMWE, IOCS, BUFEN, LATCH, DE, HSYNC, VSYNC, DUARTCS
+* outputs: CPUCLK, MA0..MA16, DTACK, BERR, VPA, RAMOE, WEU, WEL, ROMOE, ROMWE, IOCS, BUFEN, LATCH, DE, HSYNC, VSYNC, DUARTCS, AUDSTEP, BURST
 
-**CPLD2** (ATF1508AS-7JX84): I/O and shifter: video word latch and the video outputs (luminance, chroma and composite sync from a hue/saturation/luminance pixel; the 640-wide mode), interrupt controller (incl. DUART IRQ), PS/2 receiver, 4-bit SD card lines (open drain, read back), GPIO bits, 8-bit PDM audio shifter, registers, upper SRAM address bits MA17..MA18 (CPU A18..A19 in the CPU half of each slot, the framebuffer page bits during the video fetch)
+**CPLD2** (ATF1508AS-7JX84): I/O and shifter: video word latch and the video outputs (luminance, chroma and composite sync from a hue/saturation/luminance pixel; the 640-wide mode), interrupt controller (incl. DUART IRQ), one PS/2 receiver serving two ports (keyboard and mouse), 4-bit SD card lines (open drain, read back), GPIO bits, 8-bit PDM audio shifter, registers, upper SRAM address bits MA17..MA18 (CPU A18..A19 in the CPU half of each slot, the framebuffer page bits during the video fetch)
 
-* inputs: FCLK, SYSRESET, A1..A3, A18, A19, IOCS, RW, LATCH, DE, HSYNC, VSYNC, NMIBTN, DUART_IRQ
-* bidir: D0..D15 (SRAM-side bus), PS2_CLK, PS2_DAT, SD_CLK, SD_CMD, SD_DAT0..SD_DAT3
+* inputs: FCLK, SYSRESET, A1..A3, A18, A19, IOCS, RW, LATCH, DE, HSYNC, VSYNC, AUDSTEP, BURST, NMIBTN, DUART_IRQ
+* bidir: D0..D15 (SRAM-side bus), PS2_CLK, PS2_DAT, PS2B_CLK, PS2B_DAT, SD_CLK, SD_CMD, SD_DAT0..SD_DAT3
 * outputs: IPL0, IPL1, IPL2, LUMA0..LUMA3, CHROMA0..CHROMA2, CSYNC, AUDIO, LED0, LED1, MA17, MA18
 
 2x 74AHCT245 between the CPU data bus (CPU, flash, DUART on D0..D7) and the SRAM-side data bus (SRAMs, CPLD2). Enabled only during the CPU half of each slot for RAM and IO cycles; direction from R/W.

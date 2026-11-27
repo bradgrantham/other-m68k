@@ -25,14 +25,17 @@
 //       burst       A=w  B=~w C=w   (amplitude 2a)
 //       colour      A=w  B=w  C=w   (amplitude 2a+2b)
 //   The burst is hue 0, which costs nothing because a pixel is 0 outside the active line.
-//   It is on from slot NTSC_BURST_START to the end of the first audio step after the leading
-//   edge of HSYNC (the audio counter already counts slots from that edge), except during
-//   VSYNC.
+//   CPLD1 says when: BURST is high from slot NTSC_BURST_START after the slot where HSYNC
+//   begins to the end of the first audio step, except on the lines of vertical sync.
 // * GPIO.MONO: no burst and no chroma.  GPIO.HIRES: 640 pixels a line, four bits each,
 //   luminance only; the word of a slot is shown as four nibbles, bits 15..12 first.  The
 //   burst stays under MONO's control.
 //
-// PS/2: there is no holding register.  PS2DATA reads the receive shifter, and CPLD2 holds the
+// The audio steps and the burst window are timed by CPLD1's slot counter (AUDSTEP, BURST): this
+// chip has no counter of its own for them, which made room for a second PS/2 port.
+//
+// PS/2: two ports (A the keyboard, B the mouse) and one receiver; see "PS/2 receiver" below.
+// There is no holding register.  PS2DATA reads the receive shifter, and CPLD2 holds the
 // keyboard's clock low from the stop bit until PS2DATA is read, which is the protocol's own
 // way of making a keyboard wait (docs/rev2-plan.md, "Room in CPLD2").  The host checks parity.
 //
@@ -43,10 +46,10 @@
 // edge at which CPLD1 loads MA16..MA0 with A17..A1) and with FB_PAGE_HI, the fixed bits
 // 19..18 of both framebuffer pages, at E1 for the video fetch.
 // Spec revision 5: audio is an 8-bit rotating PDM shifter (AUDIO register, byte offset 10).
-// Bit 7 drives the pin; the register rotates left at the leading edge of HSYNC and then every
-// AUDIO_PDM_STEP_SLOTS bus slots, so a line carries the 8 bits MSB first (seven steps of 29
-// slots and one of 25 in a 228-slot line) and a line without a write repeats the byte.  A
-// write loads the register at once and wins over a coincident rotate.
+// Bit 7 drives the pin; the register rotates left in each slot CPLD1 marks with AUDSTEP (the
+// slot where HSYNC begins and every AUDIO_PDM_STEP_SLOTS after it), so a line carries the 8
+// bits MSB first (seven steps of 29 slots and one of 25 in a 228-slot line) and a line
+// without a write repeats the byte.  A write loads the register at once.
 // Spec revision 7: the SD card is on its native 4-bit bus.  SDIO holds six open-drain
 // drivers (DAT3, CLK, CMD, DAT0, DAT1, DAT2: 0 drives the pin low, 1 releases it to the
 // board's 3.3 V pull-up) and a read of SDIO returns the pin LEVELS in the same bit
@@ -67,6 +70,8 @@ module cpld2_io #(
     input  wire        de,
     input  wire        hsync,
     input  wire        vsync,
+    input  wire        audstep,       // high in each slot where the audio shifter turns
+    input  wire        burst_in,      // high in the slots of the colour burst
     // SRAM-side data bus
     inout  wire [15:0] d,
     // 68000 interrupt priority
@@ -82,9 +87,11 @@ module cpld2_io #(
     inout  wire        sd_dat0,
     inout  wire        sd_dat1,
     inout  wire        sd_dat2,
-    // PS/2 (open drain)
+    // PS/2 (open drain): port A, the keyboard, and port B, the mouse
     inout  wire        ps2_clk,
     inout  wire        ps2_dat,
+    inout  wire        ps2b_clk,
+    inout  wire        ps2b_dat,
     // 68681 DUART interrupt request (open drain, active low)
     input  wire        duart_irq_n,
     // misc
@@ -110,8 +117,6 @@ reg [7:0] pix;                          // lores: the pixel shown; hires: {next 
 reg [7:0] lo;
 assign luma = pix[3:0];
 
-localparam [4:0] AUD_STEP    = AUDIO_PDM_STEP_SLOTS;   // slots per audio step (the eighth step is cut by HSYNC)
-localparam [4:0] BURST_FIRST = NTSC_BURST_START;       // the burst starts this many subcarrier cycles after the sync edge
 
 wire e0 = (ph2 == 3'd7);               // the coming edge is E0
 
@@ -131,10 +136,8 @@ wire        rd_end = e0 & ~iocs_n &  rw;   // read side effects at E0
 // ---------------------------------------------------------------- registers
 reg [3:0]  inten;
 reg [5:0]  sdio;                        // DAT3, CLK, CMD, DAT0, DAT1, DAT2 drive bits (1 = released)
-reg [5:0]  gpio;                        // PS2CLK, PS2DAT, MONO, LED0, LED1, HIRES
+reg [7:0]  gpio;                        // PS2CLK, PS2DAT, MONO, LED0, LED1, HIRES, PS2SEL, PS2INH
 reg [7:0]  aud_sh;                      // PDM shifter; bit 7 is the pin
-reg [4:0]  aud_cnt;                     // bus slots since the last rotate
-reg        aud_first;                   // the first step of the line (the burst is in it)
 reg        f_ps2err;
 reg        f_vblank, f_hsync, f_ps2rdy;
 reg        dirq_s;                      // DUART IRQ, synchronised, positive logic
@@ -155,8 +158,16 @@ assign sd_cmd  = sdio[SDIO_CMD_BIT]  ? 1'bz : 1'b0;
 assign sd_dat0 = sdio[SDIO_DAT0_BIT] ? 1'bz : 1'b0;
 assign sd_dat1 = sdio[SDIO_DAT1_BIT] ? 1'bz : 1'b0;
 assign sd_dat2 = sdio[SDIO_DAT2_BIT] ? 1'bz : 1'b0;
-assign ps2_clk = (gpio[GPIO_PS2CLK_BIT] & ~f_ps2rdy) ? 1'bz : 1'b0;   // held low while a byte waits
-assign ps2_dat = gpio[GPIO_PS2DAT_BIT] ? 1'bz : gpio[GPIO_PS2DAT_BIT];
+// The two PS/2 ports.  GPIO.PS2CLK and PS2DAT drive the port GPIO.PS2SEL selects; the other
+// port's data line is released, and its clock is held low while GPIO.PS2INH is set.  Both
+// clocks are held low while a received byte waits to be read.  rel_a and rel_b ("clock
+// released") are flip-flops, so each pin's enable is one literal and the lines do not glitch.
+wire       psel = gpio[GPIO_PS2SEL_BIT];
+reg        rel_a, rel_b;
+assign ps2_clk  = rel_a ? 1'bz : rel_a;
+assign ps2b_clk = rel_b ? 1'bz : rel_b;
+assign ps2_dat  = (gpio[GPIO_PS2DAT_BIT] |  psel) ? 1'bz : 1'b0;
+assign ps2b_dat = (gpio[GPIO_PS2DAT_BIT] | ~psel) ? 1'bz : 1'b0;
 assign audio   = aud_sh[7];
 assign led     = {gpio[GPIO_LED1_BIT], gpio[GPIO_LED0_BIT]};
 
@@ -165,7 +176,7 @@ wire       mono  = gpio[GPIO_MONO_BIT];
 wire       hires = gpio[GPIO_HIRES_BIT];
 wire [2:0] cphase   = ph2 + pix[7:5];                      // subcarrier phase + hue
 wire       cwave    = cphase[2];
-wire       burst    = aud_first & (aud_cnt >= BURST_FIRST) & ~vs & ~mono;
+wire       burst    = burst_in & ~mono;                    // CPLD1 keeps it off the lines of vertical sync
 wire       colour   = pix[4] & ~hires & ~mono;             // pix is 0 outside the active line
 
 // ---------------------------------------------------------------- read mux
@@ -180,8 +191,9 @@ always @* begin
         rd_data[INTSTAT_DUARTIRQ_BIT]  = dirq_s;
         rd_data[INTSTAT_PS2ERR_BIT]    = f_ps2err;
         rd_data[INTSTAT_NMIBTN_BIT]    = nmibtn;
-        rd_data[INTSTAT_PS2CLK_BIT]    = ps2_clk;
-        rd_data[INTSTAT_PS2DAT_BIT]    = ps2_dat;
+        rd_data[INTSTAT_PS2PORT_BIT]   = ps2_port;
+        rd_data[INTSTAT_PS2CLK_BIT]    = psel ? ps2b_clk : ps2_clk;      // the selected port's lines
+        rd_data[INTSTAT_PS2DAT_BIT]    = psel ? ps2b_dat : ps2_dat;
         rd_data[INTSTAT_VSYNCPIN_BIT]  = vs;
         rd_data[INTSTAT_DEPIN_BIT]     = de;
         rd_data[INTSTAT_HSYNCPIN_BIT]  = hs;
@@ -207,13 +219,24 @@ assign d = io_rd ? rd_data : 16'bz;
 // and the byte is then in bits 8..1 (bit 9 is the parity bit).  Parity is not checked here
 // (glue revision 3 on): PS2DATA shows the parity bit beside the byte and the host checks it.
 // PS2ERR is the stop bit alone.
+//
+// One receiver serves both ports.  While it is idle ps2_port follows port A's clock line: 1
+// (port B) while that line is high, 0 once it falls (and 0 throughout while the host holds
+// port B quiet with PS2INH, so that a byte the host sends to port A is clocked through the
+// receiver whole, as with one port, and one it sends to port B is not seen at all).  The receiver's clock and data are those
+// of ps2_port, so whichever port's clock falls first is the one received, and a frame or a
+// waiting byte freezes ps2_port (INTSTAT.PS2PORT).  A device that starts a frame while the
+// other port's is in progress is not heard; it is stopped by the hold that follows that
+// frame (both clocks low until PS2DATA is read), which comes before its own eleventh clock,
+// and the protocol has it send the byte again.
 reg        ps2c_s1, ps2c_s2;            // synchroniser
 reg        ps2c_q;
 wire       ps2_edge = ps2c_q & ~ps2c_s2;         // falling edge of the synchronised clock
 reg        ps2_busy;
+reg        ps2_port;                    // 0 = port A, 1 = port B
 reg [9:0]  ps2_sh;
 reg [1:0]  ps2_wd;                      // HSYNC periods since the last PS/2 clock edge
-wire       ps2_dat_s = ps2_dat;         // data is stable around the clock edge
+reg        ps2_dat_s;                   // the data line of ps2_port, registered (stable around the clock edge)
 localparam [9:0] PS2_SENTINEL = 10'b10_0000_0000;
 
 // ---------------------------------------------------------------- IPL encoder
@@ -236,8 +259,8 @@ always @(posedge fclk or negedge sysreset_n) begin
         lo       <= 8'd0;
         inten    <= 4'd0;
         sdio     <= 6'h3F;              // SDIO reset 0x003F: every card line released
-        gpio     <= 6'b000011;          // GPIO reset 0x0003: PS/2 released, colour, 320 wide
-        aud_sh   <= 8'd0; aud_cnt <= 5'd0; aud_first <= 1'b0;
+        gpio     <= 8'b00000011;        // GPIO reset 0x0003: PS/2 released, colour, 320 wide, port A selected
+        aud_sh   <= 8'd0;
         chroma   <= 3'b011; csync_n <= 1'b1;
         f_ps2err <= 1'b0;
         f_vblank <= 1'b0; f_hsync <= 1'b0; f_ps2rdy <= 1'b0; dirq_s <= 1'b0;
@@ -245,6 +268,7 @@ always @(posedge fclk or negedge sysreset_n) begin
         ipl_n    <= 3'b111;
         ps2c_s1  <= 1'b1; ps2c_s2 <= 1'b1; ps2c_q <= 1'b1;
         ps2_busy <= 1'b0; ps2_sh <= 10'd0; ps2_wd <= 2'd0;
+        ps2_port <= 1'b1; ps2_dat_s <= 1'b1; rel_a <= 1'b1; rel_b <= 1'b1;
         {ma18, ma17} <= FB_PAGE_HI;
     end else begin
         // -------- phase counter, synchronised by LATCH
@@ -282,7 +306,12 @@ always @(posedge fclk or negedge sysreset_n) begin
         vs_q    <= vs;
         nmi_s   <= nmibtn;
         dirq_s  <= ~duart_irq_n;
-        ps2c_s1 <= ps2_clk;
+        ps2c_s1 <= ps2_port ? ps2b_clk : ps2_clk;
+        ps2_dat_s <= ps2_port ? ps2b_dat : ps2_dat;
+        if (!ps2_busy & !f_ps2rdy)             // idle: B unless A's clock is low or the host holds B quiet
+            ps2_port <= ps2_clk & ~(gpio[GPIO_PS2INH_BIT] & ~psel);
+        rel_a <= ~f_ps2rdy & (psel ? ~gpio[GPIO_PS2INH_BIT] : gpio[GPIO_PS2CLK_BIT]);
+        rel_b <= ~f_ps2rdy & (psel ? gpio[GPIO_PS2CLK_BIT] : ~gpio[GPIO_PS2INH_BIT]);
         ps2c_s2 <= ps2c_s1;
         ps2c_q  <= ps2c_s2;
 
@@ -295,7 +324,7 @@ always @(posedge fclk or negedge sysreset_n) begin
             end
             if (sel_inten)  inten   <= d[3:0];
             if (sel_sdio)   sdio    <= d[5:0];
-            if (sel_gpio)   gpio    <= d[5:0];
+            if (sel_gpio)   gpio    <= d[7:0];
             if (sel_audio)  aud_sh  <= d[7:0];
         end
         // -------- read side effects
@@ -305,17 +334,10 @@ always @(posedge fclk or negedge sysreset_n) begin
         if (vs_rise) f_vblank <= 1'b1;
         if (hs_rise) f_hsync  <= 1'b1;
 
-        // -------- PDM audio: rotate at the HSYNC leading edge and every AUD_STEP slots after it
-        // (8 bits per line, MSB first); a write in the same clock wins (it is above)
-        if (hs_rise) begin
-            aud_cnt <= 5'd0; aud_first <= 1'b1;
-            if (!(wr_en & sel_audio)) aud_sh <= {aud_sh[6:0], aud_sh[7]};
-        end else if (e0) begin
-            if (aud_cnt == AUD_STEP - 5'd1) begin
-                aud_cnt <= 5'd0; aud_first <= 1'b0;
-                if (!(wr_en & sel_audio)) aud_sh <= {aud_sh[6:0], aud_sh[7]};
-            end else aud_cnt <= aud_cnt + 5'd1;
-        end
+        // -------- PDM audio: turn in the slots CPLD1 marks (the one where HSYNC begins and every
+        // AUDIO_PDM_STEP_SLOTS after it: 8 bits per line, MSB first), at E4.  A write lands
+        // at E0, so the two never meet.
+        if (latch & audstep) aud_sh <= {aud_sh[6:0], aud_sh[7]};
         ipl_n <= ~level;
 
         // -------- PS/2 receiver
@@ -346,58 +368,62 @@ endmodule
 // ---- pin block (written by pins.py from a fitter run; see hdl/README.md) ----
 //PIN: CHIP "cpld2_io" ASSIGNED TO AN PLCC84
 //PIN: sysreset_n     : 1
-//PIN: audio          : 4
+//PIN: a19            : 2
+//PIN: D_13           : 4
 //PIN: D_15           : 5
 //PIN: D_11           : 6
 //PIN: D_12           : 8
-//PIN: D_8            : 9
-//PIN: vsync          : 11
-//PIN: de             : 12
-//PIN: D_13           : 15
-//PIN: csync_n        : 16
-//PIN: D_10           : 17
-//PIN: sd_clk         : 18
-//PIN: sd_dat1        : 20
-//PIN: sd_cmd         : 21
-//PIN: sd_dat3        : 22
-//PIN: chroma_1       : 24
-//PIN: A_2            : 25
-//PIN: chroma_0       : 27
-//PIN: sd_dat0        : 28
-//PIN: ps2_dat        : 29
-//PIN: sd_dat2        : 30
-//PIN: chroma_2       : 31
-//PIN: ipl_n_0        : 33
-//PIN: ipl_n_1        : 34
-//PIN: D_1            : 35
-//PIN: D_0            : 36
-//PIN: D_2            : 37
-//PIN: led_0          : 39
-//PIN: led_1          : 40
-//PIN: ipl_n_2        : 41
-//PIN: A_1            : 44
-//PIN: A_0            : 45
-//PIN: iocs_n         : 46
-//PIN: rw             : 48
-//PIN: luma_2         : 49
-//PIN: luma_3         : 50
-//PIN: luma_0         : 51
-//PIN: luma_1         : 52
-//PIN: a19            : 54
-//PIN: D_14           : 55
-//PIN: D_7            : 56
-//PIN: ma17           : 57
-//PIN: ma18           : 58
-//PIN: D_3            : 60
-//PIN: D_5            : 61
-//PIN: LATCH          : 63
-//PIN: hsync          : 64
-//PIN: a18            : 65
-//PIN: duart_irq_n    : 67
-//PIN: D_6            : 68
-//PIN: D_9            : 69
-//PIN: D_4            : 70
-//PIN: nmibtn         : 77
-//PIN: ps2_clk        : 81
+//PIN: rw             : 9
+//PIN: A_0            : 10
+//PIN: A_1            : 11
+//PIN: A_2            : 12
+//PIN: led_1          : 15
+//PIN: led_0          : 16
+//PIN: sd_dat0        : 17
+//PIN: audstep        : 18
+//PIN: hsync          : 20
+//PIN: de             : 21
+//PIN: iocs_n         : 22
+//PIN: D_0            : 24
+//PIN: sd_dat1        : 25
+//PIN: sd_clk         : 27
+//PIN: sd_cmd         : 28
+//PIN: sd_dat2        : 29
+//PIN: D_7            : 30
+//PIN: sd_dat3        : 31
+//PIN: luma_1         : 33
+//PIN: luma_0         : 34
+//PIN: luma_2         : 35
+//PIN: luma_3         : 36
+//PIN: ps2_clk        : 37
+//PIN: nmibtn         : 39
+//PIN: vsync          : 40
+//PIN: LATCH          : 41
+//PIN: a18            : 44
+//PIN: D_14           : 46
+//PIN: D_10           : 48
+//PIN: D_4            : 49
+//PIN: ipl_n_0        : 50
+//PIN: D_1            : 51
+//PIN: D_2            : 52
+//PIN: D_8            : 54
+//PIN: D_6            : 55
+//PIN: D_9            : 56
+//PIN: ma18           : 57
+//PIN: ma17           : 58
+//PIN: D_5            : 60
+//PIN: D_3            : 61
+//PIN: ipl_n_1        : 63
+//PIN: chroma_2       : 64
+//PIN: csync_n        : 65
+//PIN: ipl_n_2        : 67
+//PIN: chroma_1       : 68
+//PIN: chroma_0       : 69
+//PIN: audio          : 70
+//PIN: burst_in       : 73
+//PIN: duart_irq_n    : 74
+//PIN: ps2b_clk       : 79
+//PIN: ps2_dat        : 80
+//PIN: ps2b_dat       : 81
 //PIN: fclk           : 83
 // ---- end pin block ----

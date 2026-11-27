@@ -14,8 +14,9 @@ this file explains the mechanism. If the two disagree, fix the spec and regenera
    |  /2 -> CPUCLK (14.318 MHz)         | LATCH  |  (ATF1508AS)                |
    |  decode, overlay, DTACK/BERR/VPA   |------->|  video word latch -> LUMA0..3, CHROMA0..2, CSYNC --> resistors --> composite
    |  SRAM addr mux + video counter     | DE,HS, |  interrupt ctrl -> IPL0..2  |
-   |  H/V timing -> HSYNC,VSYNC         |  VS    |  PS/2 rx, DUART IRQ -> IPL  |
-   |  soft switches (page)              |        |  SD / GPIO / LED / audio    |
+   |  H/V timing -> HSYNC,VSYNC, and    |  VS,   |  PS/2 rx (2 ports), DUART   |
+   |  AUDSTEP, BURST for CPLD2          |AUDSTEP,|  IRQ -> IPL                 |
+   |  soft switches (page)              | BURST  |  SD / GPIO / LED / audio    |
    |  DUARTCS                           |        |  MA17..18 <- A18..19 / FB   |
    +---+---------------+----------------+        +------+------------+---------+
        |A1..A23,AS,     |MA0..16, RAMOE, WEU/WEL         | D0..D15    | MA17..18
@@ -192,9 +193,10 @@ drives DTACK high again within about 45 ns of AS rising. Two limits of the 68681
 this clock (its data sheet of September 1985). It may hold DTACK low for 100 ns after chip
 select ends, and the 68000 wants it gone within 110 ns of AS: 2.5 ns to spare after CPLD1's
 delay. And it wants chip select high for 90 ns between cycles, where two DUART cycles in a
-row give about 78 ns: **an instruction must not touch the DUART twice** (`bset`, `or.b`,
-`movep`, a move between two of its registers) until CPLD1 spaces the selects, which is to be
-added (`docs/rev2-plan.md`, "From the data sheets"). (The enable was combinational until
+row (`bset`, `or.b`, `movep`, a move between two of its registers) leave AS high for only
+about 78 ns. **CPLD1 therefore spaces the selects**: DUARTCS does not come on until four fast
+clocks have passed since it was last on (105 to 140 ns), and the CPU waits that much longer
+for the 68681's DTACK. A select that follows any other kind of cycle is not delayed. (The enable was combinational until
 2026-11-23; the fitter mis-built it and CPLD1 fought the 68681. See hdl/STATUS.md.) The DUART
 sits on the CPU bus (D0..D7), so BUFEN stays off and the video fetch is undisturbed.
 
@@ -243,8 +245,8 @@ from the slot phase, which is the subcarrier phase only at this clock and line l
   burst (w, ~w, w), amplitude 2a; colour (w, w, w), amplitude 2a+2b. The pins are
   registered, one fast clock behind the luminance, the burst and the colour alike.
 * **The burst** is hue 0 (a pixel is zero outside the active line, so this costs no logic).
-  CPLD2's audio step counter already counts slots from the leading edge of HSYNC; the burst
-  is on from slot `burst_start_slots` (19) to the end of the first audio step (29): 10
+  CPLD1's slot counter says when: its BURST output is high from `burst_start_slots` (19)
+  slots after the slot where HSYNC begins to the end of the first audio step (29): 10
   cycles, beginning two slots (0.6 us) after sync ends and ending 5.3 us before the picture.
   There is none on the VSYNC lines.
 * **GPIO.MONO** removes the burst and the chroma (a colour set then shows greys, without
@@ -287,8 +289,16 @@ fitter budget (section 7) does not allow them. SDIO reads back the six card line
   (whether every keyboard accepts a hold that begins inside the stop bit is to be tried:
   `docs/rev2-plan.md`, "Room in CPLD2"). The frame aborts if no PS/2 clock edge for 3 HSYNC
   periods (~190 us) so a glitch cannot desynchronise it permanently.
+* **Two PS/2 ports, one receiver** (port A the keyboard, port B the mouse). Whichever port's
+  clock falls first is the one received; INTSTAT.PS2PORT says which port a waiting byte
+  came from. While a byte waits both clocks are held, so a device on the other port that
+  began a frame meanwhile is stopped before its eleventh clock and, by the protocol's rule,
+  sends the byte again. For the host's side GPIO.PS2SEL chooses the port that GPIO.PS2CLK
+  and PS2DAT drive and that INTSTAT.PS2CLK and PS2DAT show, and GPIO.PS2INH holds the other
+  port's clock low. The BIOS queues port B's bytes raw; there is no mouse driver yet.
 * **PS/2, host to keyboard**: there is no transmitter. Software drives the two open-drain
-  lines through GPIO.PS2CLK/PS2DAT and watches them in INTSTAT: clock low for at least
+  lines through GPIO.PS2CLK/PS2DAT (with PS2SEL choosing the port and PS2INH keeping the
+  other one quiet) and watches them in INTSTAT: clock low for at least
   100 us, data low, clock released; the keyboard then makes eleven clock pulses, the host
   changes the data line after each of the first ten falling edges (eight bits, odd parity,
   stop), and the keyboard pulls data low on the eleventh to acknowledge. **The BIOS needs
@@ -317,8 +327,10 @@ fitter budget (section 7) does not allow them. SDIO reads back the six card line
   Rev B4 boards have SPI wiring instead (dividers on CS/CLK/MOSI, MISO straight in, DAT1/2
   only pulled up): see the `rev-b` tag.
 * **Audio** (spec rev 5+): the AUDIO register loads an 8-bit rotating PDM shifter whose MSB
-  drives the pin, one rotation at the HSYNC edge and every 29 slots (8 bits per line: seven
-  steps of 29 slots and one of 25, about 123 kHz) -> 1 k / 33 nF low-pass (4.8 kHz; rev B4 has 10 nF = 16 kHz, which passes most of
+  drives the pin, one rotation in the slot where HSYNC begins and every 29 slots after it
+  (8 bits per line: seven steps of 29 slots and one of 25, about 123 kHz; CPLD1's slot
+  counter marks the eight slots on its AUDSTEP output and CPLD2 turns the shifter in the
+  middle of each) -> 1 k / 33 nF low-pass (4.8 kHz; rev B4 has 10 nF = 16 kHz, which passes most of
   the sigma-delta hiss) -> 10 k : 2.2 k divider -> 10 uF -> 3.5 mm jack. The BIOS
   streams pattern buffers from the HSYNC interrupt (audio_start/next/last); the SDK encodes
   8-bit samples with a sigma-delta table.
@@ -339,15 +351,16 @@ the 68000 must be clocked while RESET and HALT are low.
 
 Measured with the Atmel fitter (hdl/README.md has the full ladder):
 
-* CPLD1: 27 inputs (A1..A23, AS, UDS, LDS, RW) + 33 outputs = all 60 regular I/O, plus
-  FCLK on GCLK1 and SYSRESET on GCLR. 106 of 128 macrocells (111 before PAL went).
-* CPLD2: 13 inputs (incl. A18, A19), 24 bidirectional (D0..D15, PS/2, six SD lines), 16
-  outputs (LUMA0..3, CHROMA0..2, CSYNC, IPL0..2, AUDIO, two LEDs, MA17, MA18) = 53 regular
-  I/O, seven spare. 119 of 128 macrocells with the video of spec revision 13; the PS/2
-  holding register and the parity check were given up to make room for it. It was 107 at spec rev 4, 119 with
-  the PDM audio shifter (rev 5) and 123 with the six open-drain SD lines (rev 7). CPLD2 is
-  full: it fits with pins the fitter chose and not with the pins of the rev C3 board
-  (`hdl/README.md`).
+* CPLD1: 27 inputs (A1..A23, AS, UDS, LDS, RW) + 35 outputs (AUDSTEP and BURST the newest)
+  on all 60 regular I/O and both input-only pins, plus FCLK on GCLK1 and SYSRESET on GCLR.
+  No pin of any kind is spare. 113 of 128 macrocells.
+* CPLD2: 15 inputs, 26 bidirectional (D0..D15, two PS/2 ports, six SD lines), 16 outputs
+  (LUMA0..3, CHROMA0..2, CSYNC, IPL0..2, AUDIO, two LEDs, MA17, MA18) = 57, four I/O spare.
+  126 of 128 macrocells: **full**. What made room for the video and the second PS/2 port:
+  the PS/2 holding register (the keyboard's clock is held instead), the parity check (the
+  host does it), and the audio step counter (CPLD1 times the steps and the burst). It was
+  107 at spec rev 4, 119 with the PDM audio shifter (rev 5) and 123 with the six
+  open-drain SD lines (rev 7).
 
 History: the original plan (serial RX and PS/2 RX both in CPLD2, hardware serial TX
 optional) does not fit. The fitter refuses the transmitter outright and lands at 127/128

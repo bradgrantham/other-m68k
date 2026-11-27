@@ -118,6 +118,8 @@
 #define INTSTAT_HSYNC (1u << 1)
 #define INTSTAT_PS2RDY_BIT 2
 #define INTSTAT_PS2RDY (1u << 2)
+#define INTSTAT_PS2PORT_BIT 4
+#define INTSTAT_PS2PORT (1u << 4)
 #define INTSTAT_DUARTIRQ_BIT 3
 #define INTSTAT_DUARTIRQ (1u << 3)
 #define INTSTAT_PS2ERR_BIT 5
@@ -178,6 +180,10 @@
 #define GPIO_MONO (1u << 2)
 #define GPIO_HIRES_BIT 5
 #define GPIO_HIRES (1u << 5)
+#define GPIO_PS2SEL_BIT 6
+#define GPIO_PS2SEL (1u << 6)
+#define GPIO_PS2INH_BIT 7
+#define GPIO_PS2INH (1u << 7)
 #define IO_PS2DATA_OFFSET 8
 #define IO_PS2DATA_ADDR (IO_BASE + 8)
 #define IO_PS2DATA (*(volatile uint16_t *)IO_PS2DATA_ADDR)

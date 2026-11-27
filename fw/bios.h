@@ -130,6 +130,8 @@ int input_has_esc(void);        /* an ESC is waiting in the keyboard queue (type
 void input_flush(void);         /* drop everything typed ahead */               /* keyboard; -1 if none (serial is not console input) */
 int input_getchar(void);                /* blocking */
 int input_key_event(void);              /* -1 if none */
+void input_mouse_push(uint8_t b);       /* a byte from PS/2 port B (irq_ps2) */
+int input_mouse_byte(void);             /* -1 if none; raw, no driver yet */
 extern struct queue serial_rx_q;
 extern uint32_t serial_rx_overruns;
 extern uint32_t ps2_errors;

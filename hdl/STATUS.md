@@ -10,15 +10,34 @@ board goes on the branch `rev-c3-bringup`.
   Verilog-2001, one clock, async reset, no inferred memories. Lint clean (`iverilog -Wall`).
 * `tb/`: 68000 bus master, 512Kx8 55 ns SRAM model (AS6C4008-55 timings) with timing
   checks, SST39SF040 flash model (JEDEC program/erase/ID, busy status, write-timing checks)
-  and 74AHCT245 models, whole-board testbench with 18 tests, a frame monitor, monitors on
+  and 74AHCT245 models, whole-board testbench with 19 tests, a frame monitor, monitors on
   the video pins, the burst and composite sync, a bus-contention checker and an MA18..17
   edge checker; a second testbench for CPLD2's video alone.
-  `make -C hdl sim` ends in `RESULT: PASS` three times (18 tests, 0 errors, with slow and
+  `make -C hdl sim` ends in `RESULT: PASS` three times (19 tests, 0 errors, with slow and
   with fast CPU delays; then the video bench; ~80 s).
-* **Real Atmel fits** (`make fit`, `fit.sh`, `pins.py`; tables in README.md): CPLD1 106/128
-  (pass 2, fan-in 34/40, no I/O left) and CPLD2 119/128 (pass 1, fan-in 34/40, 7 I/O
-  spare) with the pin blocks kept. JEDs in `build/fit/`. No SVF files have been made:
+* **Real Atmel fits** (`make fit`, `fit.sh`, `pins.py`; tables in README.md): CPLD1 113/128
+  (pass 1, fan-in 36/40, no pin of any kind left) and CPLD2 126/128 (pass 2, fan-in 36/40,
+  4 I/O spare) with the pin blocks kept. JEDs in `build/fit/`. No SVF files have been made:
   there is no board to take them, and they must not go into a rev C3 board.
+* **DUART selects spaced, CPLD1 timing the audio steps and burst, a second PS/2 port
+  (2026-11-27).**
+  * *DUARTCS* waits until four fast clocks have passed since it was last on, because the
+    68681 wants 90 ns between selects and two DUART cycles in a row gave about 78 (58 with
+    slow strobes). Tested with three cycles in a row and the strobes at their limits: the
+    selects come 117 and 137 ns apart.
+  * *AUDSTEP and BURST* are two new outputs of CPLD1, decoded from its slot counter: the
+    slots where CPLD2 turns the audio shifter, and the burst window. CPLD2's own counter,
+    its `aud_first` flag and its compares are gone (six flip-flops). The shifter now turns
+    at E4 of the marked slot; a write lands at E0, so a write and a turn no longer meet.
+    CPLD1 has no pin left: two address inputs are on its input-only pins.
+  * *PS/2 port B* (the mouse) shares CPLD2's receiver with port A. New: GPIO.PS2SEL,
+    GPIO.PS2INH, INTSTAT.PS2PORT, pins `ps2b_clk` and `ps2b_dat`. README.md, "Two PS/2
+    ports, one receiver", says how frames are told apart and what a device that is not
+    heard does. New testbench test with a device model that gives a frame up when its
+    clock is held and sends again.
+  * Both pin blocks are new (free placement). CPLD2 is at 126 of 128 and one more
+    flip-flop did not fit in a trial: **treat it as full.**
+  * Seven deliberate faults in the new logic each fail the suite.
 * **Board revision 2 (spec rev 13, 2026-11-27)**: the conversion planned in
   `docs/rev2-plan.md`.
   * The clock is 28.636 MHz (8 x the colour subcarrier), the CPU 14.318 MHz, and a line is
@@ -118,17 +137,15 @@ board goes on the branch `rev-c3-bringup`.
    end of the stop bit. One that does not would send the byte again (doubled keys). The
    fallback is one flip-flop that starts the hold after the clock has risen. It could be
    tried on the rev C3 board, but only once the PS/2 fault on that board is found.
-3. **DUARTCS has to be spaced** (found in the 68681 data sheet, 2026-11-27). The chip
-   wants its select high for 90 ns between cycles; two DUART cycles in a row give about
-   78 ns at this clock (60 by the 68000's own promise). To add to CPLD1: keep DUARTCS off
-   until four fast clocks have passed since it was last on (a two-bit counter; the room is
-   there), with a test of back-to-back DUART cycles. Rev C3 is at the edge of the same
-   limit (88 ns). `docs/rev2-plan.md`, "From the data sheets".
+3. **The second PS/2 port has no software.** The BIOS queues port B's bytes raw; there is
+   no mouse driver, no system call, and the emulator has no mouse. The hold that stops a
+   device which was not heard relies on that device giving its frame up and sending again,
+   which the protocol requires and no real mouse has been asked to do here.
 4. **The 68681 may hold DTACK for 100 ns after its select ends** and the 68000 allows
    110 ns after AS: 2.5 ns to spare by the worst figures.
-5. **CPLD2 is at 119 of 128**, one under the guide's limit of 120, with nine spare. A
-   hardware record mode for the audio input was measured at six, a second PS/2 port at
-   seven with a different split between the chips (`docs/rev2-plan.md`).
+5. **CPLD2 is at 126 of 128: full.** If the keyboard needs the one-flip-flop fallback for
+   the clock hold (item 2), something has to leave or the pins have to move, so that
+   question should be answered on the rev C3 board before this board's pins are fixed.
 6. **Resistor values are calculated, not tried** (`spec/board.json` `video.dac`), and rest
    on the CPLD's output-high level being 3.9 V: measure a pin before buying parts.
 7. `kicad/board.py` still draws rev C3 and uses the old net names and pin tables.

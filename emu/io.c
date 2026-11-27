@@ -46,7 +46,15 @@ static int pending_page;
 #define W1C_MASK  (INTSTAT_VBLANK | INTSTAT_HSYNC | INTSTAT_PS2ERR)
 #define INTEN_MASK (INTEN_VBLANK | INTEN_HSYNC | INTEN_PS2 | INTEN_DUART)
 #define SDIO_OUT_MASK (SDIO_DAT3 | SDIO_CLK | SDIO_CMD | SDIO_DAT0 | SDIO_DAT1 | SDIO_DAT2)
-#define GPIO_MASK (GPIO_PS2CLK | GPIO_PS2DAT | GPIO_LED0 | GPIO_LED1 | GPIO_MONO | GPIO_HIRES)
+#define GPIO_MASK (GPIO_PS2CLK | GPIO_PS2DAT | GPIO_LED0 | GPIO_LED1 | GPIO_MONO | GPIO_HIRES | GPIO_PS2SEL | GPIO_PS2INH)
+
+/* The two PS/2 ports as the host's GPIO bits drive them (1 = released).  PS2CLK and PS2DAT act
+ * on the port PS2SEL selects; PS2INH holds the other port's clock low.  The keyboard is on
+ * port A; nothing is modelled on port B (the mouse) yet, so its lines are high unless driven. */
+#define HOST_A_CLK(g) (((g) & GPIO_PS2SEL) ? !((g) & GPIO_PS2INH) : ((g) & GPIO_PS2CLK) != 0)
+#define HOST_A_DAT(g) (((g) & GPIO_PS2SEL) || ((g) & GPIO_PS2DAT))
+#define HOST_B_CLK(g) (((g) & GPIO_PS2SEL) ? ((g) & GPIO_PS2CLK) != 0 : !((g) & GPIO_PS2INH))
+#define HOST_B_DAT(g) (!((g) & GPIO_PS2SEL) || ((g) & GPIO_PS2DAT))
 
 /* PDM audio shifter */
 #define PDM_BIT_CLOCKS (AUDIO_PDM_STEP_SLOTS * SLOT_CPU_CLOCKS)   /* CPU clocks per bit, 8 bits per line (the last is cut at HSYNC) */
@@ -162,12 +170,21 @@ static uint16_t intstat_value(void)
     if (nmi_held)
         v |= INTSTAT_NMIBTN;
     /* PS/2 lines are open-drain with pull-ups: high unless something drives them low.
-     * The clock: GPIO, CPLD2 while a received byte waits to be read, or the keyboard
-     * while it clocks a byte in from the host.  The data: GPIO or the keyboard. */
-    if ((gpio & GPIO_PS2CLK) && !(flags & INTSTAT_PS2RDY) && ps2_dev_clk(emu_cycles()))
+     * The clocks: GPIO, CPLD2 while a received byte waits to be read (both ports), or the
+     * keyboard while it clocks a byte in from the host.  The data: GPIO or the keyboard.
+     * INTSTAT shows the lines of the port GPIO.PS2SEL selects. */
+    int a_clk = HOST_A_CLK(gpio) && !(flags & INTSTAT_PS2RDY) && ps2_dev_clk(emu_cycles());
+    int a_dat = HOST_A_DAT(gpio) && ps2_dev_dat(emu_cycles());
+    int b_clk = HOST_B_CLK(gpio) && !(flags & INTSTAT_PS2RDY);
+    int b_dat = HOST_B_DAT(gpio);
+    if ((gpio & GPIO_PS2SEL) ? b_clk : a_clk)
         v |= INTSTAT_PS2CLK;
-    if ((gpio & GPIO_PS2DAT) && ps2_dev_dat(emu_cycles()))
+    if ((gpio & GPIO_PS2SEL) ? b_dat : a_dat)
         v |= INTSTAT_PS2DAT;
+    /* PS2PORT: every byte comes from port A here.  At rest the receiver is turned to
+     * port B unless A's clock is low or the host holds B quiet. */
+    if (!(flags & INTSTAT_PS2RDY) && a_clk && !((gpio & GPIO_PS2INH) && !(gpio & GPIO_PS2SEL)))
+        v |= INTSTAT_PS2PORT;
     v |= video_live_pins();
     return v;
 }
@@ -214,8 +231,8 @@ static uint16_t lane_merge(uint16_t old, uint16_t val, int lanes)
 static void gpio_write(uint16_t val)
 {
     val &= GPIO_MASK;
-    if ((val ^ gpio) & (GPIO_PS2CLK | GPIO_PS2DAT))
-        ps2_host_lines(emu_cycles(), (val & GPIO_PS2CLK) != 0, (val & GPIO_PS2DAT) != 0);
+    if (HOST_A_CLK(val) != HOST_A_CLK(gpio) || HOST_A_DAT(val) != HOST_A_DAT(gpio))
+        ps2_host_lines(emu_cycles(), HOST_A_CLK(val), HOST_A_DAT(val));
     gpio = val;
 }
 
