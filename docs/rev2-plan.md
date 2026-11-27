@@ -265,8 +265,7 @@ interval by the same 16% and changes no schedule.
   measured there: 10 cycles, starting 5.5 us after the leading edge of HSYNC and ending
   5.2 us before the picture.
 * **Margins by arithmetic** (AS6C4008-55, 70 ns flash, 7.5 ns CPLD outputs, 68000 limits
-  from memory of the data sheet's 12.5 MHz and 16 MHz columns, to be read again from the
-  part that is bought): video fetch to CPLD2 37 ns; SRAM off the bus before the
+  since confirmed in the manual: "From the data sheets" below): video fetch to CPLD2 37 ns; SRAM off the bus before the
   transceiver drives it, 15 to 23 ns; CPU read of RAM 30 to 35 ns; ROM read 67 ns or
   more, so **the 70 ns flash needs no wait state** (`docs/rev-c.md` called it marginal;
   that is not borne out); DTACK to the CPU 25 ns. The tightest is AS reaching CPLD1 before
@@ -281,7 +280,46 @@ interval by the same 16% and changes no schedule.
   crystal, the baud rates and the paddle timer do not change. Two limits to read in its
   data sheet at the shorter cycle: how soon it lets go of DTACK after chip select ends
   (the 16 MHz CPU allows 110 ns, the 12.5 MHz one 150), and the shortest gap it accepts
-  between two selects.
+  between two selects. **Read on 2026-11-27: see "From the data sheets" below; both are
+  tight, and the second needs a change in CPLD1.**
+* **From the data sheets (2026-11-27;** `MC68000UM` ninth edition section 10, the MC68681
+  sheet of September 1985, the ATF1508AS sheet DS20006682A, all in `~/Downloads`).
+  *The 68000 figures used from memory were right.* 16 MHz column: address valid 30 ns
+  after clock low (#6), strobes 3 to 30 ns after their edge (#9, #12), write data 30 ns
+  (#23), data-in set-up 5 ns (#27), DTACK to be gone within 110 ns of AS (#28), data held
+  15 ns after the strobes on a write (#25). Asynchronous set-up (#47) is printed as 5 ns in
+  two of the manual's tables and 10 ns in the third; the margins below take 10. The clock:
+  the 16 MHz column allows a cycle of 60 to 125 ns and each half 27 to 62.5 ns, so 69.84
+  and 34.92 ns are inside; the 12.5 MHz column wants 80 ns and 35 ns, so that part is
+  outside on both counts, as said. The manual has no table for the MC68HC000 by name; the
+  "16 MHz" column is taken to be it. It says the clock "should not be gated off at any
+  time" and shows it running through reset, which is the rule rev C3 broke at first.
+  *The CPLDs have room in time.* -7 grade: 6 ns of set-up at a pin, 4.5 ns from clock to
+  pin (the fits have fast outputs on, and the macrocells are not in the reduced-power mode
+  that would add 10 ns a stage), 8 ns from register to register, about 12 ns through a
+  foldback and 15 ns through a foldback and four cascades, against a 34.9 ns clock. The
+  speed of the fitted logic is not an open item any more. AS reaching CPLD1 before the
+  decision at E4, the tightest path: 69.8 - (4.5 to 7.5) - 30 - 6 = 26 ns or more.
+  *The 68681 is the tight one.*
+  1. **Gap between two chip selects: 90 ns wanted, about 78 ns given.** AS is high for a
+     clock and a half less the spread of its edges: 104.8 - 30 + 3 = 78 ns at worst (the
+     68000 promises only 60), and DUARTCS follows AS. It matters only when one DUART
+     cycle follows another with no other cycle between: a `bset` or `or.b` on a DUART
+     register, `movep`, or a move from one DUART register to another. The BIOS has an
+     instruction fetch between its DUART accesses, so it has not been seen. Rev C3 is at
+     the edge of the same limit (88 ns by the 12.5 MHz column). **To do in CPLD1:** hold
+     DUARTCS off until four fast clocks (140 ns) have passed since it was last on; a
+     two-bit counter, and CPLD1 has the room. Until then the rule is: no instruction that
+     touches the DUART twice.
+  2. **DTACK let go: up to 100 ns after chip select ends** (off the bus by 125), and the
+     68000 wants it gone 110 ns after AS. With CPLD1's 7.5 ns between AS and DUARTCS that
+     is 2.5 ns to spare by the worst figures; CPLD1 drives DTACK high itself one fast
+     clock after AS, which helps. At 12 MHz the allowance was 150 ns.
+  3. The sheet gives no time from chip select to DTACK; it comes about one of the 68681's
+     own clock periods (271 ns) after the select is seen, as the testbench's stub has it.
+  4. Change-of-state detection is on IP0 to IP3 only, and the inputs have no pull-ups of
+     their own, as assumed for the audio input (IP5). The receiver samples on the rising
+     edge of an external clock.
 * **Video timing** becomes 15,700 Hz and 59.92 Hz with 262 lines (15,707 and 59.95 now),
   the same as the Apple II if memory serves. Sync is 4.75 us; the burst starts 19 cycles
   after its leading edge, which is the standard's figure.
@@ -426,6 +464,69 @@ guide. The glue logic is ahead of all of them now.
   alone gives the burst's size. CPLD2 sees HSYNC already and needs a four-bit counter from
   its trailing edge for the window. A register bit that holds the window off is the colour
   killer.
+* **The resistors and the output stage (2026-11-27, by calculation; not built).** The
+  values are in `spec/board.json` (`video.dac`); `tools/gen.py` works the levels out from
+  them, checks them, and prints the table in `generated/HARDWARE.md`; the emulator's grey
+  scale and saturation come from the same numbers.
+
+  ```
+  LUMA3 --3.0k--+
+  LUMA2 --6.2k--+                         +5 V
+  LUMA1 --12k---+                           |
+  LUMA0 --24k---+           +5 V          collector
+  CSYNC --3.9k--+             |        |/
+  CHROMA0 -10k--+--- node ---4.3k   ---|   NPN (high gain: BC847C)
+  CHROMA1 -20k--+     |                |\
+  CHROMA2 -6.8k-+    3.6k                emitter ---75---(220 uF)--- jack
+                      |                    |
+                     GND                  470
+                                           |
+                                          GND
+  ```
+
+  *How it is sized.* Each pin is a resistor into one node, so the node is a weighted
+  mean of the pins, of +5 V and of ground. The weights are ratios of what a television
+  wants: white 714 mV above blanking, sync 286 mV below, a burst of 40 IRE peak to peak.
+  The burst is a square wave and a set keeps only its fundamental, which is 4/pi as
+  large, so the square wave is made 31 IRE. The two resistors to +5 V and ground set the
+  size (so that white is 714 mV after the 75 ohm series resistor and the 75 ohm load
+  have halved it) and lift the node above the transistor's base-emitter drop.
+
+  | at a 75 ohm load | computed | wanted |
+  |---|---|---|
+  | sync | 297 mV | 286 |
+  | white above blanking | 718 mV | 714 |
+  | burst | 41 IRE | 40 |
+  | colour against burst | 1.49 | a choice: see below |
+  | colour switched on moves the luminance | 0.24 IRE | 0 |
+  | sync tip, blanking, white | 0.19, 0.49, 1.21 V | |
+
+  *What it rests on.* The CPLD's output-high level. The data sheet promises only 2.4 V at
+  4 mA; its curve of source current against voltage (figure 3-7) runs out just under 4 V
+  with a 5 V supply, which is what a pull-up that is a source follower does, so 3.9 V is
+  assumed. Such an output sags as it sources current, which would bend the grey scale, so
+  the resistors are in the kilohms (no pin gives more than 1 mA). **Measure a pin's high
+  level on a programmed chip, lightly loaded, before buying resistors:** if it is not 3.9 V
+  only the 3.6k and the 4.3k change. The rev C3 notes assumed 5 V and guessed a 5 to 10%
+  loss; by this curve, and with the heavier load there, it was 20% or more.
+  *The transistor.* The node is 594 ohms, and the follower's base current comes through
+  it: with a gain of 100 (2N3904) white is compressed about 5%, with 400 (BC847C) about 1%.
+  *Saturation is one resistor.* The ratio of colour to burst is 1 + a/b in conductances
+  (10k and 20k give 1.5). A set scales by the burst, so this ratio is the saturation. At
+  1.5 a colour on white reaches 131 IRE and a colour on black dips to -31 IRE; the
+  standard 100% colour bars reach 131 and -23, so the brightest case is theirs, and a
+  colour at luminance 2 or more stays inside the bars' low limit too. With 10k for both
+  (ratio 2, what the emulator showed until today) colours are stronger and a colour on
+  black reaches the sync tip level, which some sets' sync separators may not forgive.
+  The emulator now shows 1.5. Changing CHROMA1 means changing CHROMA2 to the parallel of
+  the other two, or the picture's brightness moves with colour.
+  *The 220 uF* is for sets that want no DC; the levels are low enough to try without it.
+  *Not designed:* a small capacitor at the node if the square edges need softening (27 pF
+  gives 10 MHz; the 640-wide mode needs 7); S-video, which is the same sums made twice
+  (luminance and sync into one node, the three chroma pins into another, a follower
+  each): 13 more resistors and two transistors, if the jack is kept.
+  *The risk no calculation covers:* the television. Square-wave chroma, a burst made of a
+  square wave, and colour that dips below black are all things sets differ on.
 * **What the board carries:** four luminance pins, two chroma pins and composite sync, all
   from CPLD2 (it drives eight RGB pins today, has six spare, and already receives HSYNC and
   VSYNC from CPLD1, which has no pin to spare), about a dozen resistors and a transistor
@@ -527,7 +628,36 @@ guide. The glue logic is ahead of all of them now.
   BIOS can transmit now (it has to, for the keyboard: above), so that part exists; with
   two ports the sender would need to know which one it is driving. A mouse then sends
   three bytes up to a hundred times a second, an interrupt each.
-  *Reading:* it fits, at the ceiling. 125 to 127 cells with a block at full fan-in leaves
+  *Measured again on 2026-11-27, after parity went to the host (CPLD2 at 119), looking for
+  room.* "Sharing the receive register" is what the shared receiver already does: one
+  shift register serves both ports. What helps is a different split between the chips.
+  **CPLD1's slot counter can time the audio steps and the burst,** so CPLD2 needs no
+  counter of its own: CPLD1 gains two outputs (a pulse in each slot where the audio
+  shifter turns, and the burst window) on the pins freed by moving two address inputs to
+  its input-only pins, and stays at 106 of 128. That use of CPLD1's last two pins is worth
+  more than moving MA18..17 (which stay in CPLD2).
+
+  | CPLD2, free placement | result |
+  |---|---|
+  | as committed | 119, 82 flip-flops, 36 foldbacks, fan-in 34 |
+  | step and burst from CPLD1 | 118, 76 flip-flops, 7 foldbacks, fan-in 33 |
+  | that, with the second port | **125, pass 1, 79 flip-flops, 7 foldbacks, fan-in 37** |
+  | the same fitted again with its pins fixed, and with another ID value | fits, the same |
+  | one more flip-flop (the fallback for the clock hold) with those pins fixed | **does not fit**; fits at 126 with the pins free |
+  | without the new split: MA18..17 moved instead, second port | 124 to 125, fan-in 39 to 40, pass 2 |
+
+  The macrocell count hardly moves because the fitter spends what is freed (foldbacks
+  become cells), so the count understates the gain; fan-in and foldbacks show it. The
+  second port costs about seven cells: two pins, their two output-enable terms, which
+  flip-flop owns the frame, and a registered data input.
+  *So: it fits, on the first pass and repeatably, and the chip is then nearly frozen.*
+  One more flip-flop did not go in without moving pins, and once the board is drawn the
+  pins cannot move. If the port is wanted, the clock-hold question (try it on rev C3)
+  should be settled first, so that its flip-flop is in the design or known to be unneeded
+  before the pins are fixed. None of the two-port logic or the new split has been
+  simulated, and the BIOS, the emulator and the spec know nothing of a second port yet.
+
+  *Earlier reading (before parity moved and before the new split):* it fits, at the ceiling. 125 to 127 cells with a block at full fan-in leaves
   nothing for the next change (the one-flip-flop fallback for the clock hold, for one),
   and `docs/atf15xx.md` calls that state not shippable. To have it with room, about eight
   more macrocells would have to leave CPLD2, and the only blocks of that size are the

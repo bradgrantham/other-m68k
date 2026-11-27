@@ -47,6 +47,10 @@ board goes on the branch `rev-c3-bringup`.
     but the receiver sees the frame. A test runs the BIOS's sequence against CPLD2: the
     receiver sets PS2RDY and PS2ERR at the eleventh clock and holds the clock until
     PS2DATA is read, and the keyboard's reply is then received normally.
+  * Timing figures read from the data sheets (2026-11-27): the 68000 numbers used were
+    right and the testbench's fast set is now the manual's 16 MHz column; the CPLDs have
+    time to spare (register to register about 12 to 15 ns through a foldback and cascades,
+    against 34.9 ns; macrocells are not in reduced-power mode and outputs are fast).
   * Measured in simulation at the new clock: SRAM write pulse 69 ns (45 needed), data to
     end of write 94 ns (25), flash write pulse 99 ns (40), no contention, RAM cycles of
     4, 5, 6 and 7 clocks by alignment as before, ROM cycles of 4.
@@ -109,20 +113,24 @@ board goes on the branch `rev-c3-bringup`.
 ## Open for board revision 2
 
 1. **Nothing has been tried in a chip.** The burst, the chroma levels and the colours
-   need a television; the resistor values are not chosen (`docs/rev2-plan.md`).
+   need a television.
 2. **The PS/2 clock hold** depends on keyboards accepting a clock that is still low at the
    end of the stop bit. One that does not would send the byte again (doubled keys). The
    fallback is one flip-flop that starts the hold after the clock has risen. It could be
    tried on the rev C3 board, but only once the PS/2 fault on that board is found.
-3. **Speed of the fitted logic at 28.636 MHz** has not been analysed; the fitter is not
-   given the clock. The parts are -7 grade and a fast clock is 34.9 ns. CPLD2's longest
-   paths go through foldbacks and four cascades.
-4. **CPLD2 is at 119 of 128**, one under the guide's limit of 120, with nine spare. A
-   hardware record mode for the audio input was measured at six (`docs/rev2-plan.md`).
-5. **Two limits of the 68681 at the shorter cycle** are to be read in its data sheet: how
-   soon it releases DTACK after chip select ends, and the shortest gap between selects.
-6. **The 68000 figures in the testbench and in architecture.md** are from memory of the
-   data sheet's 16 MHz column and are to be read again from the part's own sheet.
+3. **DUARTCS has to be spaced** (found in the 68681 data sheet, 2026-11-27). The chip
+   wants its select high for 90 ns between cycles; two DUART cycles in a row give about
+   78 ns at this clock (60 by the 68000's own promise). To add to CPLD1: keep DUARTCS off
+   until four fast clocks have passed since it was last on (a two-bit counter; the room is
+   there), with a test of back-to-back DUART cycles. Rev C3 is at the edge of the same
+   limit (88 ns). `docs/rev2-plan.md`, "From the data sheets".
+4. **The 68681 may hold DTACK for 100 ns after its select ends** and the 68000 allows
+   110 ns after AS: 2.5 ns to spare by the worst figures.
+5. **CPLD2 is at 119 of 128**, one under the guide's limit of 120, with nine spare. A
+   hardware record mode for the audio input was measured at six, a second PS/2 port at
+   seven with a different split between the chips (`docs/rev2-plan.md`).
+6. **Resistor values are calculated, not tried** (`spec/board.json` `video.dac`), and rest
+   on the CPLD's output-high level being 3.9 V: measure a pin before buying parts.
 7. `kicad/board.py` still draws rev C3 and uses the old net names and pin tables.
 
 ## Open on the first rev C3 board (2026-11-23)

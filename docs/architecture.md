@@ -64,20 +64,22 @@ E6. A zero-wait 68000 bus cycle starting at E0 has S0 at E0, S1 at E1, ... S7 at
 | ns | 0 | 34.9 | 69.8 | 104.8 | 139.7 | 174.6 | 209.5 | 244.4 | 279.4 |
 
 The CPU is a 16 MHz part (MC68HC000P16) run at 14.318 MHz; a 12.5 MHz part is outside its
-rating at this clock (`docs/rev2-plan.md`, "Enabling 12 MHz parts"). 68000 facts used below
-are the 16 MHz column of the data sheet's AC table **as remembered, to be read again from the
-sheet of the part that is fitted**: address valid <= 30 ns after the S1 (clock-low) edge (#6);
-AS and DS asserted 3..30 ns after their state edge (#9; read: DS at S2, write: DS at S4);
-AS/DS negated <= 30 ns after the S7 edge (#12); write data valid <= 30 ns after the S3 edge
-(#23) and held after AS/DS negate (#25); asynchronous inputs DTACK/BERR/VPA need 5 ns setup to
-the sampling falling edge (#47) and are sampled at S4->S5 (E5 for a cycle starting at E0) and
-every following falling edge while waiting; read data needs 5 ns setup to the S6->S7 falling
-edge (#27) and 0 ns hold (#29); DTACK must be negated within 110 ns of AS negating (#28);
-RESET and HALT must be held 100 ms at power-up. CPLD outputs change ~7.5 ns after their clock
-edge, and the CPU's own clock lags the CPLD's internal edge by that much too. The whole-board
+rating at this clock, which needs an 80 ns cycle and 35 ns halves (`docs/rev2-plan.md`,
+"Enabling 12 MHz parts"). 68000 facts used below are from the M68000 User's Manual, ninth
+edition, section 10, the "16 MHz" column (cycle 60 to 125 ns, each half 27 to 62.5 ns):
+address valid <= 30 ns after the S1 (clock-low) edge (#6); AS and DS asserted 3..30 ns after
+their state edge (#9; read: DS at S2, write: DS at S4); AS/DS negated <= 30 ns after the S7
+edge (#12); write data valid <= 30 ns after the S3 edge (#23) and held 15 ns after AS/DS
+negate (#25); asynchronous inputs DTACK/BERR/VPA need 5 ns setup to the sampling falling
+edge (#47; one of the manual's three tables prints 10) and are sampled at S4->S5 (E5 for a
+cycle starting at E0) and every following falling edge while waiting; read data needs 5 ns
+setup to the S6->S7 falling edge (#27) and 0 ns hold (#29); DTACK must be negated within
+110 ns of AS negating (#28); RESET and HALT must be held 100 ms at power-up, and the clock
+"should not be gated off at any time". The CPLDs are -7 parts with fast outputs: 4.5 ns from
+clock to pin and 6 ns of set-up at a pin; the figures below allow 7.5 ns for clock to pin,
+and the CPU's own clock lags the CPLD's internal edge by that much too. The whole-board
 simulation is run twice, with strobes as slow as 55 ns and 20 ns of DTACK setup (slower than
-any part the socket might hold) and with about the figures above; both pass
-(`hdl/README.md`).
+any part the socket might hold) and with the manual's figures; both pass (`hdl/README.md`).
 
 ### Slot schedule
 
@@ -118,7 +120,7 @@ Times are ns from E0 of the slot. SRAM: tAA 55, tOE 25, tHZOE 20, tWP 45, tDW 25
   CPLD's edge, so a cycle whose S2 falls exactly on E4 is always sampled "AS high" at that
   E4 and serviced in the next slot: the decision is deterministic, never a race.
 * DTACK for a serviced cycle: asserted at E4+7.5 = 147, sampled at E5 + 7.5 = 182 less
-  5 ns of setup. **Margin 30 ns.**
+  5 or 10 ns of setup (the manual prints both). **Margin 25 to 30 ns.**
 * ROM read: the flash chips' CE is tied low, so the only read strobe is ROMOE = region & AS
   & R/W, combinational. Address valid by 72 ns (S1 + 7.5 + 30), AS low by 107 (S0 at E0) ->
   data by max(72 + 70 tACC, 107 + 7.5 + 35 tOE) = 150 ns, sampled at 247. **Margin 97 ns,
@@ -186,9 +188,13 @@ then high again at the end of the cycle) for RAM, ROM, IO and SWITCHES cycles an
 cycles, about 2-3 of its 3.6864 MHz clocks after DUARTCS (the CPU simply waits). The release
 is a register: "AS low in the DUART region" sampled on every fast-clock edge, so the pin lets go
 up to one fast-clock period (35 ns) after DUARTCS falls, long before the 68681 answers, and CPLD1
-drives DTACK high again within about 45 ns of AS rising. Two limits of the 68681 are still to
-be read in its data sheet at this shorter cycle: how soon it lets go of DTACK after chip select
-ends, and the shortest gap it accepts between two selects. (The enable was combinational until
+drives DTACK high again within about 45 ns of AS rising. Two limits of the 68681 are close at
+this clock (its data sheet of September 1985). It may hold DTACK low for 100 ns after chip
+select ends, and the 68000 wants it gone within 110 ns of AS: 2.5 ns to spare after CPLD1's
+delay. And it wants chip select high for 90 ns between cycles, where two DUART cycles in a
+row give about 78 ns: **an instruction must not touch the DUART twice** (`bset`, `or.b`,
+`movep`, a move between two of its registers) until CPLD1 spaces the selects, which is to be
+added (`docs/rev2-plan.md`, "From the data sheets"). (The enable was combinational until
 2026-11-23; the fitter mis-built it and CPLD1 fought the 68681. See hdl/STATUS.md.) The DUART
 sits on the CPU bus (D0..D7), so BUFEN stays off and the video fetch is undisturbed.
 
@@ -249,9 +255,13 @@ from the slot phase, which is the subcarrier phase only at this clock and line l
 * **CSYNC** (low = sync) is HSYNC xor VSYNC, registered in CPLD2. HSYNC and VSYNC stay
   separate between the CPLDs (active low at the pins); CPLD2 also uses them for the HSYNC
   and VBLANK interrupt flags (VBLANK flag = rising edge of VSYNC).
-* The resistor values and the output stage are board design and are not chosen yet
-  (`docs/rev2-plan.md`). The emulator's colours are a model of an ideal set
-  (`emu/video.c`), not a measurement.
+* The eight pins each drive a resistor into one node, with a resistor to +5 V and one to
+  ground to set the size and the bias; an emitter follower and 75 ohms take it to the jack.
+  The values are in the spec (`video.dac`), `generated/HARDWARE.md` has the levels they
+  give, and `docs/rev2-plan.md` ("The resistors and the output stage") the reasoning. They
+  are calculated, not built, and rest on the CPLD's output-high level being 3.9 V. The
+  emulator's colours are a model of an ideal set fed from those values (`emu/video.c`),
+  not a measurement.
 
 ## 5. CPLD2 peripherals
 

@@ -14,6 +14,7 @@
 #include <SDL.h>
 
 #include "hw.h"
+#include "emu_map.h"
 #include "emu.h"
 #include "bus.h"
 #include "io.h"
@@ -49,21 +50,23 @@ static uint16_t title_leds = 0xFFFF;
 static const struct video_timing *title_std;
 
 /* A byte is hue (3 bits), saturation (1), luminance (4), and the board sends it to the
- * television as composite video with no encoder chip (spec "video"; hdl/rev2/cpld2_io.v).
+ * television as composite video with no encoder chip (spec "video"; hdl/cpld2_io.v).
  * What follows is a MODEL of what an ideal NTSC receiver would make of it, not a
  * measurement: no such board exists yet.
- *   luminance  16 even steps from black to white (no set-up pedestal);
- *   chroma     a square wave whose size is CHROMA_OVER_BURST times the burst's.  The
- *              receiver scales everything so that the burst is 20 IRE of amplitude (40
- *              peak to peak), and the burst is a square wave too, so the ratio is what
- *              counts: the colour is 2 x 20 = 40 IRE of amplitude, 0.40 of white;
+ *   luminance  the 16 codes as the four luminance resistors of spec video.dac weigh them
+ *              (emu_video_luma: nearly even steps, black at the blanking level);
+ *   chroma     a square wave whose size is CHROMA_OVER_BURST times the burst's, which is
+ *              a ratio of the three chroma resistors.  The receiver scales everything so
+ *              that the burst is 20 IRE of amplitude (40 peak to peak), and the burst is
+ *              a square wave too, so the ratio is what counts: with the proposed values
+ *              (1.49) the colour is 30 IRE of amplitude, 0.30 of white;
  *   hue        code n leads the burst by n eighths of a cycle, and the burst sits at 180
  *              degrees on the (B-Y, R-Y) plane, so the angle is 180 + 45 n degrees.
- * A real set will differ: the resistors set the sizes, the square wave has harmonics, a
- * pixel is only half a subcarrier cycle long (a single coloured pixel cannot show its
- * hue; the model gives every pixel its full colour), and R, G and B clip where a dark or
- * bright colour asks for more than the tube can give (modelled, by clamping). */
-#define CHROMA_OVER_BURST 2.0
+ * A real set will differ: the square wave has harmonics, a pixel is only half a
+ * subcarrier cycle long (a single coloured pixel cannot show its hue; the model gives
+ * every pixel its full colour), and R, G and B clip where a dark or bright colour asks
+ * for more than the tube can give (modelled, by clamping). */
+#define CHROMA_OVER_BURST EMU_VIDEO_CHROMA_OVER_BURST   /* from the resistors in spec video.dac */
 #define BURST_AMPLITUDE   0.20      /* of white */
 #include <math.h>
 
@@ -82,10 +85,10 @@ static void build_palette(void)
 {
     const double pi = 3.14159265358979323846;
     for (int i = 0; i < 16; i++)
-        grey[i] = pack_rgb(i / 15.0, i / 15.0, i / 15.0);
+        grey[i] = pack_rgb(emu_video_luma[i], emu_video_luma[i], emu_video_luma[i]);
     for (int i = 0; i < 256; i++) {
         int hue = (i >> 5) & 7, sat = (i >> 4) & 1, lum = i & 15;
-        double y = lum / 15.0;
+        double y = emu_video_luma[lum];                 /* the luminance resistors are not exact powers of two */
         double c = sat ? CHROMA_OVER_BURST * BURST_AMPLITUDE : 0.0;
         double th = (180.0 + 45.0 * hue) * pi / 180.0;
         double u = c * cos(th), v = c * sin(th);        /* B-Y and R-Y, scaled as broadcast */

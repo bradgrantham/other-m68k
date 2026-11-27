@@ -50,6 +50,11 @@ static const char *const emu_duart_reg_names[] = {
     "STOP_CTR/OPR_RESET",
 };
 #define EMU_DUART_REG_COUNT 16
+/* Composite video as the resistors in spec video.dac make it: the luminance of each of the 16
+ * codes as a fraction of white, and the size of a colour's chroma against the burst's. */
+static const double emu_video_luma[16] = { 0.00000, 0.06725, 0.13449, 0.20174, 0.26030, 0.32755, 0.39479, 0.46204, 0.53796, 0.60521, 0.67245, 0.73970, 0.79826, 0.86551, 0.93275, 1.00000 };
+#define EMU_VIDEO_CHROMA_OVER_BURST 1.4853
+
 static const char *const emu_syscall_names[] = {
     "exit",
     "putchar",

@@ -3,26 +3,26 @@
 // Driven from cpuclk.  A bus cycle occupies half-clock states S0..S7; S0 starts on a
 // rising edge.  Delays (from the state's clock edge), for the two values of SLOW:
 //                                                            SLOW=1   SLOW=0
-//   address valid        after S0 (rising)                    55 ns    35 ns
-//   AS low, R/W low      after S2 (rising); read DS with AS   55 ns    35 ns
-//   write data driven    after S3 (falling)                   50 ns    30 ns
-//   write DS low         after S4 (rising)                    55 ns    35 ns
+//   address valid        after S0 (rising)                    55 ns    30 ns   (#6)
+//   AS low, R/W low      after S2 (rising); read DS with AS   55 ns    30 ns   (#9, #20)
+//   write data driven    after S3 (falling)                   50 ns    30 ns   (#23)
+//   write DS low         after S4 (rising)                    55 ns    30 ns   (#9)
 //   DTACK/BERR/VPA       sampled at the falling edge ending S4 and every following
 //                        falling edge; a value that changed less than the setup time
-//                        before the edge is not seen          20 ns    10 ns
+//                        before the edge is not seen          20 ns    10 ns   (#47)
 //   read data            sampled at the falling edge ending S6, setup
-//                                                             10 ns     5 ns
-//   AS/DS high           after S7 (falling)                   50 ns    30 ns
+//                                                             10 ns     5 ns   (#27)
+//   AS/DS high           after S7 (falling)                   50 ns    30 ns   (#12)
 //   write data released  t_rel ns after the rising edge ending S7 (0..60), but never
-//                        earlier than 20 ns after DS negates (#25, data hold)
-//   R/W high             after the rising edge ending S7      55 ns    35 ns
+//                        earlier than this after DS negates   20 ns    15 ns   (#25)
+//   R/W high             after the rising edge ending S7      55 ns    30 ns   (#18)
 //
 // SLOW=1 is slower than the limits of any part the board might carry (they are near the
 // 8 and 10 MHz columns of the data sheet) and is the hard case for everything that has to
-// arrive before an edge.  SLOW=0 is about what a 16 MHz part guarantees, the part the board
-// is designed for (the figures are from memory of the MC68HC000 data sheet's 16 MHz column,
-// rounded up; read them again from the sheet of the part that is fitted).  `make sim` runs
-// the whole suite with each.
+// arrive before an edge.  SLOW=0 is the "16 MHz" column of the M68000 User's Manual (ninth
+// edition, section 10.10), the part the board is designed for; #47 is printed as 5 ns in two
+// of its tables and 10 ns in the third, and 10 is used.  `make sim` runs the whole suite
+// with each.
 //
 // A cycle can start on any CPU clock: a task waits for the next rising edge unless it
 // is called at the instant of one (back-to-back cycles).  idle(n) skips n clocks.
@@ -51,13 +51,13 @@ module tb_m68k_bus #(
 
 localparam ST_DTACK = 0, ST_BERR = 1, ST_VPA = 2, ST_TIMEOUT = 3;
 
-localparam real T_CLAV  = SLOW ? 55.0 : 35.0;   // clock to address valid
-localparam real T_CLSA  = SLOW ? 55.0 : 35.0;   // clock to AS/DS/RW asserted
+localparam real T_CLAV  = SLOW ? 55.0 : 30.0;   // clock to address valid
+localparam real T_CLSA  = SLOW ? 55.0 : 30.0;   // clock to AS/DS/RW asserted
 localparam real T_CLDO  = SLOW ? 50.0 : 30.0;   // clock to write data out
 localparam real T_CLSN  = SLOW ? 50.0 : 30.0;   // clock to AS/DS negated
 localparam real T_SETUP_DTACK = SLOW ? 20.0 : 10.0;
 localparam real T_SETUP_DATA  = SLOW ? 10.0 :  5.0;
-localparam real T_SHDOI = 20.0;   // DS negated to data out invalid (#25), minimum
+localparam real T_SHDOI = SLOW ? 20.0 : 15.0;   // DS negated to data out invalid (#25), minimum
 localparam integer MAX_WAIT = 40;
 
 reg  [15:0] dout = 16'h0000;

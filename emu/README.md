@@ -73,8 +73,9 @@ rate other than `SERIAL_BAUD` the emulator says so once on stderr (data still fl
 The board has no encoder chip: a framebuffer byte is hue (bits 7..5), saturation (bit 4) and
 luminance (bits 3..0), and CPLD2 turns it into composite video. What a television makes of
 that is not known until a board exists, so the colours here are a **model** of an ideal
-NTSC set, stated at the top of `video.c`: 16 even luminance steps, chroma twice the size of
-the burst, hue code n at 180 + 45 n degrees, and red, green and blue clipped where a colour
+NTSC set, stated at the top of `video.c`: the 16 luminance steps and the size of the chroma against
+the burst as the resistors in the spec's `video.dac` give them (nearly even steps; chroma 1.5
+times the burst with the proposed values), hue code n at 180 + 45 n degrees, and red, green and blue clipped where a colour
 asks for more than there is. It gives every pixel its full colour, which a real set cannot
 do for a single pixel (one pixel is half a subcarrier cycle).
 

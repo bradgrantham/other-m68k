@@ -65,6 +65,41 @@ All horizontal quantities are CPU clocks and are multiples of the 4-clock slot, 
 
 Horizontal count 0 = first active pixel; vertical count 0 = first active line. The VBLANK interrupt flag sets at the leading edge of vertical sync (line v_active + v_bottom), not at the end of active video.
 
+### Video output network
+
+The resistors that make composite video from CPLD2's eight video pins. Every pin drives one resistor into a common node, which also has a resistor to +5 V and one to ground; an emitter follower and a 75 ohm series resistor take the node to the jack. Values in ohms. Proposed 2026-11-27 by calculation; not built, and the two bias resistors are to be trimmed once the CPLD's output-high voltage has been measured. tools/gen.py computes the levels from these and checks them; the emulator takes its grey scale and its colour saturation from them.
+
+| from | resistor |
+|---|---|
+| LUMA3 | 3000 |
+| LUMA2 | 6200 |
+| LUMA1 | 12000 |
+| LUMA0 | 24000 |
+| CSYNC | 3900 |
+| CHROMA0 (A) | 10000 |
+| CHROMA1 (B) | 20000 |
+| CHROMA2 (C) | 6800 |
+| +5 V | 4300 |
+| ground | 3600 |
+| follower to jack | 75 in series |
+
+Computed from those, with the pins' high level taken as 3.9 V and a 75 ohm load:
+
+| quantity | value | wanted |
+|---|---|---|
+| sync, blanking to tip | 297 mV | 286 mV |
+| white above blanking | 718 mV | 714 mV |
+| burst, fundamental, peak to peak | 41.3 IRE (a square wave of 232 mV) | 40 IRE |
+| colour, fundamental, peak to peak | 61.4 IRE (a square wave of 344 mV) | |
+| colour against burst | 1.49 | |
+| luminance moved by switching colour on | -0.24 IRE | 0 |
+| lowest and highest excursion (colour on black, colour on white) | -31 and 131 IRE | 100% colour bars: -23 and 131 |
+| at the load: sync tip, blanking, white | 0.19, 0.49, 1.21 V | |
+| the node: lowest, highest, impedance | 1.04 V, 3.41 V, 594 ohm | |
+| most current from one pin | 0.95 mA | |
+
+Luminance codes 0..15 as a fraction of white: 0.000, 0.067, 0.134, 0.202, 0.260, 0.328, 0.395, 0.462, 0.538, 0.605, 0.672, 0.740, 0.798, 0.866, 0.933, 1.000.
+
 ## IO registers (base 0xF00000, 16-bit)
 
 CPLD2 peripheral registers. 16-bit word access only; address bits A4..A15 are not decoded, so the 16-byte register block repeats through the region. INTEN, GPIO and AUDIO are write-only (read as 0): the fitter budget does not allow read-back; software keeps shadows. SDIO reads back the six card lines.

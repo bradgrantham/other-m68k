@@ -246,6 +246,64 @@ def gen_user_ld(d):
          "_user_stack_top = ORIGIN(USER) + LENGTH(USER);", ""]
     return "\n".join(o)
 
+# ---------------------------------------------------------------- video DAC
+def dac_levels(d):
+    """The composite levels the resistor network in video.dac gives, by superposition.
+
+    Every pin drives a resistor into one node that also has a resistor to VCC and one to
+    ground; the node voltage is sum(G_i * V_i) / sum(G).  An emitter follower takes off VBE
+    and the series resistor and the load halve what is left.  IRE here are 1/100 of 714 mV at
+    the load, measured from the blanking level."""
+    import math
+    k = d["video"]["dac"]
+    g = lambda ohm: 1.0 / ohm
+    gl = [g(r) for r in k["luma_ohm"]]                  # bit 0 .. bit 3
+    gs, ga, gb, gc = g(k["sync_ohm"]), g(k["chroma_a_ohm"]), g(k["chroma_b_ohm"]), g(k["chroma_c_ohm"])
+    gp, gg = g(k["pullup_ohm"]), g(k["ground_ohm"])
+    total = sum(gl) + gs + ga + gb + gc + gp + gg
+    voh, vcc = k["voh_v"], k["vcc_v"]
+    div = k["load_ohm"] / (k["series_ohm"] + k["load_ohm"])
+    node = lambda high: (voh * high + vcc * gp) / total  # high = conductance of the pins that are high
+    load = lambda high: (node(high) - k["vbe_v"]) * div
+    idle = ga + gb                                       # chroma pins at rest: A and B high, C low
+    ire = 0.714 / 100.0
+    r = {}
+    r["node_ohm"] = 1.0 / total
+    r["tip_v"], r["blank_v"] = load(idle), load(idle + gs)
+    r["white_v"] = load(idle + gs + sum(gl))
+    r["sync_mv"] = (r["blank_v"] - r["tip_v"]) * 1000
+    r["white_mv"] = (r["white_v"] - r["blank_v"]) * 1000
+    # luminance of each code, 0..1 of white
+    r["luma"] = [sum(gl[b] for b in range(4) if (code >> b) & 1) / sum(gl) for code in range(16)]
+    # the burst is the square wave (w, ~w, w) on A, B, C: it swings 2a.  Colour is (w, w, w):
+    # a + b + c.  A set filters the square wave down to its fundamental, 4/pi times as large.
+    sq = lambda gsw: voh * gsw / total * div * 1000      # mV peak to peak at the load
+    r["burst_sq_mv"], r["colour_sq_mv"] = sq(2 * ga), sq(ga + gb + gc)
+    r["burst_ire"] = r["burst_sq_mv"] * 4 / math.pi / 1000 / ire
+    r["colour_ire"] = r["colour_sq_mv"] * 4 / math.pi / 1000 / ire
+    r["chroma_over_burst"] = (ga + gb + gc) / (2 * ga)
+    # switching colour on moves the mean by (c - (a + b)) / 2: ideally nothing
+    r["colour_shift_ire"] = voh * (gc - ga - gb) / 2 / total * div / ire
+    r["low_ire"] = -r["colour_ire"] / 2                  # colour on black: the trough
+    r["high_ire"] = r["white_mv"] / 1000 / ire + r["colour_ire"] / 2
+    r["node_min_v"], r["node_max_v"] = node(idle), node(idle + gs + sum(gl)) + voh * (ga + gb + gc) / 2 / total
+    r["pin_ma"] = max((voh - node(idle)) * x for x in gl + [gs, ga, gb, gc]) * 1000
+    return r
+
+def check_dac(d):
+    r = dac_levels(d)
+    assert all(b > a for a, b in zip(r["luma"], r["luma"][1:])), "luminance codes must rise"
+    assert 265 <= r["sync_mv"] <= 310, "sync should be about 286 mV at the load (%.0f)" % r["sync_mv"]
+    assert 660 <= r["white_mv"] <= 760, "white should be about 714 mV above blanking (%.0f)" % r["white_mv"]
+    assert 34 <= r["burst_ire"] <= 46, "the burst should be about 40 IRE peak to peak (%.1f)" % r["burst_ire"]
+    assert abs(r["colour_shift_ire"]) < 1.0, "chroma pin C should be the parallel of A and B (colour moves the luminance %.2f IRE)" % r["colour_shift_ire"]
+    assert r["node_min_v"] - d["video"]["dac"]["vbe_v"] > 0.25, "the follower needs the node above its VBE at sync tip"
+    assert r["node_max_v"] < d["video"]["dac"]["voh_v"]
+    assert r["pin_ma"] < 1.5, "keep the pins lightly loaded: their high level sags with current"
+    # 100% colour bars reach 131 IRE and -23 IRE; stay about there
+    assert r["high_ire"] < 135, "white with colour is %.0f IRE" % r["high_ire"]
+    return r
+
 # ---------------------------------------------------------------- Verilog
 def gen_vh(d):
     o = ["// %s" % HDR, "`ifndef BOARD_PARAMS_VH", "`define BOARD_PARAMS_VH", ""]
@@ -453,6 +511,12 @@ def gen_emu_map(d):
             A('    "%s",' % names.get(i, "?"))
         A("};")
         A("#define EMU_%s_REG_COUNT %d" % (prefix, cnt))
+    r = check_dac(d)
+    A("/* Composite video as the resistors in spec video.dac make it: the luminance of each of the 16")
+    A(" * codes as a fraction of white, and the size of a colour's chroma against the burst's. */")
+    A("static const double emu_video_luma[16] = { %s };" % ", ".join("%.5f" % x for x in r["luma"]))
+    A("#define EMU_VIDEO_CHROMA_OVER_BURST %.4f" % r["chroma_over_burst"])
+    A("")
     A("static const char *const emu_syscall_names[] = {")
     names = {s["num"]: s["name"] for s in d["syscalls"]}
     for i in range(max(names) + 1):
@@ -498,6 +562,30 @@ def gen_doc(d):
         hz = d["board"]["cpu_clock_hz"] / t["line_clocks"]
         A("| %s | %d | %d/%d/%d/%d | %d | %d/%d/%d/%d | %.3f kHz, %.2f Hz |" % (std.upper(), t["line_clocks"], t["h_active"], t["h_front"], t["h_sync"], t["h_back"], t["lines"], t["v_active"], t["v_bottom"], t["v_sync"], t["v_top"], hz / 1e3, hz / t["lines"]))
     A(""); A(v["timing_note"]); A(""); A(v["line_origin"]); A("")
+    k = v["dac"]; r = check_dac(d)
+    A("### Video output network"); A("")
+    A(k["desc"]); A("")
+    A("| from | resistor |"); A("|---|---|")
+    for b in (3, 2, 1, 0):
+        A("| LUMA%d | %d |" % (b, k["luma_ohm"][b]))
+    A("| CSYNC | %d |" % k["sync_ohm"])
+    A("| CHROMA0 (A) | %d |" % k["chroma_a_ohm"]); A("| CHROMA1 (B) | %d |" % k["chroma_b_ohm"]); A("| CHROMA2 (C) | %d |" % k["chroma_c_ohm"])
+    A("| +5 V | %d |" % k["pullup_ohm"]); A("| ground | %d |" % k["ground_ohm"])
+    A("| follower to jack | %d in series |" % k["series_ohm"]); A("")
+    A("Computed from those, with the pins' high level taken as %.1f V and a %d ohm load:" % (k["voh_v"], k["load_ohm"])); A("")
+    A("| quantity | value | wanted |"); A("|---|---|---|")
+    A("| sync, blanking to tip | %.0f mV | 286 mV |" % r["sync_mv"])
+    A("| white above blanking | %.0f mV | 714 mV |" % r["white_mv"])
+    A("| burst, fundamental, peak to peak | %.1f IRE (a square wave of %.0f mV) | 40 IRE |" % (r["burst_ire"], r["burst_sq_mv"]))
+    A("| colour, fundamental, peak to peak | %.1f IRE (a square wave of %.0f mV) | |" % (r["colour_ire"], r["colour_sq_mv"]))
+    A("| colour against burst | %.2f | |" % r["chroma_over_burst"])
+    A("| luminance moved by switching colour on | %+.2f IRE | 0 |" % r["colour_shift_ire"])
+    A("| lowest and highest excursion (colour on black, colour on white) | %.0f and %.0f IRE | 100%% colour bars: -23 and 131 |" % (r["low_ire"], r["high_ire"]))
+    A("| at the load: sync tip, blanking, white | %.2f, %.2f, %.2f V | |" % (r["tip_v"], r["blank_v"], r["white_v"]))
+    A("| the node: lowest, highest, impedance | %.2f V, %.2f V, %.0f ohm | |" % (r["node_min_v"], r["node_max_v"], r["node_ohm"]))
+    A("| most current from one pin | %.2f mA | |" % r["pin_ma"]); A("")
+    A("Luminance codes 0..15 as a fraction of white: " + ", ".join("%.3f" % x for x in r["luma"]) + "."); A("")
+
     for blk_name, blk in d["registers"].items():
         A("## %s registers (base %s, %d-bit%s)" % (blk_name.upper(), hx(blk["base"]), blk["width"], ", byte access at odd addresses" if blk["width"] == 8 else "")); A("")
         if "desc" in blk:

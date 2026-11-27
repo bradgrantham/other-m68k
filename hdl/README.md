@@ -222,8 +222,8 @@ through "setup" delays, i.e. a signal has to be valid that long before the sampl
 count. It has two sets of delays, chosen by the parameter `CPU_SLOW` of `tb_system`: slow
 (strobes 55 ns after their clock edge, 20 ns of DTACK setup, 10 ns of data setup: slower
 than any part the socket might hold, and the hard case for everything that must arrive
-before an edge) and fast (35 ns, 10 ns, 5 ns: about a 16 MHz part's limits, from memory of
-the data sheet). `make sim` runs the suite with each and then `tb_video`. The clock period
+before an edge) and fast (30 ns, 10 ns, 5 ns: the "16 MHz" column of the M68000 User's
+Manual). `make sim` runs the suite with each and then `tb_video`. The clock period
 is taken from `OSC_HZ`.
 
 Monitors running throughout:

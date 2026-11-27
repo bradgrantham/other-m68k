@@ -137,7 +137,23 @@
     "slot_clocks": 4,
     "timing_note": "All horizontal quantities are CPU clocks and are multiples of the 4-clock slot, so the active region never jitters against the slot grid. Video fetches one 16-bit word (two pixels) per slot during the active region.",
     "hires_width": 640,
-    "hires_bpp": 4
+    "hires_bpp": 4,
+    "dac": {
+      "desc": "The resistors that make composite video from CPLD2's eight video pins. Every pin drives one resistor into a common node, which also has a resistor to +5 V and one to ground; an emitter follower and a 75 ohm series resistor take the node to the jack. Values in ohms. Proposed 2026-11-27 by calculation; not built, and the two bias resistors are to be trimmed once the CPLD's output-high voltage has been measured. tools/gen.py computes the levels from these and checks them; the emulator takes its grey scale and its colour saturation from them.",
+      "luma_ohm": [24000, 12000, 6200, 3000],
+      "sync_ohm": 3900,
+      "chroma_a_ohm": 10000,
+      "chroma_b_ohm": 20000,
+      "chroma_c_ohm": 6800,
+      "pullup_ohm": 4300,
+      "ground_ohm": 3600,
+      "series_ohm": 75,
+      "load_ohm": 75,
+      "voh_v": 3.9,
+      "vcc_v": 5.0,
+      "vbe_v": 0.65,
+      "voh_desc": "CPLD2's output-high level lightly loaded, read from the ATF1508AS data sheet's output source current curve (figure 3-7: the current reaches zero just under 4 V with VCC at 5 V). The pull-up is a source follower, so the level sags as a pin sources more; the resistors are kept in the kilohms for that reason (under 1 mA a pin). To be measured."
+    }
   },
   "registers": {
     "io": {
