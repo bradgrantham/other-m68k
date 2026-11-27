@@ -1,6 +1,7 @@
 # hdl/ -- glue logic for the other-m68k board: two ATF1508AS CPLDs and a system testbench.
 #
 #   make sim     simulate (iverilog + vvp); exits nonzero if any test fails
+#   make sim-rev2 / fit-rev2   the rev 2 video experiment in rev2/ (not part of all)
 #   make wave    same, writing build/tb_system.vcd
 #   make lint    iverilog -tnull on the synthesisable sources
 #   make synth   yosys generic synthesis + cell statistics for each CPLD (build/synth_*.log)
@@ -22,7 +23,7 @@ RTL      := cpld1_mmu.v cpld2_io.v
 TB       := tb/tb_m68k_bus.v tb/tb_sram.v tb/tb_system.v
 BUILD    := build
 
-.PHONY: all sim wave lint synth fit svf jtag-scan flash-cpld1 flash-cpld2 pins-check clean
+.PHONY: all sim sim-rev2 fit-rev2 wave lint synth fit svf jtag-scan flash-cpld1 flash-cpld2 pins-check clean
 
 all: lint sim synth
 
@@ -35,6 +36,16 @@ $(BUILD)/tb_system.vvp: $(RTL) $(TB) $(GEN)/board_params.vh | $(BUILD)
 sim: $(BUILD)/tb_system.vvp
 	$(VVP) -N $< | tee $(BUILD)/sim.log
 	@grep -q '^RESULT: PASS' $(BUILD)/sim.log
+
+# The rev 2 experiment (rev2/cpld2_io.v: video without an encoder chip; docs/rev2-plan.md).
+# It is not part of "all": the released chips are the two in RTL.
+sim-rev2: rev2/cpld2_io.v rev2/tb_video.v $(GEN)/board_params.vh | $(BUILD)
+	$(IVERILOG) $(IVFLAGS) -o $(BUILD)/tb_rev2_video.vvp rev2/cpld2_io.v rev2/tb_video.v
+	$(VVP) -N $(BUILD)/tb_rev2_video.vvp | tee $(BUILD)/sim_rev2.log
+	@grep -q '^RESULT: PASS' $(BUILD)/sim_rev2.log
+
+fit-rev2:
+	./fit.sh r2_cpld2 rev2/cpld2_io.v cpld2_io -- $(FITFLAGS)
 
 wave: $(BUILD)/tb_system.vvp
 	$(VVP) -N $< +vcd | tee $(BUILD)/sim.log

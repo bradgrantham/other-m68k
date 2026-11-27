@@ -13,6 +13,7 @@ from `generated/board_params.vh` (generated from `spec/board.json`), which both 
 | `tb/tb_m68k_bus.v` | behavioural 68000 bus master with datasheet delays |
 | `tb/tb_sram.v` | 512Kx8 55 ns SRAM model (AS6C4008-55 class) with read timing and write-timing checks |
 | `tb/tb_system.v` | whole-board testbench: both CPLDs, 2 SRAM, 2 74AHCT245, 2 flash, bus master, frame monitor, contention checker, MA18..17 edge checker, 17 tests |
+| `rev2/cpld2_io.v`, `rev2/tb_video.v` | an experiment for a second board revision, not the released chip: CPLD2 with a hue/saturation/luminance pixel, burst and composite sync in place of RGB, a 640-wide mode, and no PS/2 holding register, with its own testbench (`make sim-rev2`, `make fit-rev2`; `docs/rev2-plan.md`, "No encoder chip") |
 | `Makefile` | `sim`, `wave`, `lint`, `synth`, `fit`, `clean` |
 | `fit.sh` | yosys -> EDIF -> Atmel fitter (wine); see "Synthesis and fitting" |
 | `pins.py` | harvest the fitter's pin choices into the sources' pin blocks / check them |

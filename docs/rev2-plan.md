@@ -125,6 +125,133 @@ is. A frame buffer that stores what composite carries needs almost nothing: lumi
 resistor DAC, hue is the phase of a 3.58 MHz square wave and saturation is its size. The
 Atari 400/800 worked this way (four bits of hue, four of luminance).
 
+**Built and fitted (2026-11-26): the CPLD2 for this board exists as `hdl/rev2/cpld2_io.v` and
+fits, with the 640-wide mode in.** It is an experiment beside the released source, not a
+replacement; `make -C hdl fit-rev2` and `sim-rev2` build and check it.
+
+| CPLD2 | macrocells of 128 | flip-flops | foldbacks |
+|---|---|---|---|
+| released (RGB332, AD724) | 123 | 84 | 12 |
+| PS/2 holding register removed | 115 | 76 | 11 |
+| the same with hue, saturation, luminance, burst and composite sync | 118 | 82 | 31 |
+| the same with the 640-wide mode | **121** | 83 | 29 |
+
+Fitted with the Makefile's fitter flags and free pin placement, 58 of 64 pins. The chroma
+logic cost three macrocells, not the nine to eleven estimated below. What made it small,
+and where it differs from the bullets that follow (they are left as the record of the
+reasoning):
+
+* **The eight RGB pins become four luminance, three chroma and composite sync**, so the
+  pin count does not change and the spare pins stay spare. The four flip-flops that held
+  the top of the RGB byte now hold hue and saturation inside the chip.
+* **Three chroma pins, not two**, through resistors of conductance a, b and a+b. Each pin
+  either carries the square wave, carries its inverse, or stands still, in combinations
+  that all have the same average: no colour is 1, 1, 0 with nothing toggling; burst is
+  wave, inverse, wave (size 2a); colour is all three in step (size 2a + 2b). So turning
+  colour on and off does not move the brightness, nothing has to be tri-stated or
+  capacitor-coupled, and the ratio of colour to burst is chosen with two resistor values
+  (a = b gives 2 to 1, about what 75% colour bars have). A fourth combination (size 2b) is
+  unused and would be a second saturation level if the byte format gave it a bit.
+* **The burst needs no counter of its own.** The audio counter already counts slots from
+  the leading edge of HSYNC, and the standard puts the burst 19 subcarrier cycles after
+  that edge. One flip-flop marks the first audio step of the line; the burst is that step
+  from slot 19 to its end, ten cycles (the standard allows eight to ten). It is left out
+  during VSYNC.
+* **The burst is hue 0 and needs no multiplexer**, because a pixel is zero outside the
+  active line. So hue code n leads the burst by n eighths of a cycle; which colour that is
+  on a screen is not known until a television shows it.
+* **The byte is H3 S1 L4** in this version. MONO (GPIO bit 2, stored but unused in the
+  released chip) removes burst and chroma. HIRES (GPIO bit 5) selects 640 pixels of four
+  bits; burst stays under MONO alone, so 640 wide with the burst on is there to try (a
+  colour television will turn the grey patterns into false colour, as the Apple II did).
+* **The audio step becomes 29 slots**: 228 slots do not divide by eight, and a step of 28
+  would rotate the pattern nine times a line. Seven steps of 29 and one of 25.
+* **Checked in simulation** (`hdl/rev2/tb_video.v`, CPLD2 alone with stand-in line timing):
+  luminance in both widths, the chroma pins against hue and saturation, eight hues an
+  eighth of a cycle apart, ten burst cycles on every line but the VSYNC line and none in
+  MONO, the chroma average constant, composite sync, eight audio steps a line, and the
+  PS/2 clock held from the stop bit until PS2DATA is read. The testbench fails on each of
+  four faults put in on purpose.
+* **Not done, and what the result does not show:** `spec/board.json`, the emulator, the
+  BIOS and the SDK (listed under "What it changes downstream" below); the resistor values;
+  a timing report for the chip itself (the fitter gives none; the parts are the 7.5 ns
+  grade and the clock period is 34.9 ns); and anything a television will say about
+  square-wave chroma. Seven macrocells are left.
+
+**The 28.636 MHz clock across the architecture (checked 2026-11-26).** The bus contract of
+`docs/architecture.md` is written in fast-clock edges, so the new clock shortens every
+interval by the same 16% and changes no schedule.
+
+* **The whole-board testbench passes at the new clock.** Run from scratch copies with the
+  clock period set to 34.92 ns: all 17 tests pass with the released chips, both with the
+  CPU delays the testbench has today (55 ns clock to address and strobes, 20 ns DTACK
+  setup: slower than a 12 MHz part's limits) and with those of a 16 MHz part. Measured:
+  SRAM write pulse 69 ns (45 needed), data to end of write 94 ns (25 needed), flash write
+  pulse 99 ns (40 needed), no bus contention, RAM cycles of 4, 5, 6 and 7 clocks by
+  alignment as now, ROM cycles of 4 clocks at any alignment.
+* **CPLD1 needs three constants, not new logic.** A 228-slot line with HSYNC from slot 180
+  to 197 (front porch 20 slots, sync 17, back porch 31, picture centred) fits with the
+  frozen pins at 112 of 128 macrocells (111 today); 106 with the PAL table removed. With
+  that CPLD1 and the new CPLD2 together at the new clock, 15 of the 17 tests pass, the
+  frame test among them. The two that fail are the testbench's own numbers: the audio test
+  samples every 24 slots (the step is now 29), and the PAL test meets one short line when
+  it switches between a 228-slot and a 192-slot table (PAL goes in rev 2). The burst
+  measured there: 10 cycles, starting 5.5 us after the leading edge of HSYNC and ending
+  5.2 us before the picture.
+* **Margins by arithmetic** (AS6C4008-55, 70 ns flash, 7.5 ns CPLD outputs, 68000 limits
+  from memory of the data sheet's 12.5 MHz and 16 MHz columns, to be read again from the
+  part that is bought): video fetch to CPLD2 37 ns; SRAM off the bus before the
+  transceiver drives it, 15 to 23 ns; CPU read of RAM 30 to 35 ns; ROM read 67 ns or
+  more, so **the 70 ns flash needs no wait state** (`docs/rev-c.md` called it marginal;
+  that is not borne out); DTACK to the CPU 25 ns. The tightest is AS reaching CPLD1 before
+  the decision edge E4: 22 ns with a 12.5 MHz part's limit and 32 ns with a 16 MHz
+  part's, less the CPLD's set-up time (36 ns today). A cycle that misses is served in the
+  next slot, as now.
+* **The CPU** runs at 14.318 MHz with a 69.8 ns clock, both halves 34.9 ns. A 12.5 MHz part
+  (80 ns minimum) is outside its rating by 15%; the board's bus margins would suit it, but
+  its inside speed is its own. A 16 MHz part in DIP-64 has to be found (MC68HC000P16 and
+  the Hitachi and Toshiba equivalents are remembered, not checked for stock).
+* **The 68681** answers with its own DTACK, so its cycles stretch as they need to; its
+  crystal, the baud rates and the paddle timer do not change. Two limits to read in its
+  data sheet at the shorter cycle: how soon it lets go of DTACK after chip select ends
+  (the 16 MHz CPU allows 110 ns, the 12.5 MHz one 150), and the shortest gap it accepts
+  between two selects.
+* **Video timing** becomes 15,700 Hz and 59.92 Hz with 262 lines (15,707 and 59.95 now),
+  the same as the Apple II if memory serves. Sync is 4.75 us; the burst starts 19 cycles
+  after its leading edge, which is the standard's figure.
+* **Audio:** one byte per line still, at 15,700 Hz. The eight steps of a line are seven of
+  29 slots and one of 25 (seven of 24 and one of 23 today), so the last bit of a pattern
+  weighs 11% of the line where the others weigh 12.7%. `pdm_encode` assumes equal weights;
+  the error is small and can be put in its table.
+* **Software that assumes 12 MHz in a number of its own** (the rest follows
+  `CPU_CLOCK_HZ` and the line constants from the spec): `delay_loops` and `delay_us`
+  (18 clocks a loop, "2/3 of a loop per microsecond"), which would run 16% short; the SD
+  card's slow mode, which keeps identification under 400 kHz with a count of 10-clock
+  loops; the flash poll limits (30 times over, so safe, but stated for 12 MHz);
+  `newlib_shim.c`, which divides `CPU_CLOCK_HZ` by a million for microseconds (exact at
+  12 MHz, 2% wrong at 14,318,180 and able to return more than 999,999); the 15,707 in
+  `pdm.h`, `tune.c`, `sdplay.c` and `abench.c`; and the emulator's tests. The CPU clock is
+  also no longer a whole number of hertz (14,318,181.8).
+
+**What it changes downstream**, in the order of CLAUDE.md's table. Nothing here is started.
+
+| layer | what has to change |
+|---|---|
+| `spec/board.json` | oscillator, CPU clock and CPU part; pixel format and description; the encoder entry; NTSC line timing (912 clocks: 640 active, 80 front, 68 sync, 124 back); PAL timing, the PAL soft switch and the PALJMP bit go; GPIO bits MONO and HIRES; PS2DATA (clock held until read); AUDIO (29-slot steps); a system call to set the video mode; revision |
+| `tools/gen.py`, `generated/` | whatever names RGB332 or PAL; `HARDWARE.md` |
+| `hdl/` | CPLD1 constants and PAL removal; `rev2/cpld2_io.v` becomes the source, with a pin block for the new board; the whole-board testbench (pixel monitor on luminance and chroma, audio step, PS/2 hold, no PAL test) |
+| `emu/` | a table from the hue/saturation/luminance byte to screen colours (from a model of the resistors and an NTSC decoder; the true colours are not known until a television shows them); MONO; the 640-wide mode; the audio step; the hard-coded rates in its tests. Its PS/2 model already waits for the read |
+| `fw/` | console colours and the fault screen (RGB332 bytes today); a 640-wide console renderer and the mode switch; the GPIO shadow; the delays and SD slow mode above; the PAL path in `clock.c` and `main.c`; nothing in the PS/2 handler |
+| `sdk/` | the colour constants and macros; `bmp.c` (it dithers to RGB332: it needs a nearest-colour table for the new byte); `sstv` (its tables are per RGB332 channel); `plasma`, `bmpview`, `edit_ui`; `pdm` weights and rates; `newlib_shim.c` |
+| BASIC (`../polybasic`) | colour numbers and any statement that takes one |
+| the user's guide | every captured screen (the colours change), the colour chapter, timings and rates quoted, the board tour and pinouts, the quick-reference card |
+| other documents | `docs/architecture.md` (clock, margins, video, emulator model), `docs/programmers-guide.md`, `fw/README.md`, `sdk/README.md`, `emu/README.md`, `hdl/README.md` |
+| `kicad/`, `enclosure/` | the oscillator; the CPU part; the AD724, its crystal and its RGB resistors out; the luminance, chroma and sync resistors and the output transistor in; S-video from the same signals; the items of section 1; the audio input if it is taken; BOM and order files |
+
+The order that keeps every step testable: spec and generator, then the emulator (so there
+is a screen to look at), then the BIOS console, then the SDK and the programs, then the
+guide. The glue logic is ahead of all of them now.
+
 * **It depends on a clock that is a multiple of the subcarrier**, as `docs/rev-c.md`
   ("Clocking") already proposed for other reasons. At 28.636 MHz (8 x Fsc) one bus slot is
   one subcarrier cycle, so the slot phase the CPLDs already count is the subcarrier phase:
@@ -148,10 +275,8 @@ Atari 400/800 worked this way (four bits of hue, four of luminance).
   so CPLD1 does not change. Measured on a scratch copy of CPLD2 with the PS/2 holding
   register removed: 115 macrocells become 118, **three** for the mode bit and the nibble
   shift. One bit per pixel is the dearer form (CPLD1 would fetch every fourth slot, and
-  two colour registers are eight macrocells). Budget: 13 free after the PS/2 change, the
-  chroma logic estimated at 9 to 11, this 3; it fits only if the chroma estimate holds,
-  and the estimate has been wrong once. Decide after the chroma logic is written and
-  fitted. To see on a display before believing: one-pixel strokes are 7.16 MHz, which a
+  two colour registers are eight macrocells). It is in the fitted chip ("Built and
+  fitted" above) and still costs three. To see on a display before believing: one-pixel strokes are 7.16 MHz, which a
   monochrome monitor or an S-video luminance input shows and a television's composite
   input blurs (the Apple IIe's 80 columns had this pixel rate and this problem). The
   console needs a second renderer in the BIOS. The display for it is what the IIe's was: a
@@ -161,8 +286,8 @@ Atari 400/800 worked this way (four bits of hue, four of luminance).
   remembered, not checked), and they show grey levels as brightness. A monitor found today
   should be tried with a 14.3 MHz pattern before the mode is counted on.
 * **The cost of that clock** is the one rev-c.md names: the CPU runs at 14.318 MHz and needs
-  a 16 MHz part, and the 70 ns flash may need a wait state. The 12 MHz CPUs in hand are not
-  rated for it. An alternative that keeps them: 21.477 MHz (6 x Fsc), CPU at 10.7 MHz, six
+  a 16 MHz part. (rev-c.md also expected a wait state for the 70 ns flash; the check above
+  finds none is needed.) The 12 MHz CPUs in hand are not rated for it. An alternative that keeps them: 21.477 MHz (6 x Fsc), CPU at 10.7 MHz, six
   hues 60 degrees apart, pixels at 5.37 MHz, so the picture has to shrink to about 256
   pixels wide to fit the screen. Both change every timing number in the spec.
 * **Dividing 28.636 MHz by 3 for the CPU (9.545 MHz) does not buy what it seems to.** RAM
