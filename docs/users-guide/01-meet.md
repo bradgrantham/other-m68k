@@ -7,19 +7,19 @@ you can name.
 
 That simplicity is the point. This is a computer you can learn all the way down: you can
 type a command and watch a light come on, or change one number in memory and see one pixel
-change colour on the screen. This guide starts with plugging things in, and by the last
+change color on the screen. This guide starts with plugging things in, and by the last
 chapter it has given you the address of every part of the machine.
 
 ## The machine at a glance {ix="specifications"}
 
 | | |
 |------|----------------|
-| Processor | Motorola 68000 running at 12 MHz |
+| Processor | Motorola 68000 running at 14.3 MHz |
 | Memory | 1 megabyte of RAM. Your programs get 842 KB of it |
 | Built-in storage | Drive C:, 768 KB, kept in the ROM chips. It keeps its files with the power off |
 | Card storage | Drive D:, a microSD card |
-| Picture | 320 pixels across and 240 down. Each pixel can be any of 256 colours |
-| Text | 53 characters across and 24 lines down |
+| Picture | 320 pixels across and 240 down, each pixel any of 144 colors. Or 640 across and 240 down in 16 grays |
+| Text | 53 characters across and 24 lines down in color, or 80 across in black and white |
 | Video output | Composite video and S-video, for an NTSC television or monitor |
 | Sound | One channel, 8-bit samples, 15,700 samples a second |
 | Keyboard | PS/2 |
@@ -32,9 +32,9 @@ chapter it has given you the address of every part of the machine.
 - **The Griffin Jr.** itself, as a bare board or in its case.
 - **A USB-C power supply and cable.** The board needs 5 volts and up to 1 amp, which a
   phone charger or a computer's USB port can supply.
-- **A PS/2 keyboard.** This is the kind with a round six-pin plug, often coloured purple.
+- **A PS/2 keyboard.** This is the kind with a round six-pin plug, often colored purple.
 - **A television or monitor** with a composite video input (the yellow socket) or an
-  S-video input. It must accept NTSC, the colour system used in North America.
+  S-video input. It must accept NTSC, the color system used in North America.
 - **A video cable** to match: a cable with an RCA plug at each end, or an S-video cable.
 
 You can start without the things below, but you will want them before long:
@@ -53,6 +53,11 @@ Set the board down with the two push buttons nearest you. The edge by your hands
 the front, and the edge with the power socket is the back.
 
 ![The Griffin Jr. board seen from above.](figures/board.svg){width=100%}
+
+The drawing is of the first Griffin Jr. board, revision C3. The machine this guide
+describes is revision 2, whose board has not been drawn yet, so the places of things may
+change. The notes below say where the two are known to differ. Revision 2 also has a
+second PS/2 socket, meant for a mouse, which no program uses yet.
 
 ### The back edge {ix="sockets"}
 
@@ -76,11 +81,11 @@ the front, and the edge with the power socket is the back.
 | 11 | RESET | Starts the computer again from the beginning |
 | 12 | NMI | Stops a program that will not stop and returns you to the prompt |
 
-### The left edge {ix="JTAG; logic analyser"}
+### The left edge {ix="JTAG; logic analyzer"}
 
 | | | |
 |--|------|------------------------|
-| 13 | Logic analyser | Brings out the main signals for test equipment |
+| 13 | Logic analyzer | Brings out the main signals for test equipment |
 | 14 | JTAG | For loading the two CPLD chips. Used when the board is built |
 
 These two are for building and testing the board, and you will not need either of them to
@@ -104,19 +109,26 @@ computer when you ask.
 is arranged by loading a design into it, and between them these two do the work of several
 dozen smaller chips. CPLD 1 decides which chip answers when the processor asks for an
 address, and it keeps the picture in step with the television. CPLD 2 looks after the
-keyboard, the SD card, the lights, the sound and the pixels of the picture.
+keyboard, the SD card, the lights, the sound and the pixels of the picture. Between them
+they also make the video signal itself, with the help of nothing more than a few
+resistors and one transistor.
 
 []{.ix t="68681"}**The 68681** is the tall chip on the left. It runs the two serial ports, and its spare
 pins are put to work reading the joystick.
 
-[]{.ix t="video encoder"}**The video encoder** (15) takes the red, green and blue signals from CPLD 2 and turns
-them into a signal a television understands.
+[]{.ix t="video encoder"}**The video encoder** (15) is on the first board only. It is a chip that turns red, green
+and blue signals into a signal a television understands. Revision 2 has no such chip,
+because the two CPLDs do that job themselves, and chapter 9 says how.
 
 []{.ix t="bus buffers"}**The two bus buffers** (16) pass data between the processor and the RAM. The picture and
 the processor both need the RAM several times in every millionth of a second, and the buffers
 let them take turns without getting in each other's way.
 
-[]{.ix t="oscillator"}**The 24 MHz oscillator** is the clock. Every chip on the board takes its timing from it.
+[]{.ix t="oscillator"}**The oscillator** is the clock, and every chip on the board takes its timing from it.
+It ticks 28.6 million times a second, a rate chosen because the color signal of a
+television is built on exactly one eighth of it. The processor runs at half the
+oscillator's rate, which is its 14.3 MHz. (The drawing shows the first board's
+oscillator, which ran at 24 MHz.)
 
 ::: curious
 []{.ix t="EVEN and ODD sockets; words (16 bits)"}**Why are there two RAM chips and two ROM chips?**
@@ -157,5 +169,5 @@ plugging and unplugging with the power on.
 
 ::: careful
 []{.ix t="static electricity"}**Static electricity can damage the chips.** If you have a bare board, touch something
-metal that is earthed before you pick the board up, and then hold it by its edges.
+metal that is grounded before you pick the board up, and then hold it by its edges.
 :::

@@ -379,3 +379,11 @@ sys_con_layout:
 	moveq #44,%d0
 	trap #15
 	rts
+
+	.globl sys_video_mode
+	.type sys_video_mode, @function
+sys_video_mode:
+	move.l 4(%sp),%d1
+	moveq #45,%d0
+	trap #15
+	rts

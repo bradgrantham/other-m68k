@@ -21,6 +21,52 @@ uint32_t last_entry = USER_BASE;
 static uint32_t md_next = USER_BASE;
 static uint32_t srec_rejected;
 
+/* ---- a pause at each screenful -------------------------------------------------------------
+ * While a command that lists things is printing (the table of commands says which), every
+ * character on its way to the console passes more_filter. It counts the rows used, and when
+ * the next character would push the first of them off the screen it asks, on the bottom row,
+ * and waits for a key: ESC stops the command's output (and its loop, through stop_asked),
+ * any other key gives another screenful. Scripts and programs are never paused. */
+int more_active;
+static int more_rows, more_col, more_pending, more_quit;
+
+static void more_begin(void) { more_rows = more_col = more_pending = more_quit = 0; more_active = 1; }
+static void more_end(void) { more_active = 0; more_quit = 0; }
+
+int more_filter(int c)
+{
+    if (more_quit) return 1;                        /* swallowed */
+    if (more_pending) {
+        static const char ask[] = "-- more: a key goes on, ESC stops --";
+        more_pending = 0;
+        for (const char *q = ask; *q; q++) con_putc(*q);
+        con_cursor_show(1);
+        int k = input_getchar();
+        con_cursor_show(0);
+        con_putc('\r');
+        for (const char *q = ask; *q; q++) con_putc(' ');
+        con_putc('\r');
+        if (k == 0x1B) { more_quit = 1; return 1; }
+        more_rows = 0;
+    }
+    if (c == '\n') { more_col = 0; more_rows++; }
+    else if (c == '\r') more_col = 0;
+    else if (c >= 0x20) {
+        if (more_col >= CON_COLS) { more_col = 0; more_rows++; }
+        more_col++;
+    }
+    if (more_rows >= CON_ROWS - 1 && more_col == 0) more_pending = 1;    /* asked only if more comes */
+    return 0;
+}
+
+/* For the loop of a long listing: ESC was pressed, here or at the pause. */
+static int stop_asked(void)
+{
+    if (more_quit) return 1;
+    if (input_has_esc()) { input_flush(); return 1; }
+    return 0;
+}
+
 /* ---- S-record receive ------------------------------------------------------------ */
 
 static void srec_store(void *ctx, uint32_t addr, const uint8_t *data, int n)
@@ -125,7 +171,7 @@ static void cmd_md(int argc, char **argv)
         kprintf("%s\n", line);
         addr += (uint32_t)n;
         len -= (uint32_t)n;
-        if (abortable && input_pollchar() >= 0) break;
+        if (more_quit || (abortable && !more_active && input_pollchar() >= 0)) break;
     }
     md_next = addr;
 }
@@ -259,24 +305,69 @@ static void cmd_margin(int argc, char **argv)
             (unsigned)r.width, (unsigned)r.height, CON_COLS, CON_ROWS);
 }
 
-static void cmd_info(void)
+/* mode [320|640] [mono|color]: the video mode of the console, which is also the mode a
+ * program finds and the one put back when it ends. 640 is monochrome unless `color` (or
+ * `colour`: any word that begins with c) is said, because fine detail on a colour set turns to false colour; 320 is in colour unless
+ * `mono` is said, which gives sharper text. With no arguments it shows the mode. */
+static void cmd_mode(int argc, char **argv)
 {
-    print_ident();
-    kprintf("ID %04x  user RAM %06x-%06x  fb0 %06x\n", IO_ID, (unsigned)USER_BASE, (unsigned)(USER_END - 1),
-            (unsigned)FB_PAGE0_ADDR);
-    kprintf("ticks %u (%u/s) INTSTAT %04x INTEN %04x\n", ticks, ticks_per_sec, IO_INTSTAT, inten_shadow);
-    kprintf("GPIO %04x DUART SRA %02x rx overruns %u ps2 err %u\n", gpio_shadow, DUART_SRA,
-            serial_rx_overruns, ps2_errors);
-    kprintf("keyboard power-on answered %u, send failures %u\n", kbd_bat_answered, kbd_send_failures);
-    kprintf("go default %06x\n", last_entry);
-    char cwd[FS_PATH_MAX], d[20];
-    if (fs_getcwd(cwd, sizeof cwd) < 0) strcpy(cwd, "?");
-    if (clock_get()) clock_format(clock_get(), d); else strcpy(d, "not set");
-    kprintf("cwd %s  clock %s\n", cwd, d);
-    kprintf("C: %u erase/program cycles since boot%s\n", flashdisk_programs, flashdisk_dirty() ? ", cache dirty" : "");
+    int mode = (int)video_mode_shell;
+    if (argc >= 2) {
+        if (!strcmp(argv[1], "320")) mode = VIDEO_MODE_320;
+        else if (!strcmp(argv[1], "640")) mode = VIDEO_MODE_640;
+        else { kprintf("usage: mode [320|640] [mono|color]\n"); return; }
+        if (argc >= 3) {
+            const char *w = argv[2];
+            if ((w[0] | 0x20) == 'm') mode |= VIDEO_MODE_MONO;
+            else if ((w[0] | 0x20) == 'c') mode &= ~VIDEO_MODE_MONO;
+            else { kprintf("usage: mode [320|640] [mono|color]\n"); return; }
+        }
+        video_mode_shell = (uint32_t)mode;
+        video_set_mode(mode);
+    }
+    kprintf("mode %s %s: text %dx%d\n", (mode & VIDEO_MODE_HIRES) ? "640" : "320",
+            (mode & VIDEO_MODE_MONO) ? "mono" : "color", CON_COLS, CON_ROWS);
 }
 
-/* ---- SD card and files ------------------------------------------------------------- */
+/* info: what this machine is and how it is set up, a label and a value on each line.
+ * info hw: the registers and counters that only matter when something is being hunted. */
+static void cmd_info(int argc, char **argv)
+{
+    uint16_t stored = *(volatile uint16_t *)(ROM_BASE + ROM_IMAGE_SIZE - 2);
+    struct video_safe r;
+    con_get_safe(&r);
+    if (argc > 1 && !strcmp(argv[1], "hw")) {
+        kprintf("ID        %04x\n", IO_ID);
+        kprintf("ROM sum   %04x (%s)\n", stored, post_rom_sum == 0 ? "ok" : "BAD");
+        kprintf("Programs  %06x-%06x, go %06x\n", (unsigned)USER_BASE, (unsigned)(USER_END - 1), last_entry);
+        kprintf("Pages     0 at %06x, 1 at %06x\n", (unsigned)FB_PAGE0_ADDR, (unsigned)FB_PAGE1_ADDR);
+        kprintf("Ticks     %u (%u a second)\n", ticks, ticks_per_sec);
+        kprintf("INTSTAT   %04x  INTEN %04x  GPIO %04x\n", IO_INTSTAT, inten_shadow, gpio_shadow);
+        kprintf("Serial A  SRA %02x, %u overruns\n", DUART_SRA, serial_rx_overruns);
+        kprintf("PS/2      %u errors\n", ps2_errors);
+        kprintf("Keyboard  answered %u, %u failed sends\n", kbd_bat_answered, kbd_send_failures);
+        kprintf("Flash C:  %u writes since start%s\n", flashdisk_programs, flashdisk_dirty() ? ", one waiting" : "");
+        return;
+    }
+    if (argc > 1) { kprintf("usage: info [hw]\n"); return; }
+    kprintf("%s BIOS %s\n", BOARD_NAME, FW_VERSION);
+    kprintf("ROM       %uK, checksum %s\n", (unsigned)(ROM_IMAGE_SIZE / 1024), post_rom_sum == 0 ? "ok" : "BAD");
+    kprintf("RAM       %uK, %uK for programs\n", (unsigned)(RAM_SIZE / 1024), (unsigned)(USER_SIZE / 1024));
+    uint32_t kb;
+    if (fs_free_kb("C:", &kb) == 0) kprintf("Drive C:  %uK, %uK free\n", (unsigned)(FLASH_VOL_SIZE / 1024), kb);
+    else kprintf("Drive C:  %uK, not formatted\n", (unsigned)(FLASH_VOL_SIZE / 1024));
+    if (sd_card.ready) kprintf("Drive D:  card of %u MB\n", sd_card.blocks / 2048);
+    else kprintf("Drive D:  no card read yet\n");
+    kprintf("Screen    %s %s, %dx%d\n", (video_mode_shell & VIDEO_MODE_HIRES) ? "640" : "320",
+            (video_mode_shell & VIDEO_MODE_MONO) ? "mono" : "color", CON_COLS, CON_ROWS);
+    kprintf("Margins   %u %u %u %u\n", (unsigned)r.x, (unsigned)r.y,
+            (unsigned)(VIDEO_WIDTH - r.x - r.width), (unsigned)(VIDEO_HEIGHT - r.y - r.height));
+    char d[20];
+    if (clock_get()) clock_format(clock_get(), d); else strcpy(d, "not set");
+    kprintf("Clock     %s\n", d);
+    kprintf("Serial A  %u 8N1\n", (unsigned)SERIAL_BAUD);
+    kprintf("Keyboard  %s\n", kbd_bat_answered ? "answered at power-on" : "no power-on code seen");
+}
 
 static uint8_t blockbuf[SD_BLOCK_SIZE];
 
@@ -324,7 +415,7 @@ static void cmd_cat(int argc, char **argv)
     while ((n = fs_read(fd, blockbuf, sizeof blockbuf)) > 0) {
         for (int i = 0; i < n; i++) if (blockbuf[i] != '\r') putchar_both(blockbuf[i]);
         total += (uint32_t)n;
-        if (input_has_esc()) { input_flush(); break; }      /* ESC stops a long file */
+        if (stop_asked()) break;                            /* ESC stops a long file */
     }
     if (n < 0) kprintf("\ncat: %s\n", fs_strerror(n));
     fs_close(fd);
@@ -394,7 +485,7 @@ static void cmd_dir(int argc, char **argv)
         if (ent.attr & ATTR_DIR) kprintf("   <DIR> %s\n", stamp);
         else { kprintf("%8u %s\n", ent.size, stamp); bytes += ent.size; }
         n++;
-        if (input_has_esc()) { input_flush(); break; }      /* ESC stops a long listing */
+        if (stop_asked()) break;                            /* ESC stops a long listing */
     }
     fs_closedir(h);
     if (rc < 0) kprintf("dir: %s\n", fs_strerror(rc));
@@ -723,33 +814,165 @@ static void run_unknown(char *word, char *args)
 
 /* ---- dispatch -------------------------------------------------------------------------------- */
 
-/* With the line it was typed on and the prompt after it, this fills the whole-page screen of
- * 24 rows: no more lines, or the top scrolls away; and no line over 50 columns, so that
- * it still reads with a margin set. */
-static void cmd_help(void)
+/* ---- the commands ------------------------------------------------------------------------------
+ * One table for running a command, for help and for Tab completion, so that a command cannot
+ * be in one and missing from another. `usage` is at most 20 characters and `what` at most 29,
+ * so a line of `help GROUP` fits 50 columns; `more`, shown by `help NAME`, is lines of at
+ * most 50. */
+enum { G_FILES, G_PROGRAMS, G_SCREEN, G_MACHINE, G_DEBUG, G_TESTS, G_COUNT };
+static const char *const group_name[G_COUNT] = { "Files", "Programs", "Screen", "Machine", "Debug", "Tests" };
+#define C_RAW   1       /* takes the rest of the line as typed */
+#define C_PAGED 2       /* lists things: pause at each screenful */
+#define C_ALIAS 4       /* another name for the command above it; not listed */
+#define C_NOTE  8       /* not a word to match: only listed and explained */
+struct command {
+    const char *name;
+    uint8_t group, flags;
+    void (*fn)(int argc, char **argv, char *rest);
+    const char *usage, *what, *more;
+};
+#define H(name, call) static void name(int argc, char **argv, char *rest) { (void)argc; (void)argv; (void)rest; call; }
+static void cmd_help(int argc, char **argv);
+H(h_help, cmd_help(argc, argv))
+H(h_dir, cmd_dir(argc, argv))        H(h_cd, cmd_cd(argc, argv))          H(h_copy, cmd_copy(argc, argv))
+H(h_del, cmd_del(argc, argv))        H(h_ren, cmd_ren(argc, argv))        H(h_mkdir, cmd_mkdir(argc, argv))
+H(h_rmdir, cmd_rmdir(argc, argv))    H(h_cat, cmd_cat(argc, argv))        H(h_format, cmd_format(argc, argv))
+H(h_run, cmd_run(rest))              H(h_exit, cmd_exit())                H(h_history, lineedit_history_print())
+H(h_echo, kprintf("%s\n", rest))     H(h_rem, (void)0)                    H(h_mode, cmd_mode(argc, argv))
+H(h_margin, cmd_margin(argc, argv))  H(h_cls, con_clear())                H(h_info, cmd_info(argc, argv))
+H(h_date, cmd_date(rest))            H(h_beep, cmd_beep())                H(h_flash, cmd_flash(argc, argv))
+H(h_reboot, cpu_reboot())            H(h_md, cmd_md(argc, argv))          H(h_mb, cmd_mem_write(argc, argv, 1))
+H(h_mw, cmd_mem_write(argc, argv, 2)) H(h_ml, cmd_mem_write(argc, argv, 4)) H(h_fill, cmd_fill(argc, argv))
+H(h_go, cmd_go(argc, argv))          H(h_regs, exception_print_regs())    H(h_srec, srec_receive())
+H(h_ramtest, cmd_ramtest())          H(h_flashid, cmd_flashid())          H(h_sd, cmd_sd(argc, argv))
+H(h_led, cmd_led(argc, argv))        H(h_page, cmd_page(argc, argv))      H(h_ticks, kprintf("%u\n", ticks))
+H(h_reset, cpu_reset())
+
+static const struct command commands[] = {
+    { "dir", G_FILES, C_PAGED, h_dir, "dir [PATH|PATTERN]", "list files",
+      "With nothing after it, the directory you are in.\nA pattern uses * and ?:  dir D:*.BAS\nESC stops a long list. Also: ls" },
+    { "ls", G_FILES, C_PAGED | C_ALIAS, h_dir, 0, 0, 0 },
+    { "cd", G_FILES, 0, h_cd, "cd [PATH]", "change or show the directory", 0 },
+    { "C:", G_FILES, C_NOTE, 0, "C:  D:", "change drive",
+      "C: is the flash memory in the machine and D: is\nthe SD card. Each remembers its own directory." },
+    { "copy", G_FILES, 0, h_copy, "copy FROM TO", "copy files; * and ? allowed",
+      "copy D:*.BAS C:   copies every match to drive C.\nAlso: cp" },
+    { "cp", G_FILES, C_ALIAS, h_copy, 0, 0, 0 },
+    { "del", G_FILES, 0, h_del, "del FILE", "delete; * and ? allowed", "Also: rm" },
+    { "rm", G_FILES, C_ALIAS, h_del, 0, 0, 0 },
+    { "ren", G_FILES, 0, h_ren, "ren OLD NEW", "rename or move a file", "Also: mv" },
+    { "mv", G_FILES, C_ALIAS, h_ren, 0, 0, 0 },
+    { "mkdir", G_FILES, 0, h_mkdir, "mkdir NAME", "make a directory", 0 },
+    { "rmdir", G_FILES, 0, h_rmdir, "rmdir NAME", "remove an empty directory", 0 },
+    { "cat", G_FILES, C_PAGED, h_cat, "cat FILE", "show a text file", "ESC stops a long file. Also: type" },
+    { "type", G_FILES, C_PAGED | C_ALIAS, h_cat, 0, 0, 0 },
+    { "format", G_FILES, 0, h_format, "format C:", "empty the flash drive",
+      "Erases every file on C:. It asks before it does." },
+
+    { "NAME", G_PROGRAMS, C_NOTE, 0, "NAME [ARGS]", "run NAME.ELF or NAME.CMD",
+      "A word that is not a command is looked for as a\nprogram (.ELF) or a script (.CMD): in the directory\nyou are in, then on C:, then on D:." },
+    { "run", G_PROGRAMS, C_RAW, h_run, "run [-v] FILE [ARGS]", "load and run a program",
+      "For a file whose name NAME alone would not find.\n-v shows where it was loaded." },
+    { "exit", G_PROGRAMS, 0, h_exit, "exit", "end a script early", 0 },
+    { "history", G_PROGRAMS, C_PAGED, h_history, "history", "the lines typed so far",
+      "The up and down arrows bring them back to edit." },
+    { "echo", G_PROGRAMS, C_RAW, h_echo, "echo TEXT", "print TEXT (for scripts)", 0 },
+    { "rem", G_PROGRAMS, C_RAW, h_rem, "rem TEXT", "a comment in a script",
+      "A line that begins with # or ; is a comment too." },
+
+    { "mode", G_SCREEN, 0, h_mode, "mode [320|640]", "text 53 or 80 columns wide",
+      "mode 640 is black and white. Add the word color to\nkeep the color signal, or mono after mode 320 to\ntake it off. mode alone shows the setting." },
+    { "margin", G_SCREEN, 0, h_margin, "margin [L T R B]", "edges your display hides",
+      "How many pixels are hidden at the left, top, right\nand bottom. Text then keeps inside them.\nmargin alone shows the setting." },
+    { "cls", G_SCREEN, 0, h_cls, "cls", "clear the screen", 0 },
+
+    { "info", G_MACHINE, C_PAGED, h_info, "info [hw]", "about this machine",
+      "info hw shows the registers and counters instead." },
+    { "date", G_MACHINE, C_RAW, h_date, "date [Y-M-D H:M]", "show or set the clock",
+      "date 2026-11-28 14:30   sets it. There is no\nbattery: the clock starts unset at power-on." },
+    { "beep", G_MACHINE, 0, h_beep, "beep", "sound a short tone", 0 },
+    { "flash", G_MACHINE, 0, h_flash, "flash FILE", "reprogram the ROM from FILE", 0 },
+    { "reboot", G_MACHINE, 0, h_reboot, "reboot", "start the ROM again", 0 },
+    { "help", G_MACHINE, C_PAGED, h_help, "help [WORD]", "this help", "Also: ?" },
+    { "?", G_MACHINE, C_PAGED | C_ALIAS, h_help, 0, 0, 0 },
+
+    { "md", G_DEBUG, C_PAGED, h_md, "md [ADDR] [LEN]", "show memory", 0 },
+    { "mb", G_DEBUG, 0, h_mb, "mb ADDR BYTE...", "write bytes", 0 },
+    { "mw", G_DEBUG, 0, h_mw, "mw ADDR WORD...", "write 16-bit words", 0 },
+    { "ml", G_DEBUG, 0, h_ml, "ml ADDR LONG...", "write 32-bit values", 0 },
+    { "fill", G_DEBUG, 0, h_fill, "fill ADDR LEN BYTE", "fill memory with a byte", 0 },
+    { "go", G_DEBUG, 0, h_go, "go [ADDR]", "run code at ADDR, user mode", 0 },
+    { "regs", G_DEBUG, C_PAGED, h_regs, "regs", "registers at the last fault", 0 },
+    { "srec", G_DEBUG, 0, h_srec, "srec", "load S-records from serial A", 0 },
+
+    { "ramtest", G_TESTS, 0, h_ramtest, "ramtest", "test the memory",
+      "Writes over all of program memory and the screen." },
+    { "flashid", G_TESTS, 0, h_flashid, "flashid", "name the ROM chips", 0 },
+    { "sd", G_TESTS, C_PAGED, h_sd, "sd [rd BLOCK]", "card details; show a block", 0 },
+    { "led", G_TESTS, 0, h_led, "led N", "set the two lights, 0 to 3", 0 },
+    { "page", G_TESTS, 0, h_page, "page N", "show screen page 0 or 1", 0 },
+    { "ticks", G_TESTS, 0, h_ticks, "ticks", "frames counted since start", 0 },
+    { "reset", G_TESTS, 0, h_reset, "reset", "reset the processor", 0 },
+    { 0, 0, 0, 0, 0, 0, 0 }
+};
+
+static int prefix_ci(const char *prefix, const char *s);
+
+static int same_ci(const char *a, const char *b)
 {
-    kprintf("help           this list (hex args)\n"
-            "md [a] [len]   dump memory\n"
-            "mb/mw/ml a v.. write bytes/words/longs\n"
-            "fill a len v   fill bytes\n"
-            "go [a]         run in user mode\n"
-            "regs           last exception\n"
-            "srec           S-records from serial A\n"
-            "reset led n  page n  ticks  cls\n"
-            "ramtest  beep  info  flashid\n"
-            "margin [l t r b]  edges the display hides\n"
-            "sd [rd lba]    card info / dump block\n"
-            "C:  D:  cd [path]   drive / directory\n"
-            "dir [path|pat] cat file  echo text\n"
-            "copy src dst   (wildcards ok)\n"
-            "del ren mkdir rmdir   file management\n"
-            "date [Y-M-D H:M]  show/set the clock\n"
-            "format C:      empty flash volume\n"
-            "run [-v] file [args]  load and run a program\n"
-            "name [args]    NAME.ELF or .CMD in ., C:/, D:/\n"
-            "exit  history  end a script / typed lines\n"
-            "flash file     reprogram the ROM\n"
-            "reboot         start the ROM again\n");
+    for (; *a && *b; a++, b++) if (lower(*a) != lower(*b)) return 0;
+    return !*a && !*b;
+}
+
+static const struct command *find_command(const char *word)
+{
+    for (const struct command *c = commands; c->name; c++)
+        if (!(c->flags & C_NOTE) && same_ci(word, c->name)) return c;
+    return 0;
+}
+
+/* help            the groups and the commands in each
+ * help GROUP      that group, a line a command
+ * help NAME       one command: its form, what it does, and anything worth adding */
+static void help_line(const struct command *c) { kprintf("%-20s %s\n", c->usage, c->what); }
+
+static void cmd_help(int argc, char **argv)
+{
+    if (argc < 2) {
+        for (int g = 0; g < G_COUNT; g++) {
+            int col = kprintf("%-10s", group_name[g]);
+            for (const struct command *c = commands; c->name; c++) {
+                if (c->group != g || (c->flags & (C_ALIAS | C_NOTE))) continue;
+                int w = (int)strlen(c->name);
+                if (col + w > CON_COLS - 1) { kprintf("\n%-10s", ""); col = 10; }
+                col += kprintf("%s ", c->name);
+            }
+            kprintf("\n");
+        }
+        kprintf("Any other word runs a program of that name.\n"
+                "help WORD says more about a command or a group.\n");
+        return;
+    }
+    const struct command *c = find_command(argv[1]);
+    if (!c)                                 /* the notes are found by their own names too: NAME, C: */
+        for (const struct command *n = commands; n->name; n++)
+            if ((n->flags & C_NOTE) && (same_ci(argv[1], n->name) || (n->name[1] == ':' && same_ci(argv[1], "D:")))) c = n;
+    if (c) {
+        while (c->flags & C_ALIAS) c--;     /* an alias follows the command it stands for */
+        help_line(c);
+        if (c->more) kprintf("%s\n", c->more);
+        if (c->group == G_DEBUG || !strcmp(c->name, "led") || !strcmp(c->name, "page") || !strcmp(c->name, "sd"))
+            kprintf("Numbers are hexadecimal.\n");
+        return;
+    }
+    for (int g = 0; g < G_COUNT; g++) {
+        if (!prefix_ci(argv[1], group_name[g])) continue;
+        for (c = commands; c->name; c++)
+            if (c->group == g && !(c->flags & C_ALIAS)) help_line(c);
+        if (g == G_DEBUG) kprintf("Numbers are hexadecimal.\n");
+        return;
+    }
+    kprintf("help: no command or group called '%s'\n", argv[1]);
 }
 
 static void execute(char *line)
@@ -768,45 +991,16 @@ static void execute(char *line)
     while (word[n] && n < sizeof c - 1) { c[n] = lower(word[n]); n++; }
     c[n] = 0;
     if (word[n]) c[0] = 0;
-    if (!strcmp(c, "run")) { cmd_run(rest); return; }
-    if (!strcmp(c, "echo")) { kprintf("%s\n", rest); return; }
-    if (!strcmp(c, "date")) { cmd_date(rest); return; }
-    if (!strcmp(c, "rem") || word[0] == '#' || word[0] == ';') return;
+    if (word[0] == '#' || word[0] == ';') return;
+    const struct command *cmd = c[0] ? find_command(c) : 0;
+    if (cmd && (cmd->flags & C_RAW)) { cmd->fn(0, 0, rest); return; }
     int argc = args_split(line, argv, 0, 12);
     if (!argc) return;
-    if (!strcmp(c, "help") || !strcmp(c, "?")) cmd_help();
-    else if (!strcmp(c, "md")) cmd_md(argc, argv);
-    else if (!strcmp(c, "mb")) cmd_mem_write(argc, argv, 1);
-    else if (!strcmp(c, "mw")) cmd_mem_write(argc, argv, 2);
-    else if (!strcmp(c, "ml")) cmd_mem_write(argc, argv, 4);
-    else if (!strcmp(c, "fill")) cmd_fill(argc, argv);
-    else if (!strcmp(c, "go")) cmd_go(argc, argv);
-    else if (!strcmp(c, "regs")) exception_print_regs();
-    else if (!strcmp(c, "reset")) cpu_reset();
-    else if (!strcmp(c, "led")) cmd_led(argc, argv);
-    else if (!strcmp(c, "page")) cmd_page(argc, argv);
-    else if (!strcmp(c, "ticks")) kprintf("%u\n", ticks);
-    else if (!strcmp(c, "ramtest")) cmd_ramtest();
-    else if (!strcmp(c, "beep")) cmd_beep();
-    else if (!strcmp(c, "cls")) con_clear();
-    else if (!strcmp(c, "info")) cmd_info();
-    else if (!strcmp(c, "margin")) cmd_margin(argc, argv);
-    else if (!strcmp(c, "srec")) srec_receive();
-    else if (!strcmp(c, "sd")) cmd_sd(argc, argv);
-    else if (!strcmp(c, "dir") || !strcmp(c, "ls")) cmd_dir(argc, argv);
-    else if (!strcmp(c, "cat") || !strcmp(c, "type")) cmd_cat(argc, argv);
-    else if (!strcmp(c, "cd")) cmd_cd(argc, argv);
-    else if (!strcmp(c, "copy") || !strcmp(c, "cp")) cmd_copy(argc, argv);
-    else if (!strcmp(c, "del") || !strcmp(c, "rm")) cmd_del(argc, argv);
-    else if (!strcmp(c, "ren") || !strcmp(c, "mv")) cmd_ren(argc, argv);
-    else if (!strcmp(c, "mkdir")) cmd_mkdir(argc, argv);
-    else if (!strcmp(c, "rmdir")) cmd_rmdir(argc, argv);
-    else if (!strcmp(c, "format")) cmd_format(argc, argv);
-    else if (!strcmp(c, "exit")) cmd_exit();
-    else if (!strcmp(c, "history")) lineedit_history_print();
-    else if (!strcmp(c, "flashid")) cmd_flashid();
-    else if (!strcmp(c, "flash")) cmd_flash(argc, argv);
-    else if (!strcmp(c, "reboot")) cpu_reboot();
+    if (cmd) {
+        if ((cmd->flags & C_PAGED) && !script_depth) more_begin();
+        cmd->fn(argc, argv, rest);
+        more_end();
+    }
     else if (strlen(c) == 2 && c[1] == ':' && ((lower(c[0]) >= 'a' && lower(c[0]) <= 'z'))) cmd_drive(c);
     else run_unknown(word, rest);
 }
@@ -818,12 +1012,6 @@ static void make_prompt(char *out)             /* FS_PATH_MAX + 8 bytes */
 }
 
 /* ---- Tab completion ---------------------------------------------------------------------- */
-
-static const char *const builtins[] = {
-    "help", "md", "mb", "mw", "ml", "fill", "go", "regs", "reset", "led", "page", "ticks", "ramtest",
-    "beep", "cls", "info", "srec", "sd", "dir", "ls", "cat", "type", "cd", "copy", "cp", "del", "rm",
-    "ren", "mv", "mkdir", "rmdir", "format", "exit", "history", "flashid", "flash", "reboot", "run",
-    "echo", "date", "margin", 0 };
 
 static int prefix_ci(const char *prefix, const char *s)
 {
@@ -865,7 +1053,8 @@ static int monitor_complete(const char *word, int first, char *out, int outsz, i
     const char *name;
     split_path(word, dir, &name);
     if (first && !dir[0]) {
-        for (int i = 0; builtins[i]; i++) if (prefix_ci(word, builtins[i])) candidate(&c, "", builtins[i], 0);
+        for (const struct command *b = commands; b->name; b++)
+            if (!(b->flags & C_NOTE) && b->name[0] != '?' && prefix_ci(word, b->name)) candidate(&c, "", b->name, 0);
         /* programs and scripts along the search path; a name an earlier directory also has
          * is shadowed (that is what the search would run), so it is listed once */
         static const char *const dirs[] = { "", "C:/", "D:/" };

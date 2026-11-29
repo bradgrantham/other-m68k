@@ -66,7 +66,7 @@ $(B)/%.o: examples/%.cpp | $(B)
 
 $(B)/bmp.o: CFLAGS += -O2            # pixel loops: speed over size
 $(B)/sstv_enc.o: CFLAGS += -O2          # per-sample NCO loop: speed over size
-$(B)/plasma.o: CFLAGS += -O2         # inner loop: 4 VBLANKs a frame against 5 at -Os
+$(B)/plasma.o: CFLAGS += -O2         # inner loop: speed over size (frame times are in plasma.c)
 $(B)/edit_ui.o: CFLAGS += -O2        # the redraw: typing and scrolling speed
 
 $(B)/%.elf: $(B)/%.o $(B)/crt0.o $(B)/libsys.a user.ld $(GEN)/user.ld

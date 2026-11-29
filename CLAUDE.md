@@ -33,6 +33,8 @@ change to the firmware or the program list is not finished until the guide match
   "because", "which means"), and sentence length varies as it does when a person explains
   something across a table. A run of short flat statements reads like a school primer; the
   manuals this guide is modelled on were plain and still had warmth and rhythm.
+- **US English.** American spelling and usage throughout: "color", "gray", "center",
+  "parentheses", "January 1, 2026". Text the machine prints follows the same rule.
 - **No AI-assistant phrasing.** No em-dash asides, no "it's worth noting", "let's dive in",
   "simply", "seamlessly", "powerful", "robust", "delve", "whether you're X or Y", no
   three-item flourishes, no summary sentence that repeats the paragraph, no exclamation marks

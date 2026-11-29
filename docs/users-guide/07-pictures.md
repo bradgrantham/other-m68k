@@ -1,6 +1,6 @@
 # Pictures {ix="pictures; screen"}
 
-Everything you see on the screen of the Griffin Jr., text included, is a grid of coloured
+Everything you see on the screen of the Griffin Jr., text included, is a grid of colored
 squares called pixels, and every pixel is one byte in RAM. There is no separate text screen and no fixed set of
 shapes. A program that can write a byte to memory can draw anything.
 
@@ -22,13 +22,13 @@ hex `140` for every row down, and add 1 for every pixel across.
 Type `cls`, and then these four lines:
 
 ```
-mb f6aa0 ff
-fill f8300 140 e0
-fill f8580 280 1c
-fill f8a80 500 03
+mb f6aa0 0f
+fill f8300 140 fa
+fill f8580 280 38
+fill f8a80 500 7a
 ```
 
-![One white pixel, then one, two and four rows of colour.](shots/rows.png){width=62%}
+![One white pixel, then one, two and four rows of color.](shots/rows.png){width=62%}
 
 The `mb` command wrote a single byte and lit a single white pixel near the middle of the
 screen. Look closely and you will find it above the stripes. The first `fill` wrote hex
@@ -36,42 +36,94 @@ screen. Look closely and you will find it above the stripes. The first `fill` wr
 The others wrote two rows and four rows.
 
 ::: try
-Type `fill ed400 12c00 03`. Hex `12c00` is 76,800, so this fills every pixel on the screen
-with blue, including the pixels that made up the text. Type `cls` to get the usual
+Type `fill ed400 12c00 7a`. Hex `12c00` is 76,800, so this fills every pixel on the screen
+with sky blue, including the pixels that made up the text. Type `cls` to get the usual
 background back.
 :::
 
-## How a byte becomes a colour {ix="colours!how a byte becomes one; RGB (red, green, blue)"}
+## How a byte becomes a color {ix="colors!how a byte becomes one; hue; brightness; grays; HSL (hue, color, brightness)"}
 
-A byte is eight bits, and the Griffin Jr. shares them out among the three colours a
-television mixes: three bits for red, three for green and two for blue.
+A byte is eight bits, and the Griffin Jr. shares them out among three questions: which
+hue, color or no color, and how bright.
 
-![The eight bits of a colour byte. The number in each box is what that bit is worth within its own colour.](figures/byte.svg){width=78%}
+![The eight bits of a color byte. The number in each box is what that bit is worth within its own group.](figures/byte.svg){width=78%}
 
-Red and green can each be set to eight strengths, from 0 for none to 7 for full. Blue
-gets only four, from 0 to 3, because the eye is least sensitive to changes in blue and
-there were only eight bits to go round. Eight times eight times four gives the 256
-colours.
+**The hue** takes the top three bits, which makes eight hues, numbered from 0 to 7.
 
-To work out the byte for a colour, multiply the red strength by 32, the green strength
-by 4, and add the blue strength:
+| Hue | Name | | Hue | Name |
+|---|---------|--|---|---------|
+| 0 | Yellow-green | | 4 | Violet-blue |
+| 1 | Green | | 5 | Purple |
+| 2 | Blue-green | | 6 | Rose |
+| 3 | Sky blue | | 7 | Orange |
 
-| Colour | Red | Green | Blue | Sum | Byte in hex |
+**The color bit** switches the hue on. When it is 0 the pixel is a gray, and the three
+hue bits are ignored.
+
+**The brightness** takes the bottom four bits and runs from 0, the darkest, to 15, the
+brightest. For a gray, 0 is black and 15 is white.
+
+That makes 16 grays, and 16 shades of each of the 8 hues, which is 144 colors in all.
+The other 112 of the 256 possible bytes are the grays over again, with hue bits that are
+not used.
+
+To work out the byte for a color, multiply the hue by 32, add 16 if the color is on,
+and add the brightness:
+
+| Color | Hue | Color bit | Brightness | Sum | Byte in hex |
 |--------|----|----|----|----------|------|
-| Black | 0 | 0 | 0 | 0 | `00` |
-| Bright red | 7 | 0 | 0 | 224 | `e0` |
-| Bright green | 0 | 7 | 0 | 28 | `1c` |
-| Bright blue | 0 | 0 | 3 | 3 | `03` |
-| Yellow | 7 | 7 | 0 | 224 + 28 = 252 | `fc` |
-| Orange | 7 | 4 | 0 | 224 + 16 = 240 | `f0` |
-| Mid grey | 4 | 4 | 2 | 128 + 16 + 2 = 146 | `92` |
-| White | 7 | 7 | 3 | 224 + 28 + 3 = 255 | `ff` |
+| Black | | 0 | 0 | 0 | `00` |
+| Mid gray | | 0 | 8 | 8 | `08` |
+| White | | 0 | 15 | 15 | `0f` |
+| Pale yellow | 0 | 1 | 15 | 16 + 15 = 31 | `1f` |
+| Green | 1 | 1 | 8 | 32 + 16 + 8 = 56 | `38` |
+| Sky blue | 3 | 1 | 10 | 96 + 16 + 10 = 122 | `7a` |
+| The screen's deep blue | 4 | 1 | 1 | 128 + 16 + 1 = 145 | `91` |
+| Rose | 6 | 1 | 9 | 192 + 16 + 9 = 217 | `d9` |
+| Orange | 7 | 1 | 10 | 224 + 16 + 10 = 250 | `fa` |
 
-This is the sum that BASIC's `RGB` does for you. The chart in the appendix shows all 256
-colours with their numbers, which is quicker than arithmetic when you only want to pick
+In hex the sum is hardly needed. The second digit of the byte is the brightness. The
+first digit is twice the hue, plus one if the color is on, so every byte whose first
+digit is odd is colored and every byte whose first digit is even is a gray.
+
+This is the sum that BASIC's `HSL` does for you. The chart in appendix C shows all the
+colors with their numbers, which is quicker than arithmetic when you only want to pick
 one.
 
-## Where the text comes from {ix="text!how it is drawn; characters, size of; scrolling"}
+Keep three things in mind when you plan a picture.
+
+**They are soft.** A color here is a gray with a fixed, modest amount of hue laid over
+it. There is a rose and an orange but no strong red, and no yellow stronger than the pale
+one at the bright end of hue 0. Dark colors are dark first and colored second.
+
+**They vary from one television to the next.** The pictures in this guide show the colors
+an ideal set would make of each byte. A real set will differ somewhat, and its color and
+tint controls shift all the hues together.
+
+**They need room.** A television can tell brightness pixel by pixel, but it needs a
+little width to tell a hue. A single colored pixel, or an upright colored line one pixel
+wide, will not show its true hue. Make colored things two pixels wide or more. The grays
+have no such limit, which is one reason the text on the screen is white.
+
+::: curious
+[]{.ix t="television!how color is sent; color burst"}**Where the hues come from**
+
+A television is not sent red, green and blue. It is sent the brightness of the picture,
+and riding on the brightness is a fine ripple, about three and a half million waves of it
+every second. The size of the ripple says how strong the color is, and its timing says
+which hue. At the start of every line the Griffin Jr. sends a short burst of plain ripple,
+and the set judges the timing of everything on the line against that burst.
+
+CPLD 2 can start the ripple at eight evenly spaced moments within one wave. Those eight
+timings are the eight hues, and they are where they are because the board's clock ticks
+exactly eight times in one wave. The ripple it makes comes in one size only, which is why
+every color has the same modest strength.
+
+One pixel lasts for half a wave. That is too short a sample for a television to judge
+the timing, and it is the reason a hue needs two pixels or more.
+:::
+
+## Where the text comes from {ix="text!how it is drawn; characters, size of; scrolling; screen!640 wide"}
 
 When the BIOS prints a letter, it draws the letter's shape into the picture, pixel by pixel,
 exactly as your own program might. Each character sits in a box 6 pixels wide and 10 high.
@@ -81,6 +133,21 @@ the 240, which is where the screen's 53 columns and 24 lines come from.
 This explains two things you may have noticed. Text and drawings can share the screen,
 because both are only pixels. And scrolling the text takes a moment, because the BIOS has to
 move nearly the whole picture up by ten rows, which is about 74,000 bytes each time.
+
+The wide screen of `mode 640` uses the same 76,800 bytes in a different way. Each byte
+is cut into two halves of four bits, and each half is one pixel with a brightness from 0
+to 15 and no color. That doubles the pixels on a row from 320 to 640. The characters
+there sit in boxes 8 pixels wide and 10 high, with thicker strokes, and exactly 80 of them
+fit across.
+
+::: try
+Type `cls`, then `mode 640`, then `fill f5100 1900 f0`. In the wide mode the first hex
+digit of a byte is the brightness of its left-hand pixel and the second digit is the
+brightness of the right-hand one, so `f0` is a white pixel beside a black one, and the
+`fill` paints a band of very fine upright stripes. Try `a5` in place of `f0` for a quieter
+pair of grays. Type `mode 320` to come back. The Griffin Jr. draws the screen again from
+its text when the mode changes, so the stripes are wiped away.
+:::
 
 ## Two pages {ix="pages; page 0 and page 1; `page`"}
 
@@ -110,8 +177,8 @@ to fetch the bytes for that line from RAM at a steady rate of one byte for every
 
 In many home computers of the 1980s the processor had to stop and wait whenever the
 picture needed the memory, and some lost a large part of their speed that way. The
-Griffin Jr. does it differently. Time is cut into slots of a third of a millionth of a
-second. In the first half of every slot the RAM belongs to the picture, and in the second
+Griffin Jr. does it differently. Time is cut into slots a little over a quarter of a
+millionth of a second long. In the first half of every slot the RAM belongs to the picture, and in the second
 half it belongs to the processor. The two bus buffer chips from chapter 1 are the gates
 that keep the halves apart.
 
@@ -129,6 +196,6 @@ processor a signal. The BIOS uses it to count the `ticks` you met in chapter 3 a
 the clock. Programs use it as a steady beat: BASIC's `VSYNC` waits for it, and so does
 every game that wants to move at an even speed.
 
-A frame lasts for 262 lines of 764 clock ticks each. That is 200,168 ticks of the 12 MHz
-clock, which comes to 59.95 frames a second and not quite 60.
+A frame lasts for 262 lines of 912 clock ticks each. That is 238,944 ticks of the
+processor's 14.3 MHz clock, which comes to 59.92 frames a second and not quite 60.
 :::

@@ -372,6 +372,18 @@ int fs_copy(const char *src, const char *dst, uint8_t *buf, unsigned buflen)
     return (int)total;
 }
 
+/* Free space on a drive ("C:" or "D:") in KB. On a large card the first call after the card
+ * is mounted may have to read the whole allocation table; the monitor asks only for C:. */
+int fs_free_kb(const char *drive, uint32_t *kb)
+{
+    FATFS *fs;
+    DWORD ncl;
+    FRESULT r = f_getfree(drive, &ncl, &fs);
+    if (r != FR_OK) return fs_err(r);
+    *kb = (uint32_t)ncl * fs->csize / 2;
+    return 0;
+}
+
 /* ---- format ------------------------------------------------------------------------------ */
 
 int fs_mkfs(const char *drive, uint8_t *buf, unsigned buflen)

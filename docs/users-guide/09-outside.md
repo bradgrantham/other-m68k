@@ -1,6 +1,6 @@
 # The outside world
 
-This chapter goes round the edge of the board and looks at each socket in turn: what
+This chapter goes around the edge of the board and looks at each socket in turn: what
 plugs into it, what the pins carry, and which commands and programs use it.
 
 ## The SD card {ix="SD card; `sd`; FAT32; drive D:"}
@@ -126,19 +126,40 @@ small gadget can run from the port with no supply of its own. Pin 6 is an output
 program can raise and lower. Together these are what an old serial mouse needs, by way of
 a small adapter, and that is the use the port was designed around.
 
-## Video and audio {ix="video; composite video; S-video; NTSC"}
+## Video and audio {ix="video; composite video; S-video; NTSC; video!how the signal is made"}
 
 The yellow VIDEO socket and the S-VIDEO socket carry the same picture at the same time,
 so you can connect both if you wish, for example one to a television and one to a video
 recorder.
 
-Composite video sends the whole picture down one wire, with the colour folded in on top
+Composite video sends the whole picture down one wire, with the color folded in on top
 of the brightness. A television has to pull the two apart again and never quite manages,
-which is why fine detail on a composite picture shows fringes of false colour. S-video
-keeps brightness and colour on separate wires. If your set has the input, the text will be
+which is why fine detail on a composite picture shows fringes of false color. S-video
+keeps brightness and color on separate wires. If your set has the input, the text will be
 noticeably sharper.
 
+If the fringes on the yellow socket bother you and the colors do not matter for what you
+are doing, `mode 320 mono` from chapter 3 switches the color off, and the fringes go
+with it.
+
 Both outputs follow the NTSC standard. The audio socket is described in chapter 8.
+
+::: curious
+**A picture with no video chip**
+
+Most computers leave the making of a television signal to a chip built for the job. In
+the Griffin Jr. the two CPLDs do it between them. CPLD 1 counts out the pixels, the
+lines and the frames, so it knows at every instant what the television should be drawing.
+CPLD 2 turns that into eight on-or-off wires: four carry the brightness of the pixel as a
+binary number, three carry the ripple that chapter 7 described as the color, and one
+carries the pulses that tell the set where each line and each frame begins.
+
+Each of the eight wires goes through a resistor to one meeting point, where they add up
+to a single voltage, and a transistor passes that voltage on to the socket. The resistors
+do the arithmetic. The wire for the largest part of the brightness has the smallest
+resistor and so the most say, the next has a resistor twice the size and half the say,
+and so on down.
+:::
 
 ## Power {ix="power; USB-C; fuses"}
 

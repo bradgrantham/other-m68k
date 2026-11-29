@@ -5,7 +5,8 @@
 
 # Every monitor command {ix="commands!complete list; monitor!commands"}
 
-Numbers given to these commands are in hex. Capital and small letters are the same.
+Numbers given to these commands are in hex unless the entry says otherwise. Capital and
+small letters are the same.
 Square brackets mark something that can be left out.
 
 ## Files and drives
@@ -49,12 +50,14 @@ In a script, a line that begins with `#` or `;`, or with the word `rem`, is a re
 ::: {.ixrows kind=monitor}
 | Command | What it does |
 |----------|--------------------|
-| `help` | Lists the commands. `?` does the same |
-| `info` | Prints the BIOS version, the check on the ROM, sizes, the state of several registers and the clock |
+| `help [WORD]` | Lists the commands in groups. With the name of a group it lists that group, a line for each command; with a command it explains that one. `?` does the same |
+| `info [hw]` | Prints the BIOS version, the check on the ROM, the memory, the drives, the screen and its margins, the clock, the serial port and the keyboard. `info hw` prints registers and counters instead |
 | `cls` | Clears the screen |
 | `beep` | Plays a short tone |
 | `led N` | Sets the green lights: 0 for neither, 1 for LED0, 2 for LED1, 3 for both |
 | `page N` | Shows page 0 or page 1 of the picture |
+| `mode 320 [mono]` `mode 640 [color]` | Chooses the screen of 53 columns in color or the one of 80 columns in black and white. `mono` takes the color off the first, and `color` leaves the color signal on for the second. With nothing after it, `mode` shows which is on. Chapter 3 describes both |
+| `margin [LEFT TOP RIGHT BOTTOM]` | Keeps the text clear of that many pixels at each edge of the 320 by 240 picture, for a television that hides its edges. The numbers are decimal. With nothing after it, shows the setting |
 | `ticks` | Prints the count of frames drawn since start-up, in decimal |
 | `reset` | Starts the machine again, memory test and all |
 | `reboot` | Starts the BIOS again without the reset that `reset` gives the other chips |

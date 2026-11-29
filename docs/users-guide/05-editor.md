@@ -28,6 +28,11 @@ number and a column.
 The monitor's screen is not lost while you edit. The editor draws on the second page of
 the picture, so when you leave, everything you had on the screen before is still there.
 
+The editor always works 53 columns wide. If you had chosen the wide screen with
+`mode 640`, it changes to 53 columns for as long as you are editing, with its colors
+shown as grays, and the wide screen comes back when you leave. It also keeps inside any
+margins you have set.
+
 ## Typing and moving {ix="editor!moving the cursor"}
 
 What you type goes in at the cursor, and the text after it moves along to make room.
@@ -51,7 +56,7 @@ edge, the whole screen slides sideways to follow it, and slides back when you re
 ## Selecting, cutting and pasting {ix="editor!selecting, cutting and pasting; selecting text; copy, cut and paste"}
 
 Hold [Shift]{.key} and press any of the movement keys, and the text the cursor passes over
-is **selected**. It shows in a different colour, as the third line does in the picture
+is **selected**. It shows in a different color, as the third line does in the picture
 above. Once some text is selected you can do several things with it:
 
 | Key | What it does |

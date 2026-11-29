@@ -38,7 +38,7 @@ m68k-emu --rom fw/build/flash.img [options]      # or --rom fw/build/rom.bin: BI
   --io-trace          log CPLD2 and DUART register accesses, soft switches and serial RX arrivals with cycle stamps
   --ps2-bad-parity N  the Nth byte the keyboard sends has a wrong parity bit
   --dump-regs-on-exit                                                --dump-mem ADDR LEN   hex dump at exit (repeatable)
-  --text-dump FILE    the console text decoded from page 0 at exit (- = stdout; 53x24, or the page's cells on the console's grid when a margin is set); the BIOS console is video only after the POST
+  --text-dump FILE    the console text decoded from page 0 at exit (- = stdout; 53x24, 80x24 in the 640-wide mode, or the page's cells on the console's grid when a margin is set); the BIOS console is video only after the POST
   --screenshot FILE   the last frame as a PPM picture at exit, 640x240 (the window shows it at twice that height)
   --no-audio          disable audio                                  --no-stdin       do not read serial RX from stdin
   --audio-wav FILE    write the rendered audio to a 48 kHz 16-bit mono WAV (also with --headless / --fast)

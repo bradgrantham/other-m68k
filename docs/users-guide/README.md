@@ -16,11 +16,11 @@ make clean
 |---|---|
 | `NN-name.md` | one chapter each, in file-name order |
 | `sessions.json` | the emulator sessions the chapters show: what is typed, how long to run |
-| `screens.py` | runs the sessions in `emu/build/m68k-emu` on `fw/build/flash.img` and writes `build/screens/NAME.txt` (the console text) and `build/shots/NAME.png` (the picture) |
+| `screens.py` | runs the sessions in `emu/build/m68k-emu` on `fw/build/flash.img` and writes `build/screens/NAME.txt` (the console text, from the emulator's `--text-dump`) and `build/shots/NAME.png` (the picture, from its `--screenshot`, so the colors are the emulator's: `generated/palette.h`) |
 | `card/` | files for the SD card (drive D:) that the sessions use. The `.BAS` listings and `GREET.CMD` also go into the card package (`make card` at the top level); `screens.py` builds its card from that package, the rest of `card/`, and a picture and a sound it makes itself |
 | `card/*.BAS` | the BASIC listings of chapter 6: the chapter prints these files and the sessions run them |
-| `figures/board.py` | draws the board tour from `kicad/release/other-m68k.kicad_pcb` |
-| `figures/diagrams.py` | draws the line diagrams (colour chart, colour byte, screen addresses, memory map, port pinouts, sound patterns); addresses come from `generated/hw.h` |
+| `figures/board.py` | draws the board tour from `kicad/release/other-m68k.kicad_pcb`. That board is revision C3: `main` is revision 2, whose board is not drawn yet, and chapter 1 and the imprint page say so. The tour, the socket positions and the pinouts of chapter 9 wait for it |
+| `figures/diagrams.py` | draws the line diagrams (color chart, color byte, screen addresses, memory map, port pinouts, sound pulses); addresses come from `generated/hw.h` and colors from `generated/palette.h` |
 | `filter.lua` | pandoc filter: captured screens, the three kinds of box, key caps, picture paths |
 | `guide.typ` | the page design, title page and contents (Typst) |
 
@@ -31,10 +31,18 @@ Nothing a reader sees on a screen is typed into a chapter. A chapter names a ses
 ```
 ````
 
-and the build puts in what the emulator showed. `make` runs the sessions again whenever
+and the build puts in what the emulator showed. A screen captured after `mode 640` (any
+line longer than 53 characters) is set smaller, white on gray, as an 80-column screen. `make` runs the sessions again whenever
 `flash.img`, the emulator, `sessions.json` or `card/` is newer than the last capture, so a
 firmware change shows up in the PDF. The words around a screen still have to be read
 against it by hand.
+
+Some sessions depend on timing that a firmware or BASIC change can move: the number in
+the guessing game, and the moment at which a moving picture is caught whole. Those
+sessions carry a `note` saying what to look at, and `expect` (text that must be on the
+screen at the end) stops the build when the guessing game no longer ends as the chapter
+says. The emulator stops at the end of a frame, so a picture of a program that rubs out
+and redraws each frame is the page as it is at that instant, not what the eye would see.
 
 Other chapter markup:
 

@@ -74,7 +74,7 @@ fw/build/flash.img fw/build/rom_even.bin fw/build/rom_odd.bin: fw/build/rom.bin 
 
 # all the tests: firmware host tests, static constructors in the ROM (emulator), emulator
 # tests, the SSTV encoder (host + emulator), static constructors in a program (emulator),
-# the editor (host + emulator)
+# the editor (host + emulator), the console's modes and margins (emulator)
 check: flash emu
 	$(MAKE) -C fw test
 	$(MAKE) -C fw test-ctors
@@ -82,6 +82,7 @@ check: flash emu
 	$(MAKE) -C tests/sstv check
 	$(MAKE) -C tests/sdk-ctors check
 	$(MAKE) -C tests/edit check
+	$(MAKE) -C tests/console check
 
 run: flash emu
 	./emu/build/m68k-emu --rom fw/build/flash.img --rom-save fw/build/flash.img $(EMUFLAGS)

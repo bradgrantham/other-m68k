@@ -3,12 +3,13 @@
 // this file to make build/guide.typ.
 //
 // The look is a home-computer manual of the early 1980s: a half-letter page that prints
-// two-up as a booklet, black plus one second colour, a schoolbook serif for the text and
+// two-up as a booklet, black plus one second color, a schoolbook serif for the text and
 // a plain sans for headings.
 
-#let spot = rgb("#c2410c")              // the second colour (figures/board.py uses it too)
+#let spot = rgb("#c2410c")              // the second color (figures/board.py uses it too)
 #let paper = rgb("#fbf7ef")
-#let screen-blue = rgb("#000055")       // the console's background
+#let screen-blue = rgb("#1100ab")       // the console's background (byte 91 in generated/palette.h)
+#let screen-gray = rgb("#111111")       // the same in the 640-wide mode, which has no color
 #let serif = ("C059", "Libertinus Serif")
 #let sans = ("Nimbus Sans", "DejaVu Sans")
 #let mono = ("DejaVu Sans Mono",)
@@ -20,7 +21,7 @@
 // ---- boxes and keys (filter.lua turns ::: curious, ::: try, ::: careful and [X]{.key}
 // into these) ----------------------------------------------------------------------------
 
-#let labelled-box(label, tint, body) = block(
+#let labeled-box(label, tint, body) = block(
   width: 100%, breakable: false, above: 1.1em, below: 1.1em,
   inset: (left: 10pt, right: 8pt, top: 7pt, bottom: 8pt),
   stroke: (left: 3pt + spot), fill: tint,
@@ -31,9 +32,9 @@
     body
   },
 )
-#let curious(body) = labelled-box("For the curious", paper, body)
-#let try(body) = labelled-box("Try this", spot.lighten(88%), body)
-#let careful(body) = labelled-box("Careful", luma(235), body)
+#let curious(body) = labeled-box("For the curious", paper, body)
+#let try(body) = labeled-box("Try this", spot.lighten(88%), body)
+#let careful(body) = labeled-box("Careful", luma(235), body)
 
 #let key(body) = box(
   inset: (x: 3pt, y: 0pt), outset: (y: 2.5pt), radius: 2pt, stroke: 0.5pt + luma(90),
@@ -146,9 +147,15 @@
   above: 1em, below: 1em,
   text(fill: white, size: 7.6pt, it),
 )
+// The 80-column screen of `mode 640`: white on near-black, small enough for 80 columns.
+#show raw.where(block: true, lang: "screen80"): it => block(
+  fill: screen-gray, inset: (x: 7pt, y: 7pt), radius: 3pt, breakable: false,
+  above: 1em, below: 1em,
+  text(fill: white, size: 5.9pt, it),
+)
 // Anything else in a block is something to type, or a file's contents.
 #show raw.where(block: true): it => {
-  if it.lang == "screen" { it } else {
+  if it.lang == "screen" or it.lang == "screen80" { it } else {
     block(width: 100%, inset: (left: 9pt, y: 5pt), stroke: (left: 1.5pt + luma(150)), it)
   }
 }
@@ -221,15 +228,20 @@
   #block(fill: screen-blue, inset: 12pt, radius: 4pt, width: 100%,
     text(font: mono, size: 9pt)[C:/> hello #box(fill: white, width: 0.6em, height: 0.95em, baseline: 0.15em)])
   #v(0.5in)
-  #text(size: 9pt)[A 68000 computer with colour pictures, sound, a joystick port and nothing hidden.]
+  #text(size: 9pt)[A 68000 computer with color pictures, sound, a joystick port and nothing hidden.]
 ]
 
 #page[
   #v(1fr)
   #set text(size: 8pt)
-  This guide describes the Griffin Jr. board revision C3 and the firmware and programs
+  This guide describes the Griffin Jr. board revision 2 and the firmware and programs
   built from the same source tree. Every command, listing and screen picture in it was
-  produced by running the machine's own software.
+  produced by running the machine's own software in the emulator, because the revision 2
+  board has not yet been built. The colors in the pictures are those the emulator works
+  out for an ideal television.
+
+  The drawing of the board in chapter 1, and the positions and pins of the sockets given
+  in chapters 1 and 9, are those of the earlier board, revision C3.
 
   The Griffin Jr. was designed in October 2026.
 ]

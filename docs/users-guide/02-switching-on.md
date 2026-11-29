@@ -8,17 +8,17 @@ happens where you can see it.
 
 The red power light comes on at once and stays on for as long as the board has power.
 
-A moment later the screen fills with fine coloured stripes, which change twice while the
+A moment later the screen fills with fine colored stripes, which change twice while the
 two green lights are lit.
 
 ![The memory test, as it looks on the screen.](shots/ramtest.png){width=62%}
 
 Those stripes are the memory test. The Griffin Jr. writes a number into every part of its
 RAM and then reads each one back to see that it kept. The picture on the screen is stored
-in that same RAM, so for a few seconds the test numbers show up as colours and you can
+in that same RAM, so for a few seconds the test numbers show up as colors and you can
 watch them go by.
 
-After about four seconds the screen clears to dark blue and the opening message appears.
+After about four seconds the screen clears to deep blue and the opening message appears.
 
 ![The opening screen.](shots/boot.png){width=62%}
 
@@ -105,8 +105,13 @@ Then watch the green lights as you plug in the power. If they come on and both g
 again after a few seconds, the computer has started properly and the fault is in the cable
 or the television.
 
-**The picture rolls or has no colour.** The television may not accept NTSC, so try another
+**The picture rolls or has no color.** The television may not accept NTSC, so try another
 set.
+
+[]{.ix t="`margin`"}**The first letters of each line, or the top line, are missing.** Most televisions hide a
+little of the picture behind the edge of the screen, and some hide more than a little. The
+`margin` command in chapter 3 tells the Griffin Jr. how much your set hides, and the text
+then keeps clear of it.
 
 **The green lights take turns, on and off, without stopping.** The RAM failed its test.
 Unplug the power, check that the two RAM chips are pressed fully into their sockets, and
@@ -150,6 +155,6 @@ word is chosen so that all the words added together come to exactly zero, ignori
 carry past 16 bits. At start-up the Griffin Jr. adds them up again, and if even one bit
 has changed since the BIOS was built, the total is no longer zero.
 
-The `info` command prints that last word after `sum`, followed by `(ok)` if the total came
-to zero. The word is different in every version of the BIOS.
+The `info hw` command prints that last word after `ROM sum`, followed by `(ok)` if the
+total came to zero. The word is different in every version of the BIOS.
 :::

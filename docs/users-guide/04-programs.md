@@ -13,7 +13,7 @@ and the last section of this chapter describes that package.
 | `edit` | The text editor. Chapter 5 describes it |
 | `basic` | The BASIC language. Chapter 6 is all about it |
 | `hello` | Prints a few facts about the machine |
-| `plasma` | A moving pattern of colour |
+| `plasma` | A moving pattern of color |
 | `bmpview` | Shows a picture file |
 | `tune` | Plays a piece of music |
 | `sdplay` | Plays a sound file from the SD card |
@@ -31,9 +31,10 @@ picture or a sound of your own in their place. Each section says how to make one
 ## hello {ix="`hello`"}
 
 `hello` is the smallest useful program on the drive. You met it in chapter 3. It prints
-the size of the picture, where the picture is kept in memory and how much room programs
-have, and then it waits for you to press a key. It is a quick way to check that programs
-load and run.
+the size of the picture and where it is kept in memory, how much of it the display shows
+(the whole 320 by 240 unless you have set margins), how much room programs have and the
+size of the text screen, and then it waits for you to press a key. It is a quick way to
+check that programs load and run.
 
 ## plasma {ix="`plasma`"}
 
@@ -41,14 +42,14 @@ load and run.
 plasma
 ```
 
-`plasma` fills the screen with slowly swirling bands of colour and keeps them moving until
+`plasma` fills the screen with slowly swirling bands of color and keeps them moving until
 you press a key.
 
 ![`plasma`, caught in mid-swirl.](shots/plasma.png){width=62%}
 
-Nothing here is stored as a picture. The program works out the colour of every block
-afresh for each new picture, about twelve times a second, which is a fair show of what the 68000
-can do while the screen is being drawn.
+Nothing here is stored as a picture. The program works out the color of every one of its
+6,400 blocks afresh for each new picture, about twelve times a second, which is a fair show of what the
+68000 can do while the screen is being drawn.
 
 ::: curious
 []{.ix t="pages"}**Two pages, and why the picture never tears**
@@ -82,15 +83,29 @@ screen and accept some stretching, add `-s`:
 bmpview D:SUNSET.BMP -s
 ```
 
-A photograph can hold millions of colours and the Griffin Jr. has 256, so `bmpview` cannot
-give each pixel its true colour. Instead it mixes the colours it has, putting pixels of two
-nearby colours side by side so that from a little distance they blend into the one it
-wanted. This is called dithering, and you can see it if you look closely at the sky in a
-photograph.
+If you have set margins with the `margin` command, the picture is fitted inside them, so
+none of it is lost behind the edges of your television.
+
+A photograph can hold millions of colors and the Griffin Jr. has 144, so `bmpview` cannot
+give each pixel its true color. Instead it mixes the colors it has, putting pixels of two
+nearby colors side by side so that from a little distance they blend into the one it
+wanted. This is called dithering, and you can see it if you look closely at the sky in the
+picture above.
+
+Some colors are out of reach even of a mixture. The Griffin Jr.'s colors are soft ones,
+as chapter 7 explains, and no blend of them makes a strong red. When a picture asks for a
+color like that, `bmpview` keeps the brightness and the hue and lets the color be
+weaker. A bright red comes out as a dull brick red, but the light and shade of the picture
+are kept.
+
+All of this is worked out pixel by pixel as the file is read, and you can watch it happen.
+The picture builds up from the bottom of the screen, and one that fills the screen takes
+twelve to fifteen seconds.
 
 To make a picture of your own, open it on another computer, save or export it as BMP, and
 copy it to the SD card. A picture already cut down to 320 by 240 loads fastest, because
-the Griffin Jr. then has less to read.
+the Griffin Jr. then has less to read and no shrinking to do. One of 640 by 480 takes
+nearly three times as long.
 
 ## tune {ix="`tune`; music"}
 
@@ -105,19 +120,19 @@ note as it goes. Press any key to stop it.
 ```
 
 There are two voices, a melody and a bass line under it. No recording is involved: the
-program works out the shape of the sound wave as it plays, 15,700 values a second, and
-hands them to the BIOS a small batch at a time. Chapter 8 explains how those numbers
+program works out the shape of the sound wave as it plays, about 15,700 values a second,
+and hands them to the BIOS a small batch at a time. Chapter 8 explains how those numbers
 become sound.
 
 ## sdplay {ix="`sdplay`; sound!from a file; PCM file; `ffmpeg`"}
 
 ```
-sdplay -pcm D:CHIME.PCM
+sdplay D:CHIME.PCM
 ```
 
 `sdplay` plays a recorded sound from a file. Where `tune` makes its sound up as it goes,
 `sdplay` reads it from the card, so it can play anything you can record: speech, music or
-sound effects.
+sound effects. Press any key to stop it before the end.
 
 ```{.screen session=sdplay}
 ```
@@ -127,7 +142,7 @@ taken. If the two are close, the card kept up and nothing was lost. The last fig
 share of the time the program spent waiting for the sound to catch up, which is time a
 game could have spent on something else.
 
-The file must be raw sound with no header, one channel, 8 bits a sample, at 15,707 samples
+The file must be raw sound with no header, one channel, 8 bits a sample, at 15,700 samples
 a second. That odd rate is the number of lines the television draws each second, because
 the Griffin Jr. sends out one sample for every line. One second of sound takes about 15 KB
 of card space, so a three-minute song is under 3 MB.
@@ -136,16 +151,18 @@ Most sound programs can save in this form. With the free program `ffmpeg` on ano
 computer, this line turns any sound file into one that `sdplay` can use:
 
 ```
-ffmpeg -i song.mp3 -ac 1 -ar 15707 -f u8 SONG.PCM
+ffmpeg -i song.mp3 -ac 1 -ar 15700 -f u8 SONG.PCM
 ```
 
-`sdplay` has two other ways of playing:
+When card space matters more than quality, make the file at half the rate, with `-ar 7850`
+in that line, and play it with `-half`:
 
-| Command | What it plays |
-|----------|--------------------|
-| `sdplay -pcm FILE` | 8-bit sound at 15,707 samples a second |
-| `sdplay -half FILE` | 8-bit sound at half that rate. The file is half the size and sounds duller |
-| `sdplay FILE` | A file already worked into the form the sound circuit uses, which leaves more of the processor free. Chapter 8 describes it |
+```
+sdplay -half D:SONG.PCM
+```
+
+The file is half the size and the sound is duller, much as a telephone is duller than a
+radio.
 
 ## joytest {ix="`joytest`; joystick!testing; paddles!testing"}
 
@@ -217,8 +234,8 @@ A few extra words after the command change what it does:
 | Option | What it does |
 |----------|--------------------|
 | `--mode r36` | Robot 36, which takes 36 seconds. This is what you get if you do not say |
-| `--mode r72` | Robot 72. Twice as long, with better colour |
-| `--mode m1` | Martin M1. Almost two minutes, and a favourite of radio amateurs |
+| `--mode r72` | Robot 72. Twice as long, with better color |
+| `--mode m1` | Martin M1. Almost two minutes, and a favorite of radio amateurs |
 | `--loop` | Sends the picture again and again until you press [ESC]{.key} |
 | `--page 1` | Sends page 1 of the screen and not page 0 |
 | `--wav D:OUT.WAV` | Writes the sound to a file on the card and plays nothing |
@@ -270,9 +287,10 @@ of the example.
 **`cat`** prints files, like the monitor's `cat`, and can take several names at once. As
 with `ls`, type `cat.elf` to get the program and not the monitor's command.
 
-**`abench`** is on drive C:. It measures how much of the processor is left for a program while sound is
-playing, for each of the ways a program can make sound. The numbers matter if you are
-writing a game, and chapter 8 explains what they mean.
+**`abench`** is on drive C:. It measures how much of the processor is left for a program
+while sound is playing, for each of the ways a program can make sound. The numbers matter
+if you are writing a game, and chapter 8 explains what they mean. Its lines are longer
+than 53 characters, so type `mode 640` first, as was done here, to see them unbroken.
 
 ```{.screen session=abench}
 ```

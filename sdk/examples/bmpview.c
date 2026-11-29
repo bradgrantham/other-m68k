@@ -82,6 +82,7 @@ int main(int argc, char **argv)
     if (!path) { printf("usage: run bmpview.elf FILE.BMP [-s]\n"); return 2; }
 
     struct video_info vi;
+    sys_video_mode(VIDEO_MODE_320);             /* a byte a pixel, in colour; the BIOS puts the console's mode back */
     if (sys_video_info(&vi) != 0 || vi.bpp != 8) { printf("bmpview: no 8 bpp framebuffer\n"); return 1; }
     struct bmp b;
     const char *err = bmp_open(&b, path);
@@ -99,7 +100,7 @@ int main(int argc, char **argv)
         video_safe_pixels(&safe);                       /* the whole page if the BIOS cannot say */
         bmp_fit(b.w, b.h, (int)safe.width, (int)safe.height, stretch, &dw, &dh);
         t.ox = (int)safe.x + ((int)safe.width - dw) / 2; t.oy = (int)safe.y + ((int)safe.height - dh) / 2;
-        printf("%s: %ldx%ld %u bpp -> %dx%d, any key returns\n", path, (long)b.w, (long)b.h, b.bpp, dw, dh);
+        printf("%s: %ldx%ld %u bpp -> %dx%d\nany key returns\n", path, (long)b.w, (long)b.h, b.bpp, dw, dh);
         memset(t.fb, 0, (size_t)vi.bytes_per_line * vi.height);
         sys_video_set_page(show);
         err = bmp_show(&b, dw, dh, &t);

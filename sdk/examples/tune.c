@@ -1,7 +1,7 @@
 /* tune: plays "Ode to Joy" through the BIOS audio stream (spec rev 6).
  *
- * Two voices are synthesised as unsigned 8-bit samples at the video line rate (15707 Hz
- * NTSC; PAL is 0.5 % slower, which only shifts the pitch by that much): a square-wave
+ * Two voices are synthesised as unsigned 8-bit samples at the video line rate (15700 Hz):
+ * a square-wave
  * melody with a decaying envelope and a triangle bass one or two octaves down. Each
  * 512-sample buffer (33 ms) is written straight into the BIOS's buffer and handed in
  * with sys_audio_next(buf, 1), which blocks until a buffer is free: the BIOS paces
@@ -12,15 +12,15 @@
 #include <stdint.h>
 #include "syscalls.h"
 
-#define SAMPLE_RATE  15707u                 /* NTSC lines per second */
+#define SAMPLE_RATE  15700u                 /* video lines per second (15699.76) */
 #define BPM          150u
 #define SIXTEENTH    (SAMPLE_RATE * 60u / (BPM * 4u))   /* samples per sixteenth note */
 #define BUFSIZE      512                    /* samples per hand-off, 33 ms: two buffers of slack cover a printf line and a scroll */
 
-/* phase increment per sample for MIDI notes 108..119 (C8..B8) at SAMPLE_RATE */
+/* phase increment per sample for MIDI notes 108..119 (C8..B8) at 15699.76 samples a second */
 static const uint32_t octave8[12] = {
-    1144634364u, 1212697865u, 1284808632u, 1361207329u, 1442148929u, 1527903567u,
-    1618757441u, 1715013767u, 1816993793u, 1925037866u, 2039506574u, 2160781946u,
+    1145162145u, 1213257030u, 1285401047u, 1361834971u, 1442813892u, 1528608071u,
+    1619503837u, 1715804547u, 1817831594u, 1925925486u, 2040446975u, 2161778266u,
 };
 static const char *const note_names[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
 
@@ -77,7 +77,7 @@ int main(void)
 {
     struct voice mel = { melody, N_MEL, 0, 0, 0, 0, 0, 0 };
     struct voice bas = { bass, N_BAS, 0, 0, 0, 0, 0, 0 };
-    printf("tune: Ode to Joy at %u bpm, %u Hz samples. Any key stops.\n", BPM, SAMPLE_RATE);
+    printf("tune: Ode to Joy at %u bpm, %u Hz samples.\nAny key stops.\n", BPM, SAMPLE_RATE);
     uint8_t *buf = sys_audio_start(BUFSIZE);
     if (!buf) { printf("sys_audio_start failed\n"); return 1; }
     voice_next(&mel, 1);

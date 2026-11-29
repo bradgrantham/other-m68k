@@ -208,46 +208,59 @@ int video_screenshot(const char *path)
     return fclose(f);
 }
 
-/* Decode the BIOS's text console from framebuffer page 0 by matching 6x10 cells
- * against the BIOS font (fw/font6x10.h, bit 5 of a row = leftmost pixel). The
- * cell's majority colour is taken as its background; an exact match of the set pixels
- * (or of their inverse, the cursor cell) names the character, a uniform cell is a
- * space and anything else is '?'. The console is no longer mirrored to serial after
- * the POST, so this is how headless runs read what a program printed.
+/* Decode the BIOS's text console from framebuffer page 0 by matching cells against the
+ * BIOS fonts: 6x10 cells of a byte a pixel (fw/font6x10.h), or with GPIO.HIRES 8x10 cells
+ * of four bits a pixel (fw/font8x10.h); the leftmost pixel of a row is the font byte's top
+ * bit in use. The cell's majority colour is taken as its background; an exact match of the
+ * set pixels (or of their inverse, the cursor cell) names the character, a uniform cell is
+ * a space and anything else is '?'. The console is no longer mirrored to serial after the
+ * POST, so this is how headless runs read what a program printed.
  *
  * The console's cells start wherever the margins put them (the monitor's `margin`,
  * sys_set_video_safe), and the emulator cannot ask the BIOS where. So every place a grid
- * of cells can begin is tried (the first cell's left edge is on an even pixel) and the
- * one on which the most cells are characters is taken; with nothing on the screen, or
- * the whole page in use, that is the page's corner. The dump is every cell of the page
+ * of cells can begin is tried (the first cell's left edge is on an even byte of the page)
+ * and the one on which the most cells are characters is taken; with nothing on the screen,
+ * or the whole page in use, that is the page's corner. The dump is every cell of the page
  * on that grid, so a margin of whole cells shows as blank lines above and spaces to the
  * left. */
 #include "../fw/font6x10.h"
-#define CELL_W FONT6X10_W
+#include "../fw/font8x10.h"
 #define CELL_H FONT6X10_H
+#define MAX_CELL_W FONT8X10_W
 
-static char text_cell(const uint8_t *cell)
+static int text_hires;
+
+static unsigned text_pixel(const uint8_t *fb, int x, int y)
 {
+    const uint8_t *line = fb + y * VIDEO_BYTES_PER_LINE;
+    if (!text_hires) return line[x];
+    return (x & 1) ? (line[x >> 1] & 15u) : (line[x >> 1] >> 4);
+}
+
+static char text_cell(const uint8_t *fb, int x0, int y0)
+{
+    int w = text_hires ? FONT8X10_W : FONT6X10_W;
     int count[256] = { 0 };
     for (int r = 0; r < CELL_H; r++)
-        for (int x = 0; x < CELL_W; x++) count[cell[r * VIDEO_BYTES_PER_LINE + x]]++;
+        for (int x = 0; x < w; x++) count[text_pixel(fb, x0 + x, y0 + r)]++;
     int bg = 0;
     for (int c = 1; c < 256; c++) if (count[c] > count[bg]) bg = c;
     uint8_t rows[CELL_H];
     int uniform = 1;
     for (int r = 0; r < CELL_H; r++) {
         unsigned v = 0;
-        for (int x = 0; x < CELL_W; x++)
-            if (cell[r * VIDEO_BYTES_PER_LINE + x] != bg) v |= 1u << (CELL_W - 1 - x);
+        for (int x = 0; x < w; x++)
+            if (text_pixel(fb, x0 + x, y0 + r) != (unsigned)bg) v |= 1u << (w - 1 - x);
         rows[r] = (uint8_t)v;
         if (v) uniform = 0;
     }
     if (uniform) return ' ';
     for (int c = 0x20; c < 0x7F; c++) {
+        const unsigned char *g = text_hires ? font8x10[c] : font6x10[c];
         int same = 1, inv = 1;
         for (int r = 0; r < CELL_H; r++) {
-            if (rows[r] != font6x10[c][r]) same = 0;
-            if (rows[r] != (font6x10[c][r] ^ ((1u << CELL_W) - 1))) inv = 0;
+            if (rows[r] != g[r]) same = 0;
+            if (rows[r] != (g[r] ^ ((1u << w) - 1))) inv = 0;
         }
         if (same || inv) return (char)c;
     }
@@ -257,22 +270,25 @@ static char text_cell(const uint8_t *cell)
 void video_text_dump(FILE *out)
 {
     const uint8_t *fb = &bus_ram[FB_PAGE0_ADDR - RAM_BASE];
+    text_hires = (io_gpio() & GPIO_HIRES) != 0;
+    int w = text_hires ? FONT8X10_W : FONT6X10_W, width = text_hires ? VIDEO_HIRES_WIDTH : VIDEO_WIDTH;
+    int step = text_hires ? 4 : 2;                  /* pixels in two bytes of the page */
     int best = 0, ox = 0, oy = 0;
     for (int y0 = 0; y0 < CELL_H; y0++)
-        for (int x0 = 0; x0 < CELL_W; x0 += 2) {
+        for (int x0 = 0; x0 < w; x0 += step) {
             int n = 0;
             for (int cy = 0; cy < (VIDEO_HEIGHT - y0) / CELL_H; cy++)
-                for (int cx = 0; cx < (VIDEO_WIDTH - x0) / CELL_W; cx++) {
-                    char ch = text_cell(fb + (y0 + cy * CELL_H) * VIDEO_BYTES_PER_LINE + x0 + cx * CELL_W);
+                for (int cx = 0; cx < (width - x0) / w; cx++) {
+                    char ch = text_cell(fb, x0 + cx * w, y0 + cy * CELL_H);
                     if (ch != ' ' && ch != '?') n++;
                 }
             if (n > best) { best = n; ox = x0; oy = y0; }
         }
     for (int cy = 0; cy < (VIDEO_HEIGHT - oy) / CELL_H; cy++) {
-        char line[VIDEO_WIDTH / CELL_W + 1];
+        char line[VIDEO_HIRES_WIDTH / FONT8X10_W + 1];
         int len = 0;
-        for (int cx = 0; cx < (VIDEO_WIDTH - ox) / CELL_W; cx++)
-            line[len++] = text_cell(fb + (oy + cy * CELL_H) * VIDEO_BYTES_PER_LINE + ox + cx * CELL_W);
+        for (int cx = 0; cx < (width - ox) / w; cx++)
+            line[len++] = text_cell(fb, ox + cx * w, oy + cy * CELL_H);
         while (len > 0 && line[len - 1] == ' ') len--;
         line[len] = 0;
         fprintf(out, "%s\n", line);

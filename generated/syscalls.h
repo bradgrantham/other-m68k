@@ -23,6 +23,10 @@ extern "C" {
 #define ATTR_READONLY 2
 #define ATTR_HIDDEN 4
 #define VIDEO_STD_NTSC 0
+#define VIDEO_MODE_HIRES 1
+#define VIDEO_MODE_MONO 2
+#define VIDEO_MODE_320 0
+#define VIDEO_MODE_640 3
 #define E_NOENT -2
 #define E_ACCES -13
 #define E_FAULT -14
@@ -146,7 +150,8 @@ enum {
     SYS_video_safe = 42,
     SYS_set_video_safe = 43,
     SYS_con_layout = 44,
-    SYS_COUNT = 45
+    SYS_video_mode = 45,
+    SYS_COUNT = 46
 };
 
 /* ---- user-side prototypes (implemented by generated/syscall_stubs.S) ---- */
@@ -159,7 +164,7 @@ int sys_serial_putc(int c); /* Write a byte to serial port A (free for programs 
 int sys_serial_getc(void); /* Non-blocking read from serial port A's receive ring; -1 if none. */
 uint32_t sys_ticks(void); /* Frames since boot (VBLANK counter, ~60 Hz). */
 void sys_wait_vblank(void); /* Block until the next vertical blanking interval. */
-int sys_video_info(struct video_info * info); /* Fill in framebuffer geometry, page addresses and current page. */
+int sys_video_info(struct video_info * info); /* Fill in framebuffer geometry, page addresses and current page, for the video mode in use: width 320, bpp 8 (a byte a pixel: hue, saturation, luminance) or, in the 640-wide mode, width 640, bpp 4 (a byte is two pixels of luminance, the high nibble on the left). bytes_per_line is 320 and height 240 in both. A program that writes the frame buffer either sets the mode it needs with sys_video_mode or reads this and works in what it finds; the mode can only change under a running program if the program changes it. */
 int sys_video_set_page(int page); /* Select displayed framebuffer page (0 or 1); takes effect at next frame. */
 int sys_open(int flags, const char * path); /* Open a file (path syntax and names: "filesystem"; O_* flags from the ABI; O_CREAT/O_TRUNC/O_APPEND values differ from newlib's, the SDK shim translates). Returns fd >= 3 or a negative error; fds 0..2 are the console. Paths starting with /dev/ open a device instead (serial.devices); /dev/ttya needs no card. */
 int sys_close(int fd); /* Close a file. */
@@ -195,6 +200,7 @@ int sys_paddles(struct paddles * p); /* Paddle positions: a and b are 0..PADDLE_
 int sys_video_safe(struct video_safe * safe); /* The part of the page the display shows (video.safe_area, as last set): x and y of its top left corner, width and height, in units of the 320 x 240 page (1/320 of the picture's width, 1/240 of its height) whatever the video mode. In the 320-wide mode those are pixels; the SDK's video_safe_pixels() gives pixels of the mode in use. Read it when the program starts; it changes only when someone changes the margins. */
 int sys_set_video_safe(const struct video_safe * safe); /* Set the part of the page the display shows, in the units of video_safe. The console is laid out again inside it (whole cells, centred), the page is repainted from the console's copy of its text, and lines that no longer fit are cut off at the right and dropped from the top. E_INVAL, with nothing changed, if the rectangle leaves the page or is smaller than video.safe_area's min_width by min_height. This is what the monitor's `margin` command calls; the setting lasts until reset. */
 int sys_con_layout(struct con_layout * layout); /* Where the console's cells are on the page: x and y of the top left pixel of cell (0, 0), and the width and height of a cell, in pixels of the video mode in use (6 x 10 in the 320-wide mode). With sys_con_info's columns and rows this is all a program needs to draw text of its own in the console's place, as the editor does. x is even. */
+int sys_video_mode(int mode); /* Set the video mode and return the one that was on; a negative mode changes nothing and only asks. A mode is VIDEO_MODE_HIRES (640 pixels a line, four bits each, luminance only) and VIDEO_MODE_MONO (no colour burst and no chroma) added together: VIDEO_MODE_320 is 0, the colour mode the machine starts in, and VIDEO_MODE_640 is both, because 640-wide detail on a colour set turns to false colour. HIRES without MONO is allowed. The BIOS keeps the mode (GPIO is write-only and shared, so a program must not write GPIO.HIRES or GPIO.MONO itself). The console lays itself out for the new mode and repaints its text: 53 x 24 cells of 6 x 10 at 320, 80 x 24 cells of 8 x 10 at 640 (fewer with a margin set). The contents of the pages are not converted: the same bytes mean a different picture, so a program that draws clears or redraws after a change. When a program ends, the mode goes back to the one the monitor's `mode` command last set. E_INVAL for a mode with other bits. */
 
 #ifdef __cplusplus
 }

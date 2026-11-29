@@ -61,10 +61,10 @@ bits wide.
 | `f00000` | INTSTAT | Read it to see what is asking for attention, and the state of several pins |
 | `f00002` | INTEN | Chooses which events may interrupt the processor |
 | `f00004` | SDIO | The six wires of the SD card |
-| `f00006` | GPIO | The two green lights and the keyboard's two wires |
+| `f00006` | GPIO | The two green lights, the keyboard's two wires, and the switches for color and for the wide screen |
 | `f00008` | PS2DATA | The last byte the keyboard sent |
-| `f0000a` | AUDIO | The sound pattern for the current line |
-| `f0000e` | ID | Always reads `6802` on this board |
+| `f0000a` | AUDIO | The sound sample for the current line |
+| `f0000e` | ID | Always reads `6804` on this board |
 | `f10000` | PAGE0 | Write anything here to show page 0 |
 | `f10002` | PAGE1 | Write anything here to show page 1 |
 | `f20001` and up | | The 68681's registers: the serial ports and the joystick |
@@ -75,7 +75,7 @@ trying these out.
 ```{.screen session=regs9}
 ```
 
-The `md` read the ID register and got `68 02`. The three `mw` commands wrote to GPIO:
+The `md` read the ID register and got `68 04`. The three `mw` commands wrote to GPIO:
 the first lit LED0, the second lit both lights and the third put them out. This is all
 that the `led` command does.
 
@@ -84,10 +84,20 @@ LED1 and has the value hex 10. Bits 0 and 1, worth 1 and 2, are the two wires to
 keyboard, and they must be left at 1. That is where the numbers came from: hex `b` is 8 +
 2 + 1, hex `1b` adds 10 for the second light, and `3` leaves only the keyboard wires.
 
+Two more bits belong to the picture. Bit 2, worth 4, switches the color off, and bit 5,
+worth hex 20, is the wide screen of `mode 640`. The `mode` command sets them for you and
+redraws the text to suit, which is why it is the better way to change them.
+
 ::: careful
 Always keep the bottom two bits set when you write to GPIO. If you write a number without
 them, such as `mw f00006 8`, the Griffin Jr. holds the keyboard's wires low and the
 keyboard stops working until you press RESET.
+:::
+
+::: try
+Type `mw f00006 7`, which is the keyboard wires plus bit 2. The screen turns to grays.
+The BIOS has not been told, so `mode` still answers `320 color`. Type `mw f00006 3` to
+put the color back.
 :::
 
 ::: try
@@ -97,7 +107,7 @@ come back. This is what the `page` command does, and what BASIC's `PAGE` stateme
 
 []{.ix t="AUDIO register"}Three of these registers, INTEN, GPIO and AUDIO, can be written but not read back. There
 was not enough room in CPLD 2 for the extra logic. The BIOS keeps its own note of what it
-last wrote to each of them, and the `info` command prints its notes for INTEN and GPIO.
+last wrote to each of them, and the `info hw` command prints its notes for INTEN and GPIO.
 
 The programmer's guide lists every register and every bit.
 
@@ -117,7 +127,7 @@ Griffin Jr. uses five of them.
 | 1 | The television has finished a frame | Counts a tick and keeps the clock |
 | 2 | The keyboard has sent a byte | Works out which key it was and queues it |
 | 3 | The 68681 | Takes in bytes from the serial port, and times the paddles |
-| 4 | The television has started a new line | Sends out the next sound pattern |
+| 4 | The television has started a new line | Sends out the next sound sample |
 | 7 | The NMI button | Prints the registers and returns to the monitor |
 
 The order makes sense when you think about how long each can wait. Sound comes above the
@@ -129,7 +139,7 @@ wrong.
 ## How a program talks to the BIOS {ix="system calls; `TRAP #15`; BIOS!system calls; supervisor and user modes"}
 
 A program could read the keyboard and draw its own letters by working the registers
-directly, but nearly all programs let the BIOS do it. The BIOS offers about forty services,
+directly, but nearly all programs let the BIOS do it. The BIOS offers about forty-five services,
 called **system calls**, for things like printing text, reading a key, opening a file,
 waiting for the next frame and playing a buffer of sound.
 
@@ -147,7 +157,7 @@ The programmer's guide describes every system call.
 
 ## Where the time goes {ix="68000 processor!speed; speed"}
 
-It can help to know how busy the 68000 is. The clock ticks 12 million times a second, and
+It can help to know how busy the 68000 is. Its clock ticks 14.3 million times a second, and
 each instruction takes from 4 to about 150 of those ticks, with most taking between 8 and
 20. That comes to roughly a million instructions a second.
 
@@ -157,7 +167,7 @@ Some of that is always spoken for:
 |----------|--------------------|
 | Counting ticks and keeping the clock | Next to nothing |
 | The keyboard | Next to nothing, and only when keys are pressed |
-| Sound, while it is playing | About a third |
+| Sound, while it is playing | About a quarter |
 | Timing two paddles | About 2 per cent |
 | Drawing the picture | Nothing. The picture never stops the processor |
 

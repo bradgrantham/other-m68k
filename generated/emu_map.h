@@ -97,6 +97,7 @@ static const char *const emu_syscall_names[] = {
     "video_safe",
     "set_video_safe",
     "con_layout",
+    "video_mode",
 };
 
 #endif

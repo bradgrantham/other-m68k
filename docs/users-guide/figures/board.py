@@ -10,7 +10,7 @@ numbers.  The back edge (power, serial, video) is at the top, as on the board's 
 import sys
 import pcbnew
 
-SPOT = "#c2410c"            # the guide's second colour (guide.typ: spot)
+SPOT = "#c2410c"            # the guide's second color (guide.typ: spot)
 INK = "#1a1a1a"
 FONT = "Nimbus Sans, DejaVu Sans, sans-serif"
 

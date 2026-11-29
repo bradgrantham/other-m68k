@@ -19,11 +19,11 @@ The conversion goes down the layers in order, and `main` is part-way:
 |---|---|
 | `spec/board.json`, `tools/gen.py`, `generated/` | **rev 2**: 28.636 MHz and a 14.318 MHz CPU, the hue/saturation/luminance pixel, the 640-wide mode, a 912-clock line, audio as a pulse of variable width (four periods a line; 2026-11-28), GPIO.MONO and GPIO.HIRES, PS2DATA holding the keyboard's clock, no PAL (timing table, soft switches, PALJMP and `VIDEO_STD_PAL` are gone); `generated/palette.h`, the modelled colour of each of the 256 pixel bytes and a table of the nearest byte to a colour (2026-11-28; "Colours" below) |
 | `emu/` | **rev 2**: colours from `generated/palette.h`, a model of an ideal NTSC set that `tools/gen.py` states and works out (the emulator computes no colour of its own, 2026-11-28), MONO, the 640-wide mode in greys, the audio pulse and the wait of a write that arrives during a count, an audio resampler that is exact for a clock that is not a multiple of 48 kHz, `--screenshot`, a keyboard that takes bytes from the host and sends no keys until it has (as Brad's does); its tests pass (100); the GPIO and INTSTAT bits of the second PS/2 port, with nothing on that port yet |
-| `fw/` | **boots and passes its tests** (689 host checks, the constructor test). The audio stream carries samples (idle level 0x80). The console keeps to the part of the page the display shows, which the `margin` command sets (2026-11-28; "What the display shows" below). Console is white on deep blue in the new format; PAL path removed; `delay_us` follows `CPU_CLOCK_HZ`. The keyboard's power-on code is answered (0xED 0x00, bit-banged; `kbd.c`, 2026-11-27). Bytes from PS/2 port B are queued raw (no mouse driver or call yet). Not done: the 640-wide console and the mode switch (design below), the fault screen's colours if any, `fw/README.md` |
+| `fw/` | **boots and passes its tests** (707 host checks, the constructor test, `tests/console`). The console has both widths: `mode 320` and `mode 640` (80 x 24, monochrome), and `sys_video_mode` (2026-11-28). The monitor's commands are one table; `help` is in groups and `info` in two levels, with a pause at each screenful. The audio stream carries samples (idle level 0x80). The console keeps to the part of the page the display shows, which the `margin` command sets (2026-11-28; "What the display shows" below). Console is white on deep blue in the new format; PAL path removed; `delay_us` follows `CPU_CLOCK_HZ`. The keyboard's power-on code is answered (0xED 0x00, bit-banged; `kbd.c`, 2026-11-27). Bytes from PS/2 port B are queued raw (no mouse driver or call yet). Not done: `fw/README.md` |
 | `sdk/` | **builds; colours converted (2026-11-28; "Colours" below).** PAL branches removed, the microsecond division fixed, `sdplay` takes its line rate from the spec. The PDM encoder (`pdm.c`, `pdm.h`) is gone: `tune`, `sdplay`, `sstv` and `abench` hand samples to the stream as they are (2026-11-28). `video_safe_pixels` (`video.h`) gives a program the rectangle the display shows; the editor, `bmpview` and `hello` use it or the console's layout. Programs that draw in colour write hue, saturation and luminance: `bmp.c` dithers a picture straight to the byte, `plasma` makes its colours from hue and luminance, `sstv` sends each byte as the colour `palette.h` gives it, and the editor's selection, cursor and status line are told apart by luminance as well as hue. No RGB332 is left. `tests/sstv` (its test card is drawn in the new byte, and it reads the board's sample rate from `hw.h`, which ended the failure on the target's WAV), `tests/edit` and `tests/sdk-ctors` pass. Not done: `sdk/README.md` |
 | `hdl/` | **rev 2** (2026-11-27): PAL out of CPLD1; the experiment's CPLD2 is `hdl/cpld2_io.v`; the clock net is FCLK; PS/2 parity left to the host; **CPLD1 times the audio periods and the burst, holds a write to AUDIO while the register counts, and spaces the DUART selects (115 of 128, no pin left); CPLD2 has a second PS/2 port on its one receiver and makes the audio pulse (121 of 128)**; both pin blocks from a free placement (2026-11-27) and unchanged since. The whole-board testbench (19 tests, two sets of CPU delays taken from the manual) checks the luminance and chroma pins, the burst, composite sync, the 640-wide mode, MONO, the PS/2 clock hold, bytes from the host to either port, two ports at once, DUART cycles in a row, and every audio pulse. Lint, the three simulations, both fits and the pin check pass. Open items in `hdl/STATUS.md` |
-| BASIC (`../polybasic`) | not touched; the BASIC.ELF on C: is the rev C3 build and runs with the wrong colours |
-| documents | `README.md`, `emu/README.md`, `hdl/README.md`, `hdl/STATUS.md`, `docs/architecture.md` and this file are current. `docs/programmers-guide.md`, `docs/users-guide/`, `fw/README.md`, `sdk/README.md`, `docs/atf15xx.md` (its examples and counts) still describe rev C3; their sound sections describe the pattern stream and `pdm_encode`, which `main` no longer has (the guide's chapter 8 and its figure of patterns, `sdplay`'s table in chapter 4, the programmer's guide 1.8 and its hardware section on AUDIO) |
+| BASIC (`../polybasic`) | **revision 2 build on C:** (done in that tree, 2026-11-28): a colour number is the screen's byte, `HSL()`, sound as samples. It draws only in the 320-wide mode: started from `mode 640`, a drawing statement gives NOT AVAILABLE ERROR (it does not call `sys_video_mode`); 640 in BASIC is to come in that tree |
+| documents | `README.md`, `emu/README.md`, `hdl/README.md`, `hdl/STATUS.md`, `docs/architecture.md` and this file are current. **`docs/users-guide/` describes revision 2 (2026-11-28):** colours, sound, the two console widths, margins, BASIC's `HSL`, every screen captured again through the emulator's `--screenshot`; 116 pages. Its board drawing, socket tables and pinouts, the case, and the chapter on changing the ROM chips still show the rev C3 board, because revision 2's board is not drawn (the imprint and a note under the drawing say so). `docs/programmers-guide.md`, `fw/README.md`, `sdk/README.md` and `docs/atf15xx.md` (its examples and counts) still describe rev C3: their sound sections describe the pattern stream and `pdm_encode`, their colours RGB332, and they know nothing of `margin`, `mode` or system calls 42 to 45 |
 | `kicad/`, `enclosure/` | rev C3. `kicad/board.py` reads `hdl/pins_*.json`, which are now revision 2's (net FCLK, no PALJMP or RGB pins, CPLD2's pins moved), so it does not run until it is converted |
 
 The SD card's slow mode needs no change after all: it clocks identification at about
@@ -131,7 +131,9 @@ from RGB332, no file format in it.
   of the 320 x 240 pictures, takes 44 frames.
 * **`plasma`** steps round the eight hues with three waves of luminance. Its rate is what
   it was: 179 frames in 717 ticks before and after, 4 VBLANKs a frame (5 if built `-Os`;
-  the comment's "5" was rev C3's clock).
+  the comment's "5" was rev C3's clock). Later the same day the blocks were made 3 lines
+  high where they were 4 (Brad: the speed gained from the clock spent on more tiles): 80 x
+  80 blocks at 5 VBLANKs a frame, 12 a second. Two lines high measures 6 VBLANKs.
 * **`sstv`** builds its per-byte tables from `video_rgb`, so a receiver sees the colours
   the screen shows. Its test card is drawn in the new byte and the decoder's checks pass
   as they stand (bars within 5 of 255 where 40 is allowed).
@@ -148,45 +150,74 @@ from RGB332, no file format in it.
   the old colours and `bmpview`'s old times); the figure script
   `docs/users-guide/figures/diagrams.py`, which draws a guide figure from RGB332; BASIC.
 
-### The console in two widths (Brad, 2026-11-26; not built)
+### The monitor's `help` and `info` (Brad, 2026-11-28; built)
 
-* The BIOS console starts 320 wide, as now.
-* A switcher, a program or a monitor command, goes between that and the 640-wide console.
-  It can be put in AUTOEXEC.CMD by whoever wants 640 from the start.
-* A program either asks which mode is on and works in it (EDIT), or forces the one it
-  needs. When it returns, the monitor puts its own mode back.
+Both had become flat lists: `help` 22 lines in no order, with the memory commands first
+and several commands to a line with no description; `info` ten lines of unrelated facts.
 
-What two modes complicate, to be settled when this is built:
+* **One table of commands** (`commands[]` in `fw/monitor.c`) now runs a command, lists it
+  in `help` and offers it to Tab completion; there were three lists to keep in step.
+* **`help`** prints six groups (Files, Programs, Screen, Machine, Debug, Tests) with the
+  names of their commands, everyday ones first. `help GROUP` lists a group, a line for
+  each command with its form and a few words; `help NAME` adds what is worth knowing about
+  one command. Every line fits 50 columns.
+* **`info`** is a label and a value on each line: BIOS version, ROM and its check, memory,
+  the two drives (free space on C:), the screen and the margins, the clock, serial port A,
+  the keyboard. `info hw` prints the registers and counters that used to be mixed in.
+* **A pause at each screenful** for the commands that list things (`dir`, `cat`, `md`,
+  `help`, `info`, `history`, `regs`, `sd`): a key goes on, ESC stops. Not in scripts, and
+  not for programs.
+* Tested by `tests/console/run.sh` (41 checks in all). The guide's chapter 3, appendix A
+  and the reference card follow.
 
-1. **The same bytes mean different pictures.** A switch has to clear or redraw the
-   screen. The console keeps a copy of its text (`text[][]` in `fw/console.c`), so it can
-   redraw itself; a program's graphics cannot be kept.
-2. **Programs that draw must force 320.** A program that writes the frame buffer without
-   asking, started from a 640 console, would draw garbage. All of ours are being touched
-   for the colours anyway; the rule has to be in the programmer's guide for anyone else.
-3. **The mode has to live in the BIOS.** GPIO is write-only and shared with the LEDs and
-   the PS/2 lines, so a program must change mode through a system call, never the
-   register, or the BIOS's copy goes stale and the monitor cannot restore.
-4. **`video_info` changes meaning.** Width 640, 4 bits, 320 bytes a line: a program that
-   reads width and assumes a byte a pixel overruns. The structure needs the mode in it.
-5. **No colour at 640.** Sixteen greys only. Anything that uses colour to mean something
-   (the editor's highlights, a prompt, BASIC's colour statements, the fault screen) needs
-   a grey form, and the fault screen has to work from either mode.
-6. **MONO goes with it.** With the burst on, 640-wide text on a colour set turns to false
-   colour, so the switcher should set MONO with HIRES unless asked not to.
-7. **Two renderers in the BIOS.** A 640 glyph row is 3 bytes (six nibbles) where a 320 one
-   is 6, so drawing is no slower and scrolling moves the same 76,800 bytes; but glyph
-   drawing, the cursor and the clear are separate code, and columns become 106 with the
-   6-pixel font or 80 with an 8-pixel one (which would have strokes two pixels wide and
-   suit a television better). `con_info` reports the size; programs must not cache it
-   across a switch.
-8. **Everything that reads the screen.** The emulator's text dump (how the tests and the
-   guide's captures read the console), the screenshot, `sstv` (it sends the frame buffer)
-   and any screen-saving program each need to know the mode.
-9. **BASIC.** Its text follows the console; its graphics statements assume 320 x 240 and
-   have to force that mode or refuse.
-10. **The guide.** Two kinds of screen to explain and to capture.
+### The console in two widths (Brad, 2026-11-26; built 2026-11-28)
 
+* The BIOS console starts 320 wide, in colour: 53 x 24 cells of the 6 x 10 font.
+* `mode 640` in the monitor makes it 640 wide: **80 x 24 cells of an 8 x 10 font with
+  strokes two pixels wide** (Brad: the 8-pixel font, not 106 columns of the 6-pixel one;
+  the font is Schumacher Clean Bold from the X11 distribution, `fw/font8x10.h`, with its
+  copyright notice). **640 sets MONO** (Brad), because 640-wide detail on a colour set
+  turns to false colour; `mode 640 colour` leaves the burst on, and `mode 320 mono` gives
+  sharp 320-wide text. `mode` alone shows the mode. It can go in AUTOEXEC.CMD.
+* A program either asks which mode is on and works in it, or sets the one it needs. When
+  it ends, the BIOS puts back the mode the `mode` command last set.
+
+How the ten things the two modes complicate were settled:
+
+1. **The same bytes mean different pictures.** The console repaints itself from its copy
+   of the text when the mode changes. The copy is 80 columns wide whatever the mode, so
+   when a program takes the screen 320 wide and gives it back, what was beyond column 53
+   is still there; a line begun again from the left in the meantime loses its old tail.
+   A program's own pictures are not converted.
+2. **Programs that draw set the mode they draw in:** `plasma` and `bmpview` call
+   `sys_video_mode(VIDEO_MODE_320)` (colour); the editor and `sstv` call the SDK's
+   `video_use_320()`, which leaves 640 but keeps monochrome as the user set it. The rule
+   has to go into the programmer's guide.
+3. **The mode lives in the BIOS:** `sys_video_mode` (45) sets it and returns the one that
+   was on; a negative argument only asks. A mode is VIDEO_MODE_HIRES and VIDEO_MODE_MONO
+   added together. Programs must not write GPIO.HIRES or GPIO.MONO themselves.
+4. **`video_info`** reports width 640 and 4 bits a pixel in the 640 mode, with 320 bytes a
+   line as before. The structure did not grow: width and bits say which mode is on.
+5. **No colour at 640.** The console shows the luminance of its two colours (15 on 1).
+   The editor runs 320 wide for now and its highlights are told apart by luminance. The
+   fault report prints through the console and so appears in whichever mode is on; that
+   has not been tried with a real fault in the 640 mode.
+6. **MONO goes with 640**, as above.
+7. **Two renderers.** A cell is 6 bytes of the page at 320 and 4 at 640, and ten lines in
+   both, so layout, scrolling, the margins and the clear are one piece of code counting in
+   bytes and lines; only drawing a glyph differs (a long and a word at 320, two words at
+   640). `sys_con_info` and `sys_con_layout` report the size and the cell in the mode in
+   use; programs must not keep them across a change. The text copy grew by 648 bytes of
+   BIOS RAM.
+8. **Everything that reads the screen.** The emulator's `--text-dump` decodes the 640
+   console too (it sees GPIO.HIRES). `--screenshot` already showed both modes. `sstv`
+   sends the page 320 wide.
+9. **BASIC,** and 640 in other programs and a drawing library: in other sessions (Brad).
+10. **The guide:** being brought up to date now.
+
+Tested: 18 host checks of the console in the 640 mode (707 in all) and
+`tests/console/run.sh`, which drives `mode`, `margin`, `hello` and the editor through the
+BIOS in the emulator (18 checks).
 
 Each item says where its details live. The findings themselves stay in those files; this one
 is the list.

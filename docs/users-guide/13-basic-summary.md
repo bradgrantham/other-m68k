@@ -1,7 +1,8 @@
 # Griffin BASIC in brief {ix="BASIC!summary"}
 
-Square brackets mark something that can be left out. A colour is a number from 0 to 255.
-Where a colour can be left out, BASIC uses the one set by `COLOR`.
+Square brackets mark something that can be left out. A color is a number from 0 to 255,
+made by `HSL` or read from the chart in appendix C. Where a color can be left out, BASIC
+uses the one set by `COLOR`, which is white until a program changes it.
 
 ## Working on a program
 
@@ -9,9 +10,9 @@ Where a colour can be left out, BASIC uses the one set by `COLOR`.
 | You type | What happens |
 |----------|--------------------|
 | `RUN` | Carries out the program |
-| `LIST [FROM][-TO]` | Shows the program, or part of it |
+| `LIST [FROM][-TO]` | Shows the program, or part of it. A whole listing is headed `REM GRIFFIN BASIC` |
 | `NEW` | Throws the program away |
-| `SAVE "NAME"` | Writes the program to a file |
+| `SAVE "NAME"` | Writes the program to a file, under the same heading line |
 | `LOAD "NAME"` | Reads a program from a file |
 | `CONT` | Carries on after `STOP` or [Ctrl]{.key} + [C]{.key} |
 | `QUIT` | Leaves BASIC |
@@ -57,7 +58,7 @@ Several statements can share a line with colons between them.
 | `a$ + b$` | Two texts joined |
 :::
 
-The sums are `+`, `-`, `*`, `/` and `^` for "to the power of". The tests are `=`, `<>`,
+The arithmetic signs are `+`, `-`, `*`, `/` and `^` for "to the power of". The tests are `=`, `<>`,
 `<`, `>`, `<=` and `>=`, joined by `AND`, `OR` and `NOT`.
 
 ## Pictures
@@ -65,22 +66,26 @@ The sums are `+`, `-`, `*`, `/` and `^` for "to the power of". The tests are `=`
 ::: {.ixrows kind=basic}
 | Statement or function | What it does |
 |----------|--------------------|
-| `CLS [colour]` | Clears the page being drawn on |
-| `COLOR colour [, background]` | Sets the drawing colour, and the colour `CLS` uses |
-| `RGB(red, green, blue)` | The nearest colour to those amounts, each from 0 to 255 |
-| `PSET x, y [, colour]` | One pixel |
-| `POINT(x, y)` | The colour of a pixel, or -1 if it is off the screen |
-| `LINE x1, y1, x2, y2 [, colour]` | A line |
-| `RECT x, y, w, h [, colour]` | The outline of a rectangle. []{.ix t="`FRECT`"}`FRECT` fills it |
-| `CIRCLE x, y, r [, colour]` | The outline of a circle. []{.ix t="`FCIRCLE`"}`FCIRCLE` fills it |
-| `GPRINT x, y, text$ [, colour]` | Text on the picture |
+| `CLS [color]` | Clears the page being drawn on |
+| `COLOR color [, background]` | Sets the drawing color, and the color `CLS` uses |
+| `HSL(hue, color, brightness)` | The number of a color: hue 0 to 7, color 1 or gray 0, brightness 0 to 15 |
+| `RGB(red, green, blue)` | The nearest color the machine has to those amounts, each from 0 to 255 |
+| `PSET x, y [, color]` | One pixel |
+| `POINT(x, y)` | The color of a pixel, or -1 if it is off the screen |
+| `LINE x1, y1, x2, y2 [, color]` | A line |
+| `RECT x, y, w, h [, color]` | The outline of a rectangle. []{.ix t="`FRECT`"}`FRECT` fills it |
+| `CIRCLE x, y, r [, color]` | The outline of a circle. []{.ix t="`FCIRCLE`"}`FCIRCLE` fills it |
+| `GPRINT x, y, text$ [, color]` | Text on the picture |
 | `SCRW` `SCRH` | The width and height of the screen: 320 and 240 |
 | `PAGE draw, show` | Which page (0 or 1) to draw on and which to show |
 | `VSYNC [n]` | Waits for the next frame, or for `n` frames |
-| `SPRITE DEFINE n, x, y, w, h [, clear]` | Takes sprite `n` (0 to 31, up to 128 by 128 pixels) from the page. Pixels of the colour `clear` are left out when it is drawn |
+| `SPRITE DEFINE n, x, y, w, h [, clear]` | Takes sprite `n` (0 to 31, up to 128 by 128 pixels) from the page. Pixels of the color `clear` are left out when it is drawn |
 | `SPRITE n, x, y` | Draws sprite `n` |
 | `TEXT` | Goes back to the text screen |
 :::
+
+The statements that draw need the 320-pixel screen. After the monitor's `mode 640` they
+stop with `NOT AVAILABLE`.
 
 ## Sound, controllers and time
 
@@ -107,16 +112,17 @@ The sums are `+`, `-`, `*`, `/` and `^` for "to the power of". The tests are `=`
 | `SYNTAX` | BASIC could not understand the line |
 | `TYPE MISMATCH` | Text where a number was wanted, or the other way round |
 | `ILLEGAL QUANTITY` | A number outside what the statement allows |
-| `DIVISION BY ZERO` | A sum divided by nothing |
+| `DIVISION BY ZERO` | A calculation divided by zero |
 | `OVERFLOW` | A number too large to hold |
 | `UNDEF'D STATEMENT` | A jump to a line that does not exist |
 | `UNDEF'D FUNCTION` | `FN` used with a name that no `DEF FN` has set up |
 | `NEXT WITHOUT FOR` `FOR WITHOUT NEXT` | The two halves of a loop do not match |
 | `RETURN WITHOUT GOSUB` | A `RETURN` was reached without a `GOSUB` |
 | `OUT OF DATA` | `READ` has used up every `DATA` value |
-| `BAD SUBSCRIPT` | A number in brackets is outside the size given in `DIM` |
+| `BAD SUBSCRIPT` | A number in parentheses is outside the size given in `DIM` |
 | `REDIM'D ARRAY` | `DIM` was used twice for the same name |
 | `OUT OF MEMORY` | The program and its variables no longer fit |
 | `STRING TOO LONG` | A text grew beyond the longest BASIC allows |
 | `CAN'T CONTINUE` | `CONT` was typed with nothing to carry on from |
 | `FILE` | A file could not be read or written |
+| `NOT AVAILABLE` | A drawing statement was used on the wide screen of `mode 640` |

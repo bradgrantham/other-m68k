@@ -388,3 +388,4 @@
 	.equ SYS_video_safe, 42
 	.equ SYS_set_video_safe, 43
 	.equ SYS_con_layout, 44
+	.equ SYS_video_mode, 45

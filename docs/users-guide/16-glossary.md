@@ -50,6 +50,10 @@ Frame
 Hex
 :   Hexadecimal: counting in sixteens, with the digits 0 to 9 and a to f.
 
+Hue
+:   The kind of color a thing has, such as green or rose, apart from how bright it is.
+    The Griffin Jr. has eight.
+
 Interrupt
 :   A signal that makes the processor set aside what it is doing to deal with something
     that cannot wait.
@@ -61,14 +65,14 @@ Monitor
 :   The part of the BIOS that prints the prompt and carries out the commands you type.
 
 NTSC
-:   The colour television system used in North America and Japan.
+:   The color television system used in North America and Japan.
 
 Page
 :   One complete picture in memory. The Griffin Jr. has two and shows one at a time.
 
 Pixel
-:   One of the small coloured squares that make up the picture. The screen is 320 pixels
-    wide and 240 high.
+:   One of the small colored squares that make up the picture. The screen is 320 pixels
+    wide and 240 high, or 640 wide after `mode 640`.
 
 Program
 :   A list of instructions for the computer.

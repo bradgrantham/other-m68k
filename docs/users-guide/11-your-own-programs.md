@@ -51,7 +51,9 @@ introduced. In C they look like ordinary functions whose names begin with `sys_`
 
 | Function | What it does |
 |----------|--------------------|
-| `sys_video_info` | Tells the program where the two pages of the picture are |
+| `sys_video_info` | Tells the program where the two pages of the picture are, and whether the screen is 320 or 640 pixels wide |
+| `sys_video_mode` | Chooses the 320 or the 640 screen, as the monitor's `mode` does |
+| `sys_video_safe` | Tells the program how much of the picture the display shows, as set by `margin` |
 | `sys_video_set_page` | Chooses the page the television shows |
 | `sys_wait_vblank` | Waits for the television to finish the current frame |
 | `sys_pollchar` | Gives a key if one has been pressed, without waiting |
@@ -61,8 +63,10 @@ introduced. In C they look like ordinary functions whose names begin with `sys_`
 | `sys_ticks` | The count of frames drawn since the machine started |
 
 To draw, a program asks `sys_video_info` for the address of a page and then writes bytes
-to it, exactly as you did by hand with `fill` in chapter 7. `plasma` is the example to
-read first: it is short, and it shows drawing, page flipping and the keyboard.
+to it, exactly as you did by hand with `fill` in chapter 7. A program that draws in color
+first asks for the 320 screen with `sys_video_mode`, in case the wide one is on, and the
+BIOS puts the user's own choice back when the program ends. `plasma` is the example to
+read first: it is short, and it shows the mode, drawing, page flipping and the keyboard.
 
 ## Trying a program without the card {ix="`srec`; `go`; emulator"}
 

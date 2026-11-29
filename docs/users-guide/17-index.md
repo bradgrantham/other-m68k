@@ -13,5 +13,8 @@ Words in `this type` are things you type: monitor commands, programs and BASIC w
   ("time", "clock"),
   ("self test", "POST"),
   ("flipping pages", "pages"),
+  ("wide screen", "`mode`"),
+  ("black and white", "`mode`"),
+  ("overscan", "margins"),
 ))
 ```

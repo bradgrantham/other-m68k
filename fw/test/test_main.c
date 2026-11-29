@@ -161,6 +161,24 @@ static int glyph_matches(int x, int y, int c, uint8_t fgc, uint8_t bgc)
     return 1;
 }
 
+/* the same for the 640-wide mode: 8x10 cells of four bits a pixel, the high nibble on the left */
+static int glyph8_matches(int x, int y, int c, unsigned fgn, unsigned bgn)
+{
+    extern const unsigned char *test_font8_row(int c, int r);
+    struct con_layout l;
+    con_get_layout(&l);
+    for (int r = 0; r < CON_FONT_H; r++) {
+        unsigned row = *test_font8_row(c, r);
+        for (int px = 0; px < 8; px++) {
+            unsigned want = (row >> (7 - px)) & 1 ? fgn : bgn;
+            int X = (int)l.x + x * 8 + px;
+            uint8_t b = fb[(l.y + y * CON_FONT_H + r) * VIDEO_BYTES_PER_LINE + X / 2];
+            if (((X & 1) ? (b & 15u) : (unsigned)(b >> 4)) != want) return 0;
+        }
+    }
+    return 1;
+}
+
 /* 1 if every pixel outside the console's cells, and outside rectangle r, is colour bgc */
 static int margins_clean(const struct video_safe *r, uint8_t bgc)
 {
@@ -268,6 +286,48 @@ static void test_console(void)
     CHECK(CON_COLS == 53 && CON_ROWS == 24 && l.x == 0 && l.y == 0);
     CHECK(glyph_matches(42, 19, 'm', 0xFF, 0x01));                 /* the text came along, cut to 43 columns */
     CHECK(margins_clean(&whole, 0x01));
+    /* ---- the 640-wide mode: 80 x 24 cells of 8 x 10, four bits a pixel; the text comes along */
+    con_set_hires(1);
+    con_get_layout(&l);
+    CHECK(CON_COLS == 80 && CON_ROWS == 24 && l.x == 0 && l.y == 0 && l.cell_width == 8 && l.cell_height == 10);
+    CHECK(glyph8_matches(42, 19, 'm', 0xF, 0x1));                  /* colours 0xFF on 0x01: luminance 15 on 1 */
+    for (size_t i = 0; i < FB_SIZE; i++) { unsigned b = fb[i]; if ((b >> 4) != 0xF && (b >> 4) != 1) { CHECK(!"640: only the two luminances"); break; } }
+    con_set_cursor(0, 2);
+    for (int i = 0; i < 80; i++) con_putc('0' + i % 10);           /* a full line of 80: the cursor parks past it */
+    con_get_cursor(&x, &y); CHECK(x == 80 && y == 2);
+    CHECK(glyph8_matches(0, 2, '0', 0xF, 0x1) && glyph8_matches(79, 2, '9', 0xF, 0x1));
+    con_putc('W'); con_get_cursor(&x, &y); CHECK(x == 1 && y == 3);   /* wraps at 80 */
+    con_set_cursor(79, 2); con_cursor_show(1);
+    CHECK(glyph8_matches(79, 2, '9', 0x1, 0xF));                   /* the cursor inverts the cell */
+    con_cursor_show(0);
+    r = (struct video_safe){ 18, 10, 302, 230 };                   /* the margin is in the page's units: 75 x 23 */
+    CHECK(con_set_safe(&r) == 0);
+    con_get_layout(&l);
+    CHECK(CON_COLS == 75 && CON_ROWS == 23 && l.x == 36 && l.y == 10 && l.cell_width == 8);
+    CHECK(glyph8_matches(74, 2, '4', 0xF, 0x1));
+    CHECK(con_set_safe(&whole) == 0);
+    /* a program takes the screen 320 wide and gives it back: what was past column 53 is
+     * hidden, not lost, except on a line that was begun again in between */
+    con_set_hires(0);
+    con_get_layout(&l);
+    CHECK(CON_COLS == 53 && l.cell_width == 6 && l.x == 0);
+    CHECK(glyph_matches(52, 2, '2', 0xFF, 0x01));
+    CHECK(margins_clean(&whole, 0x01));
+    con_set_cursor(0, 4); con_puts("far");                         /* row 4, then on to row 5 from the left */
+    con_set_cursor(60, 5);                                         /* (clamped to the 53 in use) */
+    con_set_hires(1);
+    con_set_cursor(70, 5); con_putc('T');                          /* something 80 wide on rows 5 and 6 */
+    con_set_cursor(70, 6); con_putc('U');
+    con_set_hires(0);
+    con_set_cursor(0, 4); con_puts("\nnew");                       /* row 5 begun again while 53 wide */
+    con_set_hires(1);
+    CHECK(glyph8_matches(79, 2, '9', 0xF, 0x1));                   /* still there */
+    CHECK(glyph8_matches(0, 5, 'n', 0xF, 0x1));
+    CHECK(glyph8_matches(70, 5, ' ', 0xF, 0x1));                   /* gone with the old line */
+    CHECK(glyph8_matches(70, 6, 'U', 0xF, 0x1));                   /* row 6 was not touched */
+    con_set_hires(0);
+    con_get_layout(&l);
+    CHECK(CON_COLS == 53 && CON_ROWS == 24 && l.x == 0 && l.y == 0);
     con_set_colors(0xE0, 0x00);
     con_set_cursor(0, 0); con_putc('R');
     CHECK(glyph_matches(0, 0, 'R', 0xE0, 0x00));

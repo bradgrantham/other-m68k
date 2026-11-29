@@ -11,7 +11,7 @@ not touch it, and your files there are safe.
 You need the new BIOS as a file, usually named `ROM.BIN`, which is exactly 256 KB long.
 Copy it to the SD card on another computer.
 
-Type `info` and note the version on the first line, so that you can tell afterwards that
+Type `info` and note the version on the first line, so that you can tell afterward that
 the update took.
 
 Use a power supply you trust. The one thing that can spoil an update is losing power
@@ -43,7 +43,7 @@ are built along with `ROM.BIN`.
 
 ## Starting drive C: afresh {ix="drive C:!erasing"}
 
-`format C:` erases everything on drive C: and leaves it empty. It asks first. Afterwards,
+`format C:` erases everything on drive C: and leaves it empty. It asks first. Afterward,
 copy back what you want from the SD card:
 
 ```

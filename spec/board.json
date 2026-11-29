@@ -69,7 +69,7 @@
     "t_sector_erase_ms": 25,
     "t_chip_erase_ms": 100,
     "desc": "Both chips see the same command sequence because every command is issued as a WORD write with the byte repeated in both halves: chip byte address N is CPU address ROM_BASE + 2N, so the JEDEC unlock addresses 0x5555/0x2AAA become FLASH_CMD1 = ROM_BASE + 0xAAAA and FLASH_CMD2 = ROM_BASE + 0x5554. Program a word: 0xAAAA->CMD1, 0x5555->CMD2, 0xA0A0->CMD1, data->address, then poll until a read returns the data (each byte shows toggling DQ6 / inverted DQ7 while busy; at most 20 us). Erase the 8 KB (CPU view) sector holding address X: 0xAAAA->CMD1, 0x5555->CMD2, 0x8080->CMD1, 0xAAAA->CMD1, 0x5555->CMD2, 0x3030->X, poll until 0xFFFF (at most 25 ms). ID: 0xAAAA->CMD1, 0x5555->CMD2, 0x9090->CMD1; read ROM_BASE -> 0xBFBF, ROM_BASE+2 -> 0xB7B7; 0xF0F0 anywhere exits. Programming only clears bits: erase first. The chips cannot be read (code cannot run from them) while an operation is in progress, so the routine that issues commands runs from RAM with interrupts masked; the NMI button must not be pressed meanwhile. Only word writes are used; a byte write would present the same byte to both chips (the 68000 duplicates write data on both bus halves) and is not part of the protocol.",
-    "volume_desc": "Drive C: is a FAT12 volume (512-byte sectors, 1536 of them, 4 KB clusters, two FATs, 224 root entries, data aligned to the 8 KB erase sector) in the window at ROM_BASE + FLASH_VOL_OFFSET. The BIOS reads it directly from the flash and writes it through an 8 KB erase-sector cache: a sector write loads the enclosing erase sector into RAM, patches it and, when the cache must move or the file is synced/closed, erases and reprograms the whole 8 KB from a RAM-resident routine with interrupts masked (about 100 ms by the data sheet: erase up to 25 ms plus 4096 word programs of up to 20 us; the emulator's model takes about 150 ms; the routine counts the VBLANK flags it sees meanwhile so the tick counter and the clock stay right, but serial receive bytes beyond the DUART's 3-byte FIFO are lost and audio repeats its last pattern). The volume lives in its own erase sectors, so the monitor's `flash` command, which rewrites only the first ROM_IMAGE_SIZE bytes, leaves it intact, and programming the chips in the TL866 from rom_even.bin/rom_odd.bin (built from fw/build/flash.img = BIOS image + volume image) installs both. The emulator's --rom-save keeps writes across runs. The monitor's `format C:` recreates an empty volume."
+    "volume_desc": "Drive C: is a FAT12 volume (512-byte sectors, 1536 of them, 4 KB clusters, two FATs, 224 root entries, data aligned to the 8 KB erase sector) in the window at ROM_BASE + FLASH_VOL_OFFSET. The BIOS reads it directly from the flash and writes it through an 8 KB erase-sector cache: a sector write loads the enclosing erase sector into RAM, patches it and, when the cache must move or the file is synced/closed, erases and reprograms the whole 8 KB from a RAM-resident routine with interrupts masked (about 100 ms by the data sheet: erase up to 25 ms plus 4096 word programs of up to 20 us; the emulator's model takes about 150 ms; the routine counts the VBLANK flags it sees meanwhile so the tick counter and the clock stay right, but serial receive bytes beyond the DUART's 3-byte FIFO are lost and audio repeats its last sample). The volume lives in its own erase sectors, so the monitor's `flash` command, which rewrites only the first ROM_IMAGE_SIZE bytes, leaves it intact, and programming the chips in the TL866 from rom_even.bin/rom_odd.bin (built from fw/build/flash.img = BIOS image + volume image) installs both. The emulator's --rom-save keeps writes across runs. The monitor's `format C:` recreates an empty volume."
   },
   "ram_layout": [
     {
@@ -117,7 +117,7 @@
       "bottom": 0,
       "min_width": 242,
       "min_height": 200,
-      "desc": "The part of the page the display in use shows, as margins at the four edges. A display hides some of the picture and only the person in front of it can see how much, so this is a setting: the numbers here are what the BIOS starts with (the whole page), the monitor's `margin` command changes them (put it in AUTOEXEC.CMD to keep them), and sys_set_video_safe is the call behind it. Units are those of the 320 x 240 page whatever the video mode: 1/320 of the picture's width and 1/240 of its height, which are pixels and lines in the 320-wide mode. Any values are accepted that leave min_width by min_height (40 columns and 20 rows of text). The BIOS console takes as many whole 6 x 10 cells as fit in the rectangle and centres them in it (its left edge on an even pixel, because it writes words; rounded towards the left where that stays inside), fills the rest of the page with its background colour, and tells programs where its cells are with sys_con_layout. Programs that draw read the rectangle with sys_video_safe when they start."
+      "desc": "The part of the page the display in use shows, as margins at the four edges. A display hides some of the picture and only the person in front of it can see how much, so this is a setting: the numbers here are what the BIOS starts with (the whole page), the monitor's `margin` command changes them (put it in AUTOEXEC.CMD to keep them), and sys_set_video_safe is the call behind it. Units are those of the 320 x 240 page whatever the video mode: 1/320 of the picture's width and 1/240 of its height, which are pixels and lines in the 320-wide mode. Any values are accepted that leave min_width by min_height (40 columns and 20 rows of text). The BIOS console takes as many whole 6 x 10 cells as fit in the rectangle and centres them in it (its left edge on an even pixel, because it writes words; rounded towards the left where that stays inside), fills the rest of the page with its background colour, and tells programs where its cells are with sys_con_layout. In the 640-wide mode the cells are 8 x 10 pixels, which is 4 bytes of the page, so the same rectangle holds 80 columns where it held 53. Programs that draw read the rectangle with sys_video_safe when they start."
     },
     "pages": [
       "0x0ED400",
@@ -1109,7 +1109,7 @@
           "info"
         ]
       ],
-      "desc": "Fill in framebuffer geometry, page addresses and current page."
+      "desc": "Fill in framebuffer geometry, page addresses and current page, for the video mode in use: width 320, bpp 8 (a byte a pixel: hue, saturation, luminance) or, in the 640-wide mode, width 640, bpp 4 (a byte is two pixels of luminance, the high nibble on the left). bytes_per_line is 320 and height 240 in both. A program that writes the frame buffer either sets the mode it needs with sys_video_mode or reads this and works in what it finds; the mode can only change under a running program if the program changes it."
     },
     {
       "num": 10,
@@ -1578,6 +1578,18 @@
         ]
       ],
       "desc": "Where the console's cells are on the page: x and y of the top left pixel of cell (0, 0), and the width and height of a cell, in pixels of the video mode in use (6 x 10 in the 320-wide mode). With sys_con_info's columns and rows this is all a program needs to draw text of its own in the console's place, as the editor does. x is even."
+    },
+    {
+      "num": 45,
+      "name": "video_mode",
+      "ret": "int",
+      "args": [
+        [
+          "int",
+          "mode"
+        ]
+      ],
+      "desc": "Set the video mode and return the one that was on; a negative mode changes nothing and only asks. A mode is VIDEO_MODE_HIRES (640 pixels a line, four bits each, luminance only) and VIDEO_MODE_MONO (no colour burst and no chroma) added together: VIDEO_MODE_320 is 0, the colour mode the machine starts in, and VIDEO_MODE_640 is both, because 640-wide detail on a colour set turns to false colour. HIRES without MONO is allowed. The BIOS keeps the mode (GPIO is write-only and shared, so a program must not write GPIO.HIRES or GPIO.MONO itself). The console lays itself out for the new mode and repaints its text: 53 x 24 cells of 6 x 10 at 320, 80 x 24 cells of 8 x 10 at 640 (fewer with a margin set). The contents of the pages are not converted: the same bytes mean a different picture, so a program that draws clears or redraws after a change. When a program ends, the mode goes back to the one the monitor's `mode` command last set. E_INVAL for a mode with other bits."
     }
   ],
   "abi": {
@@ -1731,6 +1743,10 @@
       "ATTR_READONLY": 2,
       "ATTR_HIDDEN": 4,
       "VIDEO_STD_NTSC": 0,
+      "VIDEO_MODE_HIRES": 1,
+      "VIDEO_MODE_MONO": 2,
+      "VIDEO_MODE_320": 0,
+      "VIDEO_MODE_640": 3,
       "E_NOENT": -2,
       "E_ACCES": -13,
       "E_FAULT": -14,

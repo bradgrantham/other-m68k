@@ -95,10 +95,11 @@ int kbd_send(uint8_t b);                /* 1 = clocked in and acknowledged; mask
 void kbd_service(void);                 /* once a frame, from the VBLANK interrupt */
 extern uint32_t kbd_bat_answered, kbd_send_failures;
 
-/* ---- console.c: 53x24 text on a 320x240 page (one byte a pixel), 6x10 font ---- */
+/* ---- console.c: text on a page, 53x24 in a 6x10 font at 320 wide, 80x24 in an 8x10 font at 640 ---- */
 #define CON_FONT_W 6
 #define CON_FONT_H 10
-#define CON_MAX_COLS (VIDEO_WIDTH / CON_FONT_W)     /* 53 x 24: the whole page */
+#define CON_HIRES_FONT_W 8
+#define CON_MAX_COLS (VIDEO_HIRES_WIDTH / CON_HIRES_FONT_W)     /* 80 x 24: the whole page, 640 wide */
 #define CON_MAX_ROWS (VIDEO_HEIGHT / CON_FONT_H)
 #define CON_COLS con_cols()             /* the cells in use: fewer when the display hides an edge (con_set_safe) */
 #define CON_ROWS con_rows()
@@ -107,6 +108,7 @@ int con_rows(void);
 void con_get_safe(struct video_safe *r);         /* the part of the page the display shows */
 int con_set_safe(const struct video_safe *r);    /* 0, or -1 for a rectangle off the page or too small */
 void con_get_layout(struct con_layout *l);       /* where cell (0, 0) is, and the size of a cell */
+void con_set_hires(int on);                      /* the video mode became 640 wide, or 320 */
 void con_init(uint8_t *fb);
 void con_clear(void);
 void con_putc(int c);
@@ -186,6 +188,9 @@ void syscall_dispatch(struct trap_frame *f);
 void user_cleanup(void);                /* restore BIOS state after a user program */
 extern uint32_t video_standard;         /* VIDEO_STD_NTSC, the only one */
 extern uint32_t video_page;             /* displayed page */
+extern uint32_t video_mode;             /* VIDEO_MODE_HIRES | VIDEO_MODE_MONO in use */
+extern uint32_t video_mode_shell;       /* the mode the monitor's `mode` set: put back when a program ends */
+int video_set_mode(int mode);           /* GPIO and the console; 0 or E_INVAL */
 
 /* ---- monitor.c ---- */
 void monitor_main(void) __attribute__((noreturn));
@@ -201,8 +206,9 @@ extern uint32_t last_entry;             /* default address for `go` */
 extern uint16_t post_rom_sum;           /* 16-bit word sum from POST (0 = good) */
 void bios_main(void);
 void print_banner(void);             /* power-on: name, available RAM */
-void print_ident(void);              /* `info`: firmware version, ROM sum, sizes, video standard, baud */
 void putchar_both(int c);               /* console, plus serial while console_serial is set */
+extern int more_active;                 /* monitor.c: a listing command is printing */
+int more_filter(int c);                 /* 1 = do not print c (the user stopped the listing) */
 extern int console_serial;              /* 1 during POST/banner, 0 after: serial A belongs to programs */
 
 #ifdef __cplusplus

@@ -15,8 +15,21 @@ Type `help` and press [Enter]{.key}.
 ```{.screen session=help}
 ```
 
-This is the whole list, squeezed to fit on one screen. There is no need to learn it now,
-because this chapter and the ones after it go through the commands a few at a time.
+Each line is a group of commands, with the name of the group at the left. There is no need
+to learn them now, because this chapter and the ones after it go through the commands a
+few at a time.
+
+`help` can tell you more. Follow it with the name of a group and it lists that group with
+a few words about each command; follow it with a command and it tells you about that one.
+
+```{.screen session=help_files}
+```
+
+In these lines a word in capitals stands for something you supply, such as the name of a
+file, and square brackets mark a part you can leave out.
+
+Some commands print more lines than the screen can hold. When that happens the list stops
+after each screenful and waits. Press any key to see more, or [ESC]{.key} to stop.
 
 Capital and small letters are the same to the monitor, so `HELP`, `help` and `Help` all
 work. The same goes for the names of programs and files.
@@ -25,6 +38,10 @@ If you type something the monitor does not know, it says so and nothing else hap
 
 ```{.screen session=unknown}
 ```
+
+The second line of the answer is a reminder that a word which is not a command may still
+be the name of a program or a script, and it lists the three places where the monitor
+looked for one. Later sections of this chapter explain both.
 
 You cannot harm the Griffin Jr. by typing. Only three commands can erase what is stored on
 a drive or in the ROM, which are `del`, `format` and `flash`, and the last two ask before
@@ -65,7 +82,8 @@ makes hex the easiest way to write down what is inside the machine.
 
 It makes no difference for `led`, because 0 to 3 are the same either way. It will matter
 later in this chapter, where `20` means thirty-two. Counters meant for people, such as
-`ticks` and the file sizes in a listing, are printed in ordinary decimal.
+`ticks` and the file sizes in a listing, are printed in ordinary decimal, and the `date`
+and `margin` commands take ordinary decimal numbers too.
 :::
 
 []{.ix t="`cls`; `info`"}Two more commands are useful right away. `cls` clears the screen, and `info` prints the
@@ -74,10 +92,13 @@ facts that identify your machine.
 ```{.screen session=info}
 ```
 
-The first line gives the version of the BIOS. The second gives the size of the BIOS and
-the result of the check on it, then the size of drive C: and the size of the RAM. The
-third says that the picture is NTSC and that serial port A is set to 38400 baud. The lines
-after that will mean more once you have read chapter 10.
+The first line gives the version of the BIOS. Each line after it names one thing and says
+how it stands: the ROM and the result of the check on it, the memory and how much of it
+programs can use, the two drives, the screen and its margins (both are explained later in
+this chapter), the clock, serial port A and the keyboard.
+
+`info hw` prints a second list instead, of registers and counters. It will mean more once
+you have read chapter 10.
 
 ## Typing and fixing mistakes {ix="keys!at the prompt; `history`; Tab key; ESC key!at the prompt"}
 
@@ -95,7 +116,7 @@ like before then.
 | [Ctrl]{.key} + [W]{.key} | Rub out the word before the cursor |
 | [↑]{.key} [↓]{.key} | Bring back lines you typed earlier |
 | [Tab]{.key} | Finish the word for you |
-| [ESC]{.key} | Stop a long listing or a file copy |
+| [ESC]{.key} | Stop a long listing or a file copy. At a pause in a listing, any other key goes on |
 
 The monitor remembers the last 32 lines you typed. Press [↑]{.key} to step back through
 them, change one if you like, and press [Enter]{.key} to use it again. If you want to see
@@ -264,7 +285,81 @@ leaves it alone. `date` followed by a date and a time sets the clock in one step
 uses the 24-hour clock, so half past two in the afternoon is `14:30`.
 
 If you never set the clock, the machine still works, but every file it writes is stamped
-1 January 2026.
+January 1, 2026.
+
+## Setting up the screen {ix="screen!setting up; television!fitting the picture to"}
+
+Two commands fit the screen to your television and to your taste. One changes the size of
+the text, and the other keeps the text away from the edges of the picture that your set
+hides. Both settings are forgotten at a reset, but the section on `AUTOEXEC.CMD` later in
+this chapter shows how to have them made again every time the machine starts.
+
+### Wide text {ix="`mode`; 80 columns; columns of text; text!53 or 80 columns; screen!640 wide; colors!switching off"}
+
+The screen you have used so far holds 53 characters on a line, in white on blue. The
+command `mode 640` changes it to 80 characters on a line, and `mode 320` changes it back.
+
+```{.screen session=mode}
+```
+
+![The wide screen after `mode 640`, `help`, `help files` and `dir`.](shots/mode640.png){width=86%}
+
+In the wide mode the Griffin Jr. draws 640 pixels across the screen where it normally draws
+320, so there is room for 80 narrower letters. The price is color. A television cannot
+show color in detail that fine, so the wide screen is black, white and grays. When you
+change from one mode to the other, everything on the screen is drawn again in the new
+size and nothing is lost.
+
+Eighty columns want a sharp picture. A black-and-white monitor shows them well, and so
+does a set connected through the S-video socket. An ordinary television connected to the
+yellow video socket may blur the narrow letters into one another, and there 53 columns is
+the better choice.
+
+`mode` takes a second word when you want something other than the usual pairing:
+
+| Command | What you get |
+|----------|--------------------|
+| `mode 320` | 53 columns in color. This is how the machine starts |
+| `mode 640` | 80 columns in black and white |
+| `mode 320 mono` | 53 columns in black and white. With the color switched off, a television stops putting colored fringes on the letters, and the text looks sharper |
+| `mode 640 color` | 80 columns with the color left on. A color television turns letters this fine into bands of false color |
+| `mode` | Shows which mode is on |
+
+Programs that draw in color, such as `plasma` and `bmpview`, need the 320-pixel screen.
+They switch to it by themselves, and when they end the Griffin Jr. puts back the mode you
+chose. The one exception is BASIC, which chapter 6 explains.
+
+### Margins {ix="`margin`; margins; television!edges of the picture; screen!edges cut off"}
+
+A television does not show quite all of the picture it is sent. A little at each edge
+falls outside the visible part of the screen, and some sets lose more than others. If the
+first letters of every line are missing, or the top line is out of sight, tell the Griffin
+Jr. how much your set hides and it will keep its text inside what you can see.
+
+```{.screen session=margin}
+```
+
+`margin` takes four numbers: how many pixels to stay clear of at the left, the top, the
+right and the bottom. They are ordinary decimal numbers, and they count pixels of the 320
+by 240 picture whichever mode is on. The reply tells you how much of the picture is left
+and how many columns and lines of text fit into it. The wide screen gives up columns to
+the same margins, and with these it has 74.
+
+![The screen after `margin 18 10 6 8` and `dir`. On a television that needs these margins, the blue border is the part you cannot see.](shots/margin_dir.png){width=62%}
+
+To find the numbers for your set, start with a guess and correct it. A character is 6
+pixels wide and a line of text is 10 pixels high, so if three letters are missing from the
+start of each line, the left margin wants to be about 18. Type `dir` or `help` to put text
+right across and down the screen, and adjust the four numbers until all of it shows. The
+text is drawn again in its new place each time, so nothing is lost while you experiment.
+
+`margin` by itself shows the setting, and `margin 0 0 0 0` goes back to using the whole
+picture. The monitor refuses margins so large that fewer than 40 columns and 20 lines of
+text would be left.
+
+The editor and `bmpview` keep inside the margins as well. A program that fills the screen
+from edge to edge, such as `plasma` or a drawing made in BASIC, still fills it, and loses
+its edges as any television picture does.
 
 ## Scripts {ix="scripts; CMD file (`.CMD`); `echo`"}
 
@@ -295,6 +390,8 @@ Here are some things you might put in your own:
 
 - `date`, so that the Griffin Jr. asks you for the date and time whenever it starts.
 - `D:`, so that you start on the SD card.
+- A `margin` line with the numbers that suit your television, or `mode 640` if you prefer
+  the wide screen, so that the screen is set up the same way every time.
 - The name of a program, so that it runs at once. A Griffin Jr. that starts straight into
   a game or a slide show is one line away.
 
@@ -336,26 +433,26 @@ spell out what was written.
 ### Painting with numbers {ix="`fill`; pixels"}
 
 The picture on the screen is made of tiny squares called pixels, and it is stored in RAM
-with one byte for each pixel. If you change a byte, a pixel changes colour. The `fill` command writes the same byte to a whole range of
+with one byte for each pixel. If you change a byte, a pixel changes color. The `fill` command writes the same byte to a whole range of
 addresses, which makes it a paintbrush.
 
 ::: try
 Type `cls`, then these two lines:
 
 ```
-fill f5100 1900 e0
-fill f6a00 1900 1c
+fill f5100 1900 fa
+fill f6a00 1900 38
 ```
 
-A red stripe and a green stripe appear across the middle of the screen.
+An orange stripe and a green stripe appear across the middle of the screen.
 :::
 
 ![Two `fill` commands, writing straight into the picture.](shots/paint.png){width=62%}
 
 The first number is the address to start at, the second is how many bytes to fill and the
 third is the byte to write. Hex `1900` bytes is 6,400 pixels, which is 20 rows of 320. The
-byte `e0` is bright red and `1c` is bright green. Try `03` for blue and `ff` for white.
-Chapter 7 explains how a byte becomes a colour, and `cls` wipes the stripes away when you
+byte `fa` is a bright orange and `38` is green. Try `7a` for sky blue and `0f` for white.
+Chapter 7 explains how a byte becomes a color, and `cls` wipes the stripes away when you
 have finished.
 
 ::: careful
@@ -399,7 +496,7 @@ tell you where the program was when you stopped it.
 
 | Command | What it does |
 |----------|--------------------|
-| `help` | Lists the commands |
+| `help` | Lists the commands in groups. `help files` lists one group, `help copy` explains one command |
 | `cls` | Clears the screen |
 | `C:` `D:` | Goes to that drive |
 | `dir` | Lists files. `dir D:` lists another place, `dir *.TXT` lists matching names |
@@ -410,12 +507,14 @@ tell you where the program was when you stopped it.
 | `ren OLD NEW` | Renames or moves a file |
 | `del NAME` | Deletes files |
 | `date` | Shows or sets the clock |
+| `mode 320` `mode 640` | Chooses 53 columns in color or 80 in black and white |
+| `margin L T R B` | Keeps the text clear of the edges your television hides |
 | `NAME` | Runs the program `NAME.ELF` or the script `NAME.CMD` |
 | `history` | Lists the lines you have typed |
 | `beep` | Plays a short tone |
 | `led N` | Switches the green lights, `0` to `3` |
 | `ticks` | Prints the frame counter |
-| `info` | Prints the facts that identify the machine |
+| `info` | Prints what the machine is and how it is set up |
 | `md ADDRESS LENGTH` | Shows memory |
 | `mb ADDRESS BYTES` | Changes memory |
 | `fill ADDRESS LENGTH BYTE` | Fills memory with one byte |

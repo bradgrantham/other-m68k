@@ -1,4 +1,4 @@
-/* video.c: video_safe_pixels (video.h). */
+/* video.c: video_safe_pixels and video_use_320 (video.h). */
 #include "syscalls.h"
 #include "hw.h"
 #include "video.h"
@@ -18,4 +18,11 @@ int video_safe_pixels(struct video_safe *r)
     r->width = x1 - r->x;
     r->height = y1 - r->y;
     return 0;
+}
+
+int video_use_320(void)
+{
+    int m = sys_video_mode(-1);
+    if (m >= 0 && (m & VIDEO_MODE_HIRES)) sys_video_mode(m & ~VIDEO_MODE_HIRES);
+    return m;
 }

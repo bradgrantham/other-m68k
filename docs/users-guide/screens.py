@@ -2,8 +2,9 @@
 """Capture the screens the user's guide shows by running them in the emulator.
 
 sessions.json maps a name to what is typed on the keyboard.  For each session this
-writes build/screens/NAME.txt (the 53x24 console text, trimmed) and, when the session
-asks for it, build/shots/NAME.png (the 320x240 picture, doubled).  The chapters refer
+writes build/screens/NAME.txt (the console text, trimmed: 53 columns, or 80 after `mode 640`)
+and, when the session asks for it, build/shots/NAME.png (the picture the display shows at the
+end, 640x480).  The chapters refer
 to the sessions by name, so a firmware or program change shows up in the guide at the
 next build instead of leaving a stale listing behind.
 
@@ -13,8 +14,11 @@ Session fields:
   delay    frames to wait before typing; default 350 (the power-on test takes ~250)
   sd       true: fit the guide's SD card (the files in card/) as drive D:
   start    drop the screen lines before the first line that starts with this text
-  shot     true: also save the picture
-  page     which framebuffer page the picture is read from (0 or 1); default 0
+  expect   text that must be somewhere on the screen at the end, or the capture stops with
+           an error (for a session whose outcome a firmware change can alter)
+  shot     true: also save the picture: the last frame as the emulator shows it
+           (--screenshot), so its colors are the emulator's (generated/palette.h), whichever
+           page and mode are on
   joy, paddle   passed to the emulator's --joy / --paddle
   serial   text sent into serial port A (\\n = CR), 100 frames after the typing starts
 
@@ -22,14 +26,13 @@ The card also gets two files made here, so that no binary sits in the repository
 SUNSET.BMP (a 320x240 picture for bmpview and sstv) and CHIME.PCM (two seconds of sound
 for sdplay).
 """
-import json, os, re, shutil, subprocess, sys
+import json, os, shutil, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOP = os.path.normpath(os.path.join(HERE, "..", ".."))
 EMU = os.path.join(TOP, "emu", "build", "m68k-emu")
 ROM = os.path.join(TOP, "fw", "build", "flash.img")
 BUILD = os.path.join(HERE, "build")
-PAGES = {0: 0x0ED400, 1: 0x0DA800}          # spec/board.json video.pages
 W, H = 320, 240
 
 
@@ -59,7 +62,7 @@ def make_media(dirname):
             d.line((230 - w, y, 230 + w, y), fill=(255, 220, 150))
     im.save(os.path.join(dirname, "SUNSET.BMP"))
 
-    rate, pcm = 15707, bytearray()                      # one sample per video line (NTSC)
+    rate, pcm = 15700, bytearray()                      # one sample per video line
     for i, hz in enumerate((523.25, 659.25, 783.99, 1046.5)):       # C E G C, half a second each
         for n in range(rate // 2):
             env = math.exp(-5.0 * n / rate)
@@ -90,11 +93,13 @@ def make_card(path):
                            check=True, env=env)
 
 
-def save_png(data, path):
+def save_png(ppm, path):
+    """The emulator's screenshot is 640x240 (a pixel of the 320-wide mode is two columns);
+    each line is doubled so that the picture has the screen's shape."""
     from PIL import Image
-    im = Image.new("RGB", (W, H))
-    im.putdata([((b >> 5) * 255 // 7, ((b >> 2) & 7) * 255 // 7, (b & 3) * 255 // 3)
-                for b in data])
+    im = Image.open(ppm).convert("RGB")
+    if im.size != (W * 2, H):
+        sys.exit("screens.py: %s is %dx%d, not %dx%d" % (ppm, im.size[0], im.size[1], W * 2, H))
     im.resize((W * 2, H * 2), Image.NEAREST).save(path)
 
 
@@ -116,17 +121,23 @@ def run(name, s, card):
     if s.get("serial"):
         cmd += ["--serial-type", s["serial"].replace("\n", "\\n"),
                 "--serial-type-delay", str(s.get("delay", 350) + 100)]
+    ppm = os.path.join(BUILD, "shots", name + ".ppm")
     if s.get("shot"):
-        cmd += ["--dump-mem", "0x%X" % PAGES[s.get("page", 0)], str(W * H)]
-    r = subprocess.run(cmd, check=True, capture_output=True)
-    out = (r.stdout + r.stderr).decode("latin-1")       # the memory dump goes to stderr
+        cmd += ["--screenshot", ppm]
+    subprocess.run(cmd, check=True, capture_output=True)
 
     lines = [l.rstrip() for l in open(text, encoding="latin-1").read().split("\n")]
+    # With a margin set the dump is the whole page's cells and the text sits in from the left:
+    # take the common indent off, so that the screen in the guide starts at its own edge.
+    indent = min((len(l) - len(l.lstrip()) for l in lines if l), default=0)
+    lines = [l[indent:] for l in lines]
     if "start" in s:
         hits = [i for i, l in enumerate(lines) if l.startswith(s["start"])]
         if not hits:
             sys.exit("screens.py: session %s: no screen line starts with %r" % (name, s["start"]))
         lines = lines[hits[0]:]
+    if "expect" in s and not any(s["expect"] in l for l in lines):
+        sys.exit("screens.py: session %s: %r is not on the screen" % (name, s["expect"]))
     while lines and not lines[-1]:
         lines.pop()
     while lines and not lines[0]:
@@ -134,13 +145,8 @@ def run(name, s, card):
     open(text, "w").write("\n".join(lines) + "\n")
 
     if s.get("shot"):
-        data = bytearray()
-        for l in out.split("\n"):
-            if re.match(r"^[0-9A-F]{6}: ", l):
-                data += bytes.fromhex(l[8:56].replace(" ", ""))
-        if len(data) != W * H:
-            sys.exit("screens.py: session %s: picture dump is %d bytes" % (name, len(data)))
-        save_png(data, os.path.join(BUILD, "shots", name + ".png"))
+        save_png(ppm, os.path.join(BUILD, "shots", name + ".png"))
+        os.remove(ppm)
 
 
 def main():

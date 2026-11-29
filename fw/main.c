@@ -9,6 +9,7 @@ int console_serial = 1;             /* mirror the console to DUART A: only until
 
 void putchar_both(int c)
 {
+    if (more_active && more_filter(c)) return;      /* the monitor's pause at each screenful */
     con_putc(c);
     if (!console_serial) return;
     if (c == '\n') serial_putc('\r');
@@ -16,22 +17,13 @@ void putchar_both(int c)
 }
 
 /* What the machine says at power-on: its name and the RAM a program can have. A bad ROM
- * sum is the one thing worth a third line; everything else is in print_ident (`info`). */
+ * sum is the one thing worth a third line; everything else is in the monitor's `info`. */
 void print_banner(void)
 {
     kprintf("%s\n%uK RAM available\n", BOARD_NAME, (unsigned)(USER_SIZE / 1024));
     if (post_rom_sum != 0) kprintf("ROM BAD: type info\n");
 }
 
-/* The identifying data, for the monitor's `info`. */
-void print_ident(void)
-{
-    uint16_t stored = *(volatile uint16_t *)(ROM_BASE + ROM_IMAGE_SIZE - 2);
-    kprintf("%s BIOS %s\n", BOARD_NAME, FW_VERSION);
-    kprintf("ROM %uK sum %04x (%s) C: %uK RAM %uK\n", (unsigned)(ROM_IMAGE_SIZE / 1024), stored,
-            post_rom_sum == 0 ? "ok" : "BAD", (unsigned)(FLASH_VOL_SIZE / 1024), (unsigned)(RAM_SIZE / 1024));
-    kprintf("NTSC  DUART %u 8N1\n", (unsigned)SERIAL_BAUD);
-}
 
 void bios_main(void)
 {

@@ -74,7 +74,7 @@ int main(int argc, char **argv)
 
     uint32_t ideal_ms = (uint32_t)((uint64_t)bytes * 1000 / line_hz);
     uint32_t took_ms = ticks * 1000 / tps;
-    printf("%lu bytes, ideal %lu ms, took %lu ms (%s%lu ms), %lu%% of the time waiting in audio_next\n",
+    printf("%lu bytes, ideal %lu ms, took %lu ms (%s%lu ms)\n%lu%% of the time waiting in audio_next\n",
            (unsigned long)bytes, (unsigned long)ideal_ms, (unsigned long)took_ms,
            took_ms >= ideal_ms ? "+" : "-",
            (unsigned long)(took_ms >= ideal_ms ? took_ms - ideal_ms : ideal_ms - took_ms),

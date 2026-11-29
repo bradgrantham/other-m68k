@@ -20,6 +20,10 @@
   "keys": "info\n",
   "start": "C:/> info"
  },
+ "help_files": {
+  "keys": "help files\nhelp copy\n",
+  "start": "C:/> help files"
+ },
  "dir": {
   "keys": "dir\n",
   "start": "C:/> dir"
@@ -61,6 +65,22 @@
   "keys": "frog\nhelo\n",
   "start": "C:/> frog"
  },
+ "mode": {
+  "keys": "mode\nmode 640\nmode 320\n",
+  "start": "C:/> mode"
+ },
+ "mode640": {
+  "keys": "mode 640\nhelp\nhelp files\ndir\n",
+  "shot": true
+ },
+ "margin": {
+  "keys": "margin\nmargin 18 10 6 8\n",
+  "start": "C:/> margin"
+ },
+ "margin_dir": {
+  "keys": "margin 18 10 6 8\ndir\n",
+  "shot": true
+ },
  "history": {
   "keys": "beep\nticks\nhistory\n",
   "start": "C:/> history"
@@ -85,7 +105,7 @@
   "start": "C:/> md"
  },
  "paint": {
-  "keys": "cls\nfill f5100 1900 e0\nfill f6a00 1900 1c\n",
+  "keys": "cls\nfill f5100 1900 fa\nfill f6a00 1900 38\n",
   "shot": true
  },
  "fault": {
@@ -95,14 +115,12 @@
  "plasma": {
   "keys": "plasma\n",
   "shot": true,
-  "page": 1,
   "frames": 700
  },
  "bmpview": {
   "keys": "bmpview D:SUNSET.BMP\n",
   "sd": true,
   "shot": true,
-  "page": 1,
   "frames": 1500
  },
  "tune": {
@@ -111,7 +129,7 @@
   "start": "C:/> tune"
  },
  "sdplay": {
-  "keys": "sdplay -pcm D:CHIME.PCM\n",
+  "keys": "sdplay D:CHIME.PCM\n",
   "sd": true,
   "frames": 1200,
   "start": "C:/> sdplay"
@@ -135,7 +153,7 @@
   "start": "C:/> term"
  },
  "abench": {
-  "keys": "abench\n",
+  "keys": "mode 640\nabench\n",
   "frames": 2500,
   "start": "C:/> abench"
  },
@@ -148,30 +166,27 @@
   "keys": "sstv D:SUNSET.BMP\n",
   "sd": true,
   "shot": true,
-  "page": 1,
   "frames": 1600
  },
  "b_scene": {
   "keys": "basic D:SCENE.BAS\n",
   "sd": true,
   "shot": true,
-  "frames": 1500,
-  "page": 1
+  "frames": 1500
  },
  "b_ball": {
+  "note": "The emulator stops at the end of a frame, when the program has just begun to rub the ball out (it shows with its middle row missing). The ball is whole only in the two frames after a bounce, while the note slows the loop: 655 is the bounce off the bottom edge. Look at the picture after a firmware or BASIC change.",
   "keys": "basic D:BALL.BAS\n",
   "sd": true,
   "shot": true,
-  "frames": 777,
-  "page": 1
+  "frames": 655
  },
  "b_sketch": {
   "keys": "basic D:SKETCH.BAS\n",
   "sd": true,
   "shot": true,
   "frames": 900,
-  "joy": "right,down",
-  "page": 1
+  "joy": "right,down,fire"
  },
  "b_song": {
   "keys": "basic D:SONG.BAS\n",
@@ -180,23 +195,30 @@
   "start": "C:/> basic"
  },
  "b_catch": {
+  "note": "As b_ball: the basket and star are whole only while a sound is playing. 604 is just after the first miss (frames 586 to 604). Look at the picture after a firmware or BASIC change.",
   "keys": "basic D:CATCH.BAS\n",
   "sd": true,
   "shot": true,
-  "frames": 560,
-  "paddle": "500,0",
-  "page": 1
+  "frames": 604,
+  "paddle": "500,0"
  },
  "b_guess": {
-  "keys": "basic D:GUESS.BAS\n12\n6\n3\n1\n",
+  "note": "RANDOMIZE takes its seed from the time since start-up, so the number (57 here) moves when the firmware or BASIC changes how long loading takes; the pauses keep it from depending on the guesses. If the capture stops for want of 'You got it', find the new number and change the guesses.",
+  "keys": "basic D:GUESS.BAS\n\\p\\p\\p\\p\\p\\p\\p\\p50\n75\n62\n56\n59\n57\n",
   "sd": true,
-  "frames": 1200,
-  "start": "C:/> basic"
+  "frames": 1500,
+  "start": "C:/> basic",
+  "expect": "You got it in"
  },
  "b_direct": {
   "keys": "basic\nprint 2 + 2\nprint 10 / 4, 7 * 6\nprint \"Hello\"\nfriend$ = \"Griffin\"\nprint \"Hello, \"; friend$; \"!\"\nquit\n",
   "frames": 1500,
   "start": "C:/> basic"
+ },
+ "b_color": {
+  "keys": "basic\nprint hsl(3, 1, 10)\nprint rgb(100, 180, 255)\nprint rgb(255, 0, 0); hsl(6, 1, 4)\nprint hsl(8, 1, 10)\nquit\n",
+  "frames": 1500,
+  "start": "print hsl"
  },
  "b_first": {
   "keys": "basic\n10 for n = 1 to 5\n20 print n; \"times 7 is\"; n * 7\n30 next n\nrun\n",
@@ -221,7 +243,7 @@
   "start": "GRIFFIN BASIC"
  },
  "rows": {
-  "keys": "cls\nmb f6aa0 ff\nfill f8300 140 e0\nfill f8580 280 1c\nfill f8a80 500 03\n",
+  "keys": "cls\nmb f6aa0 0f\nfill f8300 140 fa\nfill f8580 280 38\nfill f8a80 500 7a\n",
   "shot": true
  },
  "sdinfo": {
@@ -241,14 +263,12 @@
   "keys": "edit D:GREET.CMD\n\\p\\p\\p\\<down>\\<down>\\<S-end>",
   "sd": true,
   "shot": true,
-  "page": 1,
   "frames": 1100
  },
  "ed_find": {
   "keys": "edit D:GREET.CMD\n\\p\\p\\p\\^fbeep",
   "sd": true,
   "shot": true,
-  "page": 1,
   "frames": 1100
  },
  "ed_auto": {

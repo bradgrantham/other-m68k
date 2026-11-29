@@ -15,6 +15,8 @@
 
 uint32_t video_standard = VIDEO_STD_NTSC;
 uint32_t video_page;
+uint32_t video_mode;
+uint32_t video_mode_shell;
 
 void syscall_dispatch(struct trap_frame *f)
 {
@@ -49,6 +51,7 @@ void user_cleanup(void)
     audio_stop();                           /* before irq_reset_user: nothing playing lets INTEN.HSYNC drop */
     irq_reset_user();
     bios_video_set_page(0);
+    if (video_mode != video_mode_shell) video_set_mode((int)video_mode_shell);    /* the monitor's mode back */
     gpio_write((uint16_t)(gpio_shadow & ~(GPIO_LED0 | GPIO_LED1)));
     con_cursor_show(0);
 }
@@ -96,15 +99,38 @@ void bios_wait_vblank(void)
 int bios_video_info(struct video_info *info)
 {
     if (!user_range_ok(info, sizeof *info)) return E_FAULT;
-    info->width = VIDEO_WIDTH;
+    info->width = (video_mode & VIDEO_MODE_HIRES) ? VIDEO_HIRES_WIDTH : VIDEO_WIDTH;
     info->height = VIDEO_HEIGHT;
-    info->bpp = VIDEO_BPP;
+    info->bpp = (video_mode & VIDEO_MODE_HIRES) ? VIDEO_HIRES_BPP : VIDEO_BPP;
     info->bytes_per_line = VIDEO_BYTES_PER_LINE;
     info->page_addr[0] = FB_PAGE0_ADDR;
     info->page_addr[1] = FB_PAGE1_ADDR;
     info->current_page = video_page;
     info->standard = video_standard;
     return 0;
+}
+
+/* The video mode lives here and nowhere else: GPIO is write-only and holds the LEDs and the
+ * PS/2 lines too, so programs change HIRES and MONO through this. The pages are not
+ * converted; the console repaints its own. */
+int video_set_mode(int mode)
+{
+    if (mode & ~(VIDEO_MODE_HIRES | VIDEO_MODE_MONO)) return E_INVAL;
+    uint16_t g = (uint16_t)(gpio_shadow & ~(GPIO_HIRES | GPIO_MONO));
+    if (mode & VIDEO_MODE_HIRES) g |= GPIO_HIRES;
+    if (mode & VIDEO_MODE_MONO) g |= GPIO_MONO;
+    gpio_write(g);
+    video_mode = (uint32_t)mode;
+    con_set_hires(mode & VIDEO_MODE_HIRES);
+    return 0;
+}
+
+int bios_video_mode(int mode)
+{
+    int old = (int)video_mode;
+    if (mode < 0) return old;
+    int rc = video_set_mode(mode);
+    return rc ? rc : old;
 }
 
 /* The part of the page the display shows. The console keeps the rectangle (it is the one

@@ -25,7 +25,7 @@ $(PDF): build/guide.typ build/figures/board.svg build/figures/diagrams.stamp
 build/guide.typ: guide.typ $(TYP)
 	cat guide.typ $(TYP) > $@
 
-# The sed drops pandoc's centring so that tables and their cells sit at the left margin.
+# The sed drops pandoc's centering so that tables and their cells sit at the left margin.
 build/ch/%.typ: %.md filter.lua build/screens.stamp Makefile $(wildcard card/*)
 	@mkdir -p build/ch
 	$(PANDOC) --from markdown --to typst --lua-filter filter.lua --wrap=preserve $< \

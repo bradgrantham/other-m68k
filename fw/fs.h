@@ -45,6 +45,7 @@ int  fs_getcwd(char *buf, unsigned len);        /* "X:/dir"; length or E_* */
 int  fs_copy(const char *src, const char *dst, uint8_t *buf, unsigned buflen);
 /* Recreate the flash volume (drive "C:" only) as an empty FAT12 volume; buf >= 512 bytes. */
 int  fs_mkfs(const char *drive, uint8_t *buf, unsigned buflen);
+int  fs_free_kb(const char *drive, uint32_t *kb);     /* free space on "C:" or "D:" */
 void fs_close_all(void);                /* user program ended: release every slot */
 const char *fs_strerror(int err);       /* E_* -> text */
 

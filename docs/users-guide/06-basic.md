@@ -29,7 +29,7 @@ carried out the moment you press [Enter]{.key}, which makes BASIC a very good ca
 
 A few things are worth noticing in it:
 
-- `PRINT` shows whatever follows it. Text goes in double quotes, and sums are worked out
+- `PRINT` shows whatever follows it. Text goes in double quotes, and arithmetic is worked out
   before they are shown. The signs are `+` and `-`, `*` for times and `/` for divide.
 - A comma between two things moves the second one across to the next column. A
   semicolon puts it right after the first.
@@ -64,6 +64,11 @@ the program as it now stands.
 The new line 20 replaced the old one, and line 5 went in ahead of line 10 even though it
 was typed last.
 
+The line `REM GRIFFIN BASIC` at the top of the listing is not one you typed. BASIC heads
+every listing with it, and every program it saves, as a note of which kind of BASIC the
+program is written in. The last section of this chapter explains why there is more than
+one kind.
+
 A few more words finish the set you need for working on a program:
 
 | You type | What happens |
@@ -84,8 +89,8 @@ to a file and `LOAD` brings it back.
 ```{.screen session=b_save}
 ```
 
-`NEW` threw the program away, as the empty `LIST` shows, and `LOAD` brought it back from
-the card.
+`NEW` threw the program away, so the `LIST` after it shows nothing but BASIC's own heading
+line, and `LOAD` brought the program back from the card.
 
 Give your programs names ending in `.BAS`. You can also run a saved program straight from
 the monitor by putting its name after `basic`, in which case BASIC runs it and returns to
@@ -126,7 +131,7 @@ stretches that into a whole number from 1 to 100. `RANDOMIZE` shuffles the suppl
 numbers, so that the game is not the same every time you run it. `REM` begins a remark,
 which BASIC ignores. It is there for the person reading the program.
 
-## Drawing {ix="BASIC!drawing; drawing; `CLS`; `PSET`; `LINE`; `RECT`; `FRECT`; `CIRCLE`; `FCIRCLE`; `GPRINT`; `RGB`; `COLOR`; `TEXT`"}
+## Drawing {ix="BASIC!drawing; drawing; `CLS`; `PSET`; `LINE`; `RECT`; `FRECT`; `CIRCLE`; `FCIRCLE`; `GPRINT`; `HSL`; `RGB`; `COLOR`; `TEXT`; colors!in BASIC"}
 
 The screen is 320 pixels wide and 240 pixels high. Every drawing statement says where to draw
 by giving two numbers: how far across from the left edge, and how far down from the top.
@@ -138,25 +143,63 @@ middle.
 
 ![What `SCENE.BAS` draws.](shots/b_scene.png){width=62%}
 
-The drawing statements are these. In each one the colour comes last and can be left out,
-in which case BASIC uses the colour set by the last `COLOR` statement.
+The drawing statements are these. In each one the color comes last and can be left out,
+in which case BASIC uses the color set by the last `COLOR` statement.
 
 | Statement | What it draws |
 |----------|--------------------|
-| `CLS colour` | Fills the whole screen with one colour |
-| `PSET x, y, colour` | One pixel |
-| `LINE x1, y1, x2, y2, colour` | A line from one point to another |
-| `RECT x, y, wide, high, colour` | The outline of a rectangle. `x, y` is its top left corner |
-| `FRECT x, y, wide, high, colour` | A filled rectangle |
-| `CIRCLE x, y, radius, colour` | The outline of a circle. `x, y` is its centre |
-| `FCIRCLE x, y, radius, colour` | A filled circle |
-| `GPRINT x, y, text$, colour` | Text on the picture |
+| `CLS color` | Fills the whole screen with one color |
+| `PSET x, y, color` | One pixel |
+| `LINE x1, y1, x2, y2, color` | A line from one point to another |
+| `RECT x, y, wide, high, color` | The outline of a rectangle. `x, y` is its top left corner |
+| `FRECT x, y, wide, high, color` | A filled rectangle |
+| `CIRCLE x, y, radius, color` | The outline of a circle. `x, y` is its center |
+| `FCIRCLE x, y, radius, color` | A filled circle |
+| `GPRINT x, y, text$, color` | Text on the picture |
 
-A colour is a number from 0 to 255, where 0 is black and 255 is white. The easy way to
-get the number for a colour is `RGB`, which takes the amounts of red, green and blue you
-want, each from 0 to 255, and gives back the nearest colour the Griffin Jr. has. So
-`RGB(255, 0, 0)` is red and `RGB(255, 230, 0)` is the yellow of the sun above. Chapter 7
-explains what is inside the number.
+A color is a number from 0 to 255, and it is the very byte the Griffin Jr. keeps in
+memory for a pixel. The easy way to get the number is `HSL`, which asks three questions.
+The first is the hue, from 0 to 7:
+
+| | | | | | | | |
+|----|----|----|----|----|----|----|----|
+| 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
+| yellow-green | green | blue-green | sky blue | violet-blue | purple | rose | orange |
+
+The second is 1 for color or 0 for gray. The third is the brightness, from 0 for the
+darkest to 15 for the brightest. So `HSL(3, 1, 11)` is the light blue of the sky above,
+`HSL(0, 1, 15)` is the pale yellow of the sun, and `HSL(7, 1, 4)` is an orange so dark
+that it is the brown of the roof.
+
+The sixteen grays can also be written as plain numbers, because a gray's number is its
+brightness: 0 is black, 8 is a middle gray and 15 is white. Line 110 draws the window
+frame in 0 and line 140 writes its message in 15.
+
+If you are used to thinking of a color as a mixture of red, green and blue, `RGB` takes
+the amount of each, from 0 to 255, and gives back the nearest color the Griffin Jr. has.
+The nearest is not always near. The colors of this machine are soft ones, and it has no
+strong red at all.
+
+```{.screen session=b_color}
+```
+
+The first two lines reach the same sky blue by both routes. The third shows what becomes
+of pure red: color 212, which is the rose at brightness 4, a dark and dusty red. The last
+shows what BASIC says to a hue of 8.
+
+Chapter 7 explains what is inside the number, and appendix C shows every color with its
+number.
+
+::: careful
+Make colored shapes at least two pixels wide. A television cannot show the true hue of
+anything a single pixel wide, for a reason that chapter 7 gives, so thin colored lines
+and colored lettering are best avoided. White and the grays have no such limit, which is
+why the programs in this chapter write their messages in white.
+:::
+
+The drawing statements work on the 320-pixel screen. If you have chosen the wide screen
+with the monitor's `mode 640`, the first of them stops the program with
+`NOT AVAILABLE ERROR`. Leave BASIC, type `mode 320` and start again.
 
 The roof in the scene shows a useful trick. BASIC has no statement for a filled triangle,
 so lines 60 to 80 draw the roof as 41 lines, one above another, each a little shorter
@@ -174,7 +217,7 @@ moment, rubs it out and draws it again a little further on.
 ```{.listing file=card/BALL.BAS}
 ```
 
-![`BALL.BAS`, with the ball on its way to the bottom edge.](shots/b_ball.png){width=62%}
+![`BALL.BAS`, caught as the ball bounces off the bottom edge.](shots/b_ball.png){width=62%}
 
 Line 40 rubs the ball out by drawing it again in black. Line 50 moves it, by adding `dx`
 to how far across it is and `dy` to how far down. Lines 60 and 70 watch for the edges of
@@ -237,7 +280,7 @@ for each voice.
 ```
 
 The music is the round "Frère Jacques". Lines 20 to 40 hold the tune in three parts. Line
-60 plays it on two voices at once: the first voice starts straight away, and the second,
+60 plays it on two voices at once: the first voice starts right away, and the second,
 an octave lower, begins with two bars of rest (`R1 R1`) so that it comes in behind the
 first.
 
@@ -270,10 +313,12 @@ program is a drawing toy built on that idea.
 ```{.listing file=card/SKETCH.BAS}
 ```
 
-![`SKETCH.BAS` after the stick has been held down and to the right.](shots/b_sketch.png){width=62%}
+![`SKETCH.BAS` after the stick has been held down and to the right with the button pressed.](shots/b_sketch.png){width=62%}
 
 Line 40 moves the pen by whatever the joystick says. Lines 50 to 80 keep it on the screen.
-Line 90 picks a new colour at random whenever the button is pressed.
+Line 90 picks one of the eight hues at random for as long as the button is held. Line 100
+draws with a pen two pixels square, because a line one pixel wide would be too thin to
+show its color.
 
 `PADDLE(0)` and `PADDLE(1)` read the two paddles. Each gives a number from 0 to 255 as the
 knob turns, or -1 if no paddle is plugged in.
@@ -289,14 +334,14 @@ The basket follows a paddle if one is plugged in, and the joystick if not.
 ```{.listing file=card/CATCH.BAS}
 ```
 
-![`CATCH.BAS`, with a star on its way down.](shots/b_catch.png){width=62%}
+![`CATCH.BAS` just after a miss, with the next star starting down.](shots/b_catch.png){width=62%}
 
 The program has three parts, and the remarks mark where each begins.
 
 Lines 40 to 90 start a new star. They choose a place for it along the top, set its speed
 from the score, and print the score and the number of lives.
 
-Lines 100 to 210 are the game's loop, which goes round once for every frame the
+Lines 100 to 210 are the game's loop, which goes around once for every frame the
 television draws. Each time round it rubs out the basket, finds out where the player
 wants it, draws it there, and then does the same for the star. Line 130 is the one that
 reads the controller: if `PADDLE(0)` gives a real reading the basket goes where the
@@ -322,12 +367,13 @@ program, it also gives the number of the line.
 
 | Message | What it usually means |
 |----------|--------------------|
-| `SYNTAX ERROR` | BASIC could not understand the line. Look for a misspelled word or a missing quote or bracket |
+| `SYNTAX ERROR` | BASIC could not understand the line. Look for a misspelled word or a missing quote or parenthesis |
 | `TYPE MISMATCH ERROR` | Text was used where a number was wanted, or the other way round |
-| `DIVISION BY ZERO ERROR` | A sum tried to divide by nothing |
+| `DIVISION BY ZERO ERROR` | A calculation tried to divide by zero |
 | `UNDEF'D STATEMENT ERROR` | A `GOTO` points at a line number that does not exist |
 | `ILLEGAL QUANTITY ERROR` | A number is outside what the statement allows, such as a pixel off the screen |
 | `FILE ERROR` | The file is not there, or the drive could not be read or written |
+| `NOT AVAILABLE ERROR` | A drawing statement was used while the screen was in `mode 640`. Type `mode 320` at the monitor first |
 
 After an error the program is still in memory. Use `LIST` to look at the line, type it
 again correctly, and `RUN`.
@@ -351,5 +397,8 @@ basic -m D:LUNAR.BAS
 
 A program file whose first line is `REM MICROSOFT BASIC` is run this way without the `-m`.
 The drawing, sound and joystick statements belong to Griffin BASIC and are not there in
-this mode. Remember too that many old programs expect a screen wider than 53 characters,
-so their output may wrap.
+this mode.
+
+Many old programs expect a screen wider than 53 characters, and their tables and pictures
+made of letters come out broken on a narrow one. Type `mode 640` at the monitor before
+you start BASIC, and it has 80 columns to print on.

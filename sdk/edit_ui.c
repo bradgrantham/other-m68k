@@ -11,6 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "syscalls.h"
+#include "video.h"
 #include "hw.h"
 #include "edit.h"
 #include "../fw/font6x10.h"
@@ -386,6 +387,7 @@ int edit_run(struct edit_session *s)
     struct con_info ci;
     struct ui *u = calloc(1, sizeof *u);
     if (!u) return E_NOMEM;
+    video_use_320();                                    /* this screen is drawn a byte a pixel */
     if (sys_video_info(&vi) || eb_init(&u->e, s->text, s->len, s->cap, UNDO_BYTES)) { free(u); return E_NOMEM; }
     if (sys_con_info(&ci) || sys_con_layout(&lay) || (lay.x & 1) ||
         lay.cell_width != CELL_W || lay.cell_height != CELL_H) {    /* not a console this code can share */

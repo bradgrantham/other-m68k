@@ -13,42 +13,44 @@ instant. Each number is called a **sample**, and if the samples arrive fast enou
 hears a smooth sound.
 
 The Griffin Jr. uses samples from 0 to 255, where 128 is the resting position, and it
-sends out 15,707 of them every second. That rate is high enough for clear speech and
+sends out 15,700 of them every second. That rate is high enough for clear speech and
 pleasant music. It is about the quality of an AM radio.
 
-## One wire and eight bits {ix="sound!how it is made; dithering"}
+## One wire and a pulse {ix="sound!how it is made; pulses"}
 
 A sample can have 256 values, but the wire has only two states, on and off. The Griffin
 Jr. gets from one to the other with a trick as old as the light dimmer: it switches the
 wire so quickly that only the average matters.
 
-For each sample, CPLD 2 sends out a pattern of eight on-or-off bits, one after another.
-If none of the eight is on, the average is the lowest level. If all eight are on, it is
-the highest. Four on and four off gives the middle.
+For each sample, CPLD 2 switches the wire on for a moment and then off again, and the
+length of that moment is the sample. It measures the length in ticks of the board's
+oscillator, which come 28.6 million times a second. A sample of 0 holds the wire on for a
+single tick, every step up adds one tick more, and a sample of 255 holds it on for 256
+ticks. Then the wire rests until the next pulse, which begins 456 ticks after this one
+did.
 
-![Five patterns, each shown twice over, and the level each one gives.](figures/pdm.svg){width=100%}
+![Five samples, each shown as two pulses in a row, and the level each one gives.](figures/pulse.svg){width=100%}
 
-The patterns go by at more than 125,000 bits a second, far too fast to hear. A resistor
-and a capacitor beside the audio socket smooth the rapid switching into a level, in the
-way a heavy flywheel smooths the kicks of an engine, and what reaches your speaker is the
-average.
+The pulses go by 62,800 times a second, far too fast to hear. A resistor and a capacitor
+beside the audio socket smooth the rapid switching into a level, in the way a heavy
+flywheel smooths the kicks of an engine, and what reaches your speaker is the average. A
+longer pulse gives a higher level.
 
-Eight bits give only nine levels, from none on to all eight on, which would be a coarse
-sort of sound. The software gets round that by spreading the error. If a sample calls for
-a level between two patterns, it uses the lower pattern for some samples and the higher
-one for others, in the right proportion, and the smoothing blends them. This is the same
-idea as the dithering that `bmpview` uses to show a photograph in 256 colours.
+Because a pulse can have any of 256 lengths, each of the 256 sample values has a level of
+its own. The sample goes to the wire exactly as the program wrote it, and nothing has to
+be rounded off on the way.
 
-## Why 15,707? {ix="sound!sample rate; sound!cost to the processor"}
+## Why 15,700? {ix="sound!sample rate; sound!cost to the processor"}
 
 The number is the count of lines the television draws each second. At the start of every
-line CPLD 2 sends the processor a signal, and the BIOS answers by handing over the pattern
-for the next sample. So the picture is the metronome for the sound, and no separate timer
-is needed.
+line CPLD 2 sends the processor a signal, and the BIOS answers by handing over the next
+sample. CPLD 2 plays that sample as four pulses, one after another, in the time the line
+takes to draw, and by then the next sample has arrived. So the picture is the metronome
+for the sound, and no separate timer is needed.
 
-It also means sound costs processor time. Answering that signal 15,707 times a second
-takes about a third of everything the 68000 can do, for as long as sound is playing. When
-nothing is playing, the BIOS switches the signal off and the cost is nothing.
+It also means sound costs processor time. Answering that signal 15,700 times a second
+takes about a quarter of everything the 68000 can do, for as long as sound is playing.
+When nothing is playing, the BIOS switches the signal off and the cost is nothing.
 
 ## Making sound from a program {ix="sound!from a program; BIOS!sound stream"}
 
@@ -60,14 +62,14 @@ A program has three ways to make sound, in order of effort.
 the samples for all three, adds them together and passes the total to the BIOS.
 
 **The BIOS sound stream** is what programs written in C use, and it is how `tune`, `sdplay`
-and `sstv` work. The program fills a small buffer with patterns and hands it to the BIOS,
+and `sstv` work. The program fills a small buffer with samples and hands it to the BIOS,
 which plays it and gives back an empty one. As long as the program keeps the buffers
 coming, the sound never breaks. A buffer holds up to 512 samples, which is about a
 thirtieth of a second.
 
-The file that `sdplay` plays without `-pcm` holds patterns instead of samples. The work
-of turning samples into patterns has then been done ahead of time on another computer,
-which leaves the Griffin Jr. with more time for other things while it plays.
+A sound file for `sdplay` is nothing more than those samples, one byte each, in the order
+they are played. `sdplay` reads them from the card straight into the buffers and has no
+other work to do, which is why it can report that it spent most of its time waiting.
 
 ::: curious
 []{.ix t="`abench`"}**Reading the abench numbers**
@@ -78,18 +80,17 @@ results again.
 ```{.screen session=abench}
 ```
 
-Every line of the picture lasts 764 ticks of the processor's clock. The figure at the end
+Every line of the picture lasts 912 ticks of the processor's clock. The figure at the end
 of each row is how many of those ticks went on sound, and the percentage is what was left
 for the program.
 
-The BIOS stream is the cheapest at about 240 ticks, which leaves the program 68 per cent
+The BIOS stream is the cheapest at about 240 ticks, which leaves the program 74 per cent
 of the machine. The rows marked "callback" are for programs that ask to be called on every
 line so that they can work out each sample at the last moment. That gives the most
-control and costs the most.
-
-The last two rows measure the conversion from samples to patterns. It needs a table that
-takes four tenths of a second to build when a program starts, which is the short pause
-before `tune` and `sdplay` begin.
+control and costs the most. The "empty callback" row is a program that asks to be called
+and then does nothing, so it shows what the calling alone costs. The two rows after it
+are one small callback written twice, in C and then by hand in the processor's own
+instructions, which is the row marked "asm".
 :::
 
 ## Getting the best sound {ix="audio socket; sound!stutter"}

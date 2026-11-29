@@ -1,6 +1,7 @@
 -- Pandoc filter for the user's guide (Markdown -> Typst).
 --
---   ```{.screen session=NAME}     the captured screen build/screens/NAME.txt (see screens.py)
+--   ```{.screen session=NAME}     the captured screen build/screens/NAME.txt (see screens.py);
+--                                 one with lines longer than 53 characters is an 80-column screen
 --   ```{.listing file=card/X.BAS} a program listing, read from the file the sessions run
 --   ::: curious / try / careful   the three kinds of box (guide.typ defines them)
 --   [ESC]{.key}                   a key cap
@@ -28,8 +29,14 @@ function CodeBlock(el)
     return pandoc.CodeBlock(text:gsub("\n+$", ""), pandoc.Attr("", { "listing" }))
   end
   if el.classes:includes("screen") and el.attributes.session then
+    -- a screen captured after `mode 640` can have lines of up to 80 characters; guide.typ sets
+    -- those smaller, on the gray of that mode
     local text = read("build/screens/" .. el.attributes.session .. ".txt")
-    return pandoc.CodeBlock(text:gsub("\n+$", ""), pandoc.Attr("", { "screen" }))
+    local class = "screen"
+    for line in text:gmatch("[^\n]+") do
+      if #line > 53 then class = "screen80" end
+    end
+    return pandoc.CodeBlock(text:gsub("\n+$", ""), pandoc.Attr("", { class }))
   end
 end
 

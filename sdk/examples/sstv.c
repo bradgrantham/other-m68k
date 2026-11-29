@@ -18,6 +18,7 @@
 #include <string.h>
 #include <errno.h>
 #include "syscalls.h"
+#include "video.h"
 #include "hw.h"
 #include "sstv.h"
 #include "bmp.h"
@@ -125,6 +126,7 @@ int main(int argc, char **argv)
     }
 
     struct video_info vi;
+    video_use_320();                            /* the picture is sent a byte a pixel: a 640-wide console is laid out again 320 wide */
     if (sys_video_info(&vi) != 0 || vi.bpp != 8) { printf("sstv: no 8 bpp framebuffer\n"); return 1; }
     uint32_t num = CPU_CLOCK_HZ, den = VIDEO_NTSC_LINE_CLOCKS;
     uint8_t *page1 = (uint8_t *)vi.page_addr[1];

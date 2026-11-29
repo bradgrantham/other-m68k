@@ -52,6 +52,7 @@ int bios_paddles(struct paddles * p);
 int bios_video_safe(struct video_safe * safe);
 int bios_set_video_safe(const struct video_safe * safe);
 int bios_con_layout(struct con_layout * layout);
+int bios_video_mode(int mode);
 
 #ifdef __cplusplus
 }
