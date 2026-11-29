@@ -126,23 +126,34 @@ small gadget can run from the port with no supply of its own. Pin 6 is an output
 program can raise and lower. Together these are what an old serial mouse needs, by way of
 a small adapter, and that is the use the port was designed around.
 
-## Video and audio {ix="video; composite video; S-video; NTSC; video!how the signal is made"}
+## Video and audio {ix="video; composite video; NTSC; video!how the signal is made"}
 
-The yellow VIDEO socket and the S-VIDEO socket carry the same picture at the same time,
-so you can connect both if you wish, for example one to a television and one to a video
-recorder.
+The yellow VIDEO socket carries the picture as composite video, the signal that the
+yellow input of a television expects, and it follows the NTSC standard. The audio socket
+is described in chapter 8.
 
 Composite video sends the whole picture down one wire, with the color folded in on top
 of the brightness. A television has to pull the two apart again and never quite manages,
-which is why fine detail on a composite picture shows fringes of false color. S-video
-keeps brightness and color on separate wires. If your set has the input, the text will be
-noticeably sharper.
+which is why fine detail on a composite picture shows fringes of false color.
 
-If the fringes on the yellow socket bother you and the colors do not matter for what you
-are doing, `mode 320 mono` from chapter 3 switches the color off, and the fringes go
-with it.
+If the fringes bother you and the colors do not matter for what you are doing,
+`mode 320 mono` from chapter 3 switches the color off, and the fringes go with it.
 
-Both outputs follow the NTSC standard. The audio socket is described in chapter 8.
+### A monochrome monitor for 80 columns {ix="monochrome monitor; monitor!monochrome; 80 columns!choosing a screen for"}
+
+A monochrome monitor is a screen made for computers that shows one color only, usually
+green, amber or white. It takes the same composite signal through the same kind of
+socket, so you connect it to VIDEO exactly as you would a television. Because it has no
+color to pull apart from the brightness, it can show much finer detail than a color set,
+and the 80-column screen of `mode 640` was planned with one in mind. The monitors sold
+for the home computers of the early 1980s are the kind to look for.
+
+In `mode 640` the Griffin Jr. sends no color at all, so a color television shows the wide
+screen in black and white too. How sharp it looks there depends on the set.
+
+The wide screen puts 640 pixels on each line, and a monitor may hide the first and last
+few behind the edges of its tube. If letters are missing at either side, the `margin`
+command from chapter 3 moves the text inward.
 
 ::: curious
 **A picture with no video chip**

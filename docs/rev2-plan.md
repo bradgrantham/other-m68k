@@ -9,6 +9,8 @@ them are what holds.
 
 **`main` is board revision 2 from this date** (Brad: rev C3 "should be branched and tagged,
 so that can go on its own path, probably short, and `main` should become just rev 2"). The
+commit where `main` became revision 2 is the tag `rev2-dev` (2026-11-29), so that a version
+reads `rev2-dev-N-g...` and no longer `rev-c3-N-g...`. The
 last commit of rev C3 on `main` is the tag `rev-c3`; the branch `rev-c3-bringup` starts
 there and is where work on the board that exists goes (its open faults, its firmware).
 There is one spec and one build; there is no switch between boards.
@@ -222,6 +224,32 @@ BIOS in the emulator (18 checks).
 Each item says where its details live. The findings themselves stay in those files; this one
 is the list.
 
+### One video output: composite, with the color off for fine text (Brad, 2026-11-29)
+
+Rev 2 has one video jack, composite. The S-video jack (J10) and everything behind it leave
+the board, and the user's guide no longer describes one.
+
+* **Why.** Every display the machine is likely to meet takes composite. Fine text is
+  handled by the mode, not by a second output: VIDEO_MODE_MONO sends no burst and no
+  chroma, so a color set stops decoding color and a monochrome monitor gets clean
+  luminance. The display for the 640-wide mode is a monochrome composite monitor on the
+  same jack (an Apple IIe monitor is in hand; the IIe's 80 columns have the same 14.318 MHz
+  pixel rate).
+* **What S-video would have cost:** 13 resistors, two transistors and the mini-DIN, with a
+  footprint that was never checked on rev C3 and an output that was never tried.
+* **Component (Y, Pb, Pr) was asked about and not taken.** It suits the pixel byte, because
+  Pb and Pr are the cosine and sine of the hue as steady levels with no subcarrier, but
+  eight hues need five levels on each, which is two three-state pins each: all four of
+  CPLD2's spare pins, about 20 more resistors, three transistors and three jacks. These
+  are estimates from the composite network; nothing was calculated or fitted. Some flat
+  panels do not take a 240-line non-interlaced signal on their component input, and a set
+  that mishandles it there usually does on composite too.
+* **To see on displays before believing:** the 640-wide console on the monochrome monitor
+  and on a color television with the burst off (whether a set widens its luminance
+  bandwidth when it sees no burst differs from set to set); and a Commodore 1084S, whose
+  "Video" jack is luminance alone when the monitor is switched to its separate
+  luminance and chroma inputs, which may make it a sharp monochrome display for this.
+
 ## Open before anything else: what a rev 2 is for (raised 2026-11-24)
 
 Rev C3 was a proof that a board can be designed this way. It has done that. A second board
@@ -275,7 +303,7 @@ accepts the faster CPU clock. The goals above are left as written until he resta
 |---|---|---|---|
 | 1 | J5 composite jack, pads | shell carries the video, centre is ground | `kicad/README.md`, "from video bring-up" |
 | 2 | J5 composite jack, part | the jacks in hand have toes that overhang the board edge; another jack is to be chosen | `enclosure/README.md`, "First assembly" item 2 |
-| 3 | J3 PS/2 and J10 S-video footprints | drawn the same way as J5 and never checked; the keyboard does not respond yet | `kicad/README.md`; `hdl/STATUS.md`, "Open on the first rev C3 board" item 4 |
+| 3 | J3 PS/2 footprint | drawn the same way as J5 and never checked; the keyboard does not respond yet. (J10, the S-video jack, was drawn the same way; it leaves the board: "One video output" above) | `kicad/README.md`; `hdl/STATUS.md`, "Open on the first rev C3 board" item 4 |
 | 4 | JTAG TCK | in-circuit programming failed once CPLD1 was running; long unterminated trace | `kicad/README.md`, "from CPLD bring-up" |
 | 5 | J7 JTAG header | ByteBlaster pinout does not suit the FT232H; wants GND, TCK, TDI, TDO, TMS in a row | same |
 | 6 | J9 analyzer header | wrong size, mirrored columns and ground on the wrong row for the analyzer in hand | same; see also "Debug header" below |
@@ -310,6 +338,7 @@ Three separate problems, which may have one answer or three.
   crawls. Options, cheapest first:
   1. A wider font or fewer columns for composite (firmware only; works on rev C3).
   2. Use S-video where the display has it (no change; J10 has to be verified first).
+     Not taken: rev 2 has no S-video jack ("One video output" above).
   3. A luminance-only mode for text: a switch that feeds the composite jack from the
      AD724's LUMA output instead of COMP. One analog switch and one control line. A CPLD2
      pin is available; a soft switch or register bit has to be found for it.
@@ -554,7 +583,7 @@ arithmetic on the slot edges; none of this is built.
 | BASIC (`../polybasic`) | colour numbers and any statement that takes one |
 | the user's guide | every captured screen (the colours change), the colour chapter, timings and rates quoted, the board tour and pinouts, the quick-reference card |
 | other documents | `docs/architecture.md` (clock, margins, video, emulator model), `docs/programmers-guide.md`, `fw/README.md`, `sdk/README.md`, `emu/README.md`, `hdl/README.md` |
-| `kicad/`, `enclosure/` | the audio divider's lower resistor, 2.2 k to 4.7 k; the oscillator; the CPU part; the AD724, its crystal and its RGB resistors out; the luminance, chroma and sync resistors and the output transistor in; S-video from the same signals; the items of section 1; the audio input if it is taken; BOM and order files |
+| `kicad/`, `enclosure/` | the audio divider's lower resistor, 2.2 k to 4.7 k; the oscillator; the CPU part; the AD724, its crystal and its RGB resistors out; the luminance, chroma and sync resistors and the output transistor in; the S-video jack J10 and its parts out ("One video output"); the items of section 1; the audio input if it is taken; BOM and order files |
 
 The order that keeps every step testable: spec and generator, then the emulator (so there
 is a screen to look at), then the BIOS console, then the SDK and the programs, then the
@@ -585,7 +614,7 @@ guide. The glue logic is ahead of all of them now.
   shift. One bit per pixel is the dearer form (CPLD1 would fetch every fourth slot, and
   two colour registers are eight macrocells). It is in the fitted chip ("Built and
   fitted" above) and still costs three. To see on a display before believing: one-pixel strokes are 7.16 MHz, which a
-  monochrome monitor or an S-video luminance input shows and a television's composite
+  monochrome monitor shows and a television's composite
   input blurs (the Apple IIe's 80 columns had this pixel rate and this problem). The
   console needs a second renderer in the BIOS. The display for it is what the IIe's was: a
   monochrome composite monitor on the same jack, with a television for colour. Monitors of
@@ -672,16 +701,15 @@ guide. The glue logic is ahead of all of them now.
   the other two, or the picture's brightness moves with colour.
   *The 220 uF* is for sets that want no DC; the levels are low enough to try without it.
   *Not designed:* a small capacitor at the node if the square edges need softening (27 pF
-  gives 10 MHz; the 640-wide mode needs 7); S-video, which is the same sums made twice
+  gives 10 MHz; the 640-wide mode needs 7). S-video would be the same sums made twice
   (luminance and sync into one node, the three chroma pins into another, a follower
-  each): 13 more resistors and two transistors, if the jack is kept.
+  each), 13 more resistors and two transistors; it is not made ("One video output" above).
   *The risk no calculation covers:* the television. Square-wave chroma, a burst made of a
   square wave, and colour that dips below black are all things sets differ on.
 * **What the board carries:** four luminance pins, two chroma pins and composite sync, all
   from CPLD2 (it drives eight RGB pins today, has six spare, and already receives HSYNC and
   VSYNC from CPLD1, which has no pin to spare), about a dozen resistors and a transistor
-  for the 75 ohm output. S-video is the same
-  signals summed separately. No crystal, no encoder.
+  for the 75 ohm output. No crystal, no encoder.
 * **The format is CPLD logic, not board.** With those pins the byte can be H3 S1 L4, H3 S2 L3
   or H2 S2 L4, chosen by looking at a television. Luminance deserves the bits: a television
   blurs colour over about four pixels, so software can get in-between hues and saturations
@@ -1282,7 +1310,7 @@ pads and the pin numbering but not the fit in the case.
 |---|---|---|---|
 | J5 | RCJ-041 RCA | project: `RCA_CUI_RCJ-041_Horizontal` | **wrong**: pads swapped; part to be replaced |
 | J3 | MD-60SM mini-DIN 6 | project: `MiniDIN-6_CUI_MD-60SM_Horizontal` | unchecked; keyboard not working |
-| J10 | MD-40SM mini-DIN 4 | project: `MiniDIN-4_CUI_MD-40SM_Horizontal` | unchecked; S-video not tried |
+| J10 | MD-40SM mini-DIN 4 | project: `MiniDIN-4_CUI_MD-40SM_Horizontal` | unchecked; S-video not tried. Not on rev 2 |
 | J4 | DM3AT-SF-PEJM5 microSD | KiCad library | untested; position wrong for the case |
 | J6 | SJ1-3523N audio jack | KiCad library | untested; nose passes the edge |
 | J12 | L717SDE09PA4CH4F DE-9 | KiCad library | untested |
@@ -1332,7 +1360,7 @@ here is a quote. The levers, largest first as far as I can judge:
 
 1. Finish bring-up on rev C3 (keyboard, SD card, audio, joystick), because each stage can
    add a row to the fixes.
-2. Verify J3 and J10 by meter; fill in the footprint table.
+2. Verify J3 by meter (J10 is not on rev 2); fill in the footprint table.
 3. Review the RP2350 proposal (check its open points against the datasheet), then decide
    the video question (AD724 with a luma switch, digital video, a new encoder), since
    together they set how much of the board changes.

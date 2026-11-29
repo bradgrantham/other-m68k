@@ -20,7 +20,7 @@ chapter it has given you the address of every part of the machine.
 | Card storage | Drive D:, a microSD card |
 | Picture | 320 pixels across and 240 down, each pixel any of 144 colors. Or 640 across and 240 down in 16 grays |
 | Text | 53 characters across and 24 lines down in color, or 80 across in black and white |
-| Video output | Composite video and S-video, for an NTSC television or monitor |
+| Video output | Composite video, for an NTSC television or monitor |
 | Sound | One channel, 8-bit samples, 15,700 samples a second |
 | Keyboard | PS/2 |
 | Controllers | One Atari-style port for a joystick or a pair of paddles |
@@ -33,9 +33,9 @@ chapter it has given you the address of every part of the machine.
 - **A USB-C power supply and cable.** The board needs 5 volts and up to 1 amp, which a
   phone charger or a computer's USB port can supply.
 - **A PS/2 keyboard.** This is the kind with a round six-pin plug, often colored purple.
-- **A television or monitor** with a composite video input (the yellow socket) or an
-  S-video input. It must accept NTSC, the color system used in North America.
-- **A video cable** to match: a cable with an RCA plug at each end, or an S-video cable.
+- **A television or monitor** with a composite video input (the yellow socket). It must
+  accept NTSC, the color system used in North America.
+- **A video cable** with an RCA plug at each end.
 
 You can start without the things below, but you will want them before long:
 
@@ -67,7 +67,7 @@ second PS/2 socket, meant for a mouse, which no program uses yet.
 | 2 | Serial A | Six pins for a USB serial cable. The start-up report is sent here |
 | 3 | Serial B | A second serial port. It can also power a small device such as a mouse adapter |
 | 4 | Video | Composite video. Use this for most televisions |
-| 5 | S-video | The same picture, sharper, for a set with an S-video input |
+| 5 | S-video | On the first board only. Revision 2 has the one video socket |
 
 ### The front edge {ix="sockets"}
 
@@ -148,8 +148,7 @@ The Griffin Jr. has no power switch: it starts the moment you plug in the power 
 connect everything else first and leave the power until last.
 
 1. Plug the keyboard into the keyboard socket.
-2. Connect the video socket to the television's yellow video input. Use the S-video
-   socket instead if your set has an S-video input.
+2. Connect the video socket to the television's yellow video input.
 3. Connect the audio socket to speakers, headphones or the television's audio input.
 4. If you have a microSD card, push it into the card socket until it clicks.
 5. Switch the television on and choose the input you used.

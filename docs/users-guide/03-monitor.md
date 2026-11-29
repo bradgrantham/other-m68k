@@ -310,10 +310,9 @@ show color in detail that fine, so the wide screen is black, white and grays. Wh
 change from one mode to the other, everything on the screen is drawn again in the new
 size and nothing is lost.
 
-Eighty columns want a sharp picture. A black-and-white monitor shows them well, and so
-does a set connected through the S-video socket. An ordinary television connected to the
-yellow video socket may blur the narrow letters into one another, and there 53 columns is
-the better choice.
+Eighty columns want a sharp picture. A monochrome monitor, the one-color kind that
+chapter 9 describes, shows them well. An ordinary television may blur the narrow letters
+into one another, and there 53 columns is the better choice.
 
 `mode` takes a second word when you want something other than the usual pairing:
 
