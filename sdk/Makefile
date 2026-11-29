@@ -52,7 +52,7 @@ $(B)/libsys.a: $(B)/syscall_stubs.o $(B)/newlib_shim.o $(B)/video.o $(B)/bmp.o $
 $(B)/syscall_stubs.o: $(GEN)/syscall_stubs.S | $(B)
 	$(CC) $(ASFLAGS) -c -o $@ $<
 
-$(B)/crt0.o: crt0.S | $(B)
+$(B)/crt0.o: crt0.S ../fw/memops.S | $(B)
 	$(CC) $(ASFLAGS) -c -o $@ $<
 
 $(B)/%.o: %.c | $(B)

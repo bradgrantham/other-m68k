@@ -1,7 +1,14 @@
 /* other-m68k BIOS: memcpy / memmove / memset. Long moves when both pointers have the same
- * alignment (the 68000 needs even addresses for word/long access); byte loop otherwise. */
+ * alignment (the 68000 needs even addresses for word/long access); byte loop otherwise.
+ * Lengths are 32 bits throughout: each copy loop is a dbf, which counts 16, inside a
+ * subtraction from the upper half.
+ *
+ * The SDK's start-up object includes this file for memcpy and memmove (sdk/crt0.S, with
+ * MEMOPS_NO_MEMSET), so programs get these and not newlib's, whose memcpy counts its byte
+ * loop in 16 bits only. tests/memops is the test of both routines. */
 	.text
 
+#ifndef MEMOPS_NO_MEMSET
 /* void *memset(void *dst, int c, size_t n) */
 	.globl	memset
 memset:
@@ -36,6 +43,7 @@ memset:
 	move.l	%a0,%d0
 	move.l	(%sp)+,%d2
 	rts
+#endif
 
 /* void *memcpy(void *dst, const void *src, size_t n) -- forward copy. */
 	.globl	memcpy
@@ -89,13 +97,15 @@ copy_fwd:
 	move.l	(%a1)+,(%a0)+
 	move.l	(%a1)+,(%a0)+
 	move.l	(%a1)+,(%a0)+
-3:	subq.l	#1,%d1
-	bcc	2b
+3:	dbf	%d1,2b
+	subi.l	#0x10000,%d1
+	bpl	2b
 	andi.l	#15,%d0
 	bra	5f
 4:	move.b	(%a1)+,(%a0)+
-5:	subq.l	#1,%d0
-	bcc	4b
+5:	dbf	%d0,4b
+	subi.l	#0x10000,%d0
+	bpl	4b
 	rts
 
 /* copy_bwd: a0 = dst end, a1 = src end, d0 = count. */
@@ -118,11 +128,13 @@ copy_bwd:
 	move.l	-(%a1),-(%a0)
 	move.l	-(%a1),-(%a0)
 	move.l	-(%a1),-(%a0)
-3:	subq.l	#1,%d1
-	bcc	2b
+3:	dbf	%d1,2b
+	subi.l	#0x10000,%d1
+	bpl	2b
 	andi.l	#15,%d0
 	bra	5f
 4:	move.b	-(%a1),-(%a0)
-5:	subq.l	#1,%d0
-	bcc	4b
+5:	dbf	%d0,4b
+	subi.l	#0x10000,%d0
+	bpl	4b
 	rts

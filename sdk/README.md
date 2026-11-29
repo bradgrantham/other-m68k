@@ -35,7 +35,7 @@ serial upload path.
 
 | file | contents |
 |---|---|
-| `crt0.S` | `_start` at 0x8000: clears `.bss`, registers newlib's `__libc_fini_array` with `atexit`, runs the static constructors (`__libc_init_array`), reads `argc`/`argv` from the stack the BIOS built, calls `main(argc, argv)`, then newlib `exit()` (atexit handlers and static destructors, flushes stdio) and `sys_exit`; defines `__dso_handle` |
+| `crt0.S` | `_start` at 0x8000: clears `.bss`, registers newlib's `__libc_fini_array` with `atexit`, runs the static constructors (`__libc_init_array`), reads `argc`/`argv` from the stack the BIOS built, calls `main(argc, argv)`, then newlib `exit()` (atexit handlers and static destructors, flushes stdio) and `sys_exit`; defines `__dso_handle`; includes `../fw/memops.S` for `memcpy` and `memmove`, so that they are found before newlib's |
 | `user.ld` | one load region from `../generated/user.ld`; the `.preinit_array`/`.init_array`/`.fini_array` tables; `__bss_start/__bss_end/_end/__heap_start` |
 | `newlib_shim.c` | the libgloss-style functions this newlib calls (`write read sbrk open close lseek fstat isatty kill getpid _exit stat link unlink rename mkdir rmdir chdir getcwd times gettimeofday settimeofday`, no leading underscore) mapped onto TRAP #15; translates newlib's `O_CREAT/O_TRUNC/O_APPEND` values to the ABI's. `environ` is newlib's own (time functions pull in `getenv` for `TZ`, and with it newlib's `environ.o`) |
 | `../generated/syscall_stubs.S` | `sys_*` functions (`#include "syscalls.h"`); compiled into `build/libsys.a` |
@@ -142,10 +142,10 @@ into `examples/` and adding `foo` to `EXAMPLES`.
   `audio_in_count()` says how far it is and `audio_in_stop()` ends it. The audio output is
   silent meanwhile, the stream cannot be open, and the line interrupt takes 62 % of the CPU
   while it records. There is no recording program among the examples yet.
-* `memcpy` and `memmove` of 64 KB or more (a framebuffer page is 76,800 bytes) need both
-  pointers on a multiple of 4: this toolchain's newlib otherwise copies only the length
-  modulo 65,536. Declare page-sized buffers as `uint32_t` arrays or with
-  `__attribute__((aligned(4)))`.
+* `memcpy` and `memmove` are the BIOS's routines (`fw/memops.S`), which `crt0.o` carries:
+  long moves when the two pointers are both even or both odd, at any length. newlib's own
+  `memcpy` copied only the length modulo 65,536 from a pointer off a multiple of 4, which
+  a framebuffer page (76,800 bytes) is long enough to meet. `tests/memops` checks them.
 * Returning from `main` or calling `exit()` ends in `sys_exit`, which returns to the monitor
   (printing `[exit N]` first when N is not 0). Page 0 is the console; a program that draws on it should
   `sys_con_clear()` before exiting.

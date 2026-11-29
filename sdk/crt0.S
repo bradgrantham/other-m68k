@@ -39,3 +39,12 @@ _start:
  * address matters. */
 	.globl	__dso_handle
 	.equ	__dso_handle, _start
+
+/* memcpy and memmove are the BIOS's, not newlib's. newlib's memcpy for the 68000 copies
+ * bytes when either pointer is off a multiple of 4 and counts them with a 16-bit dbf, so
+ * such a copy of 65,536 bytes or more moved only the length modulo 65,536; its memmove is
+ * right but moves a byte at a time. They are here, in the object every program links
+ * first, because a library after libc on the link line would not be chosen over libc's.
+ * tests/memops checks them. */
+#define MEMOPS_NO_MEMSET
+#include "../fw/memops.S"

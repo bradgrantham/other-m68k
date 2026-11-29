@@ -150,7 +150,7 @@ static void render(struct ui *u)
             memmove(u->at[0], u->at[d], (size_t)(TEXT_ROWS - d) * MAX_COLS);
         } else {
             /* downwards a row at a time from the bottom: rows never overlap, so memcpy
-             * (long moves) serves; newlib's memmove goes backwards a byte at a time */
+             * serves (written when memmove was newlib's, which goes a byte at a time) */
             for (long r = TEXT_ROWS - 1; r >= -d; r--)
                 memcpy(u->line0 + (size_t)r * rowbytes, u->line0 + (size_t)(r + d) * rowbytes, rowbytes);
             memmove(u->ch[-d], u->ch[0], (size_t)(TEXT_ROWS + d) * MAX_COLS);

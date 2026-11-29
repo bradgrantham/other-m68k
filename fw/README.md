@@ -39,7 +39,8 @@ make -C fw clean      # removes fw/build, flash.img and any firmware zip in it i
 
 The top-level `make check` runs these and the tests that need the whole machine in the
 emulator: `tests/console` (the console's two widths, margins, `help`, `info`, the pause),
-`tests/edit`, `tests/sdk-ctors`, `tests/sstv` and `tests/audioin`.
+`tests/edit`, `tests/sdk-ctors`, `tests/sstv`, `tests/audioin` and `tests/memops` (`memcpy` and
+`memmove`, which the SDK's start-up object takes from `memops.S` here).
 
 Toolchain: `~/x-tools/m68k-unknown-elf` (override `XTOOLS=/path/to/bin`). The BIOS is
 freestanding (`-ffreestanding -nostdlib`, own string/printf), `-m68000 -Os -Wall -Wextra`,

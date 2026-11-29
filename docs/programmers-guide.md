@@ -336,13 +336,17 @@ graphics; the loader will not put ELF segments there, but you can point at it:
   for double precision (1.5 x 2.25 + 0.5; the time depends on the operands). Use fixed point
   in anything that has to be fast. `printf("%f")` (in a program built with the full `printf`,
   above) and `libm` work.
-* **`memcpy` and `memmove` of 64 KB or more need both pointers on a multiple of 4.** This
-  toolchain's newlib copies long words when both addresses are multiples of 4 and bytes
-  otherwise, and its byte loop counts with a 16-bit `dbf`: a 76,800-byte copy to or from an
-  address that is not a multiple of 4 moves 11,264 bytes (76,800 mod 65,536) and returns
-  (*measured*). A framebuffer page is on a multiple of 4; a `static uint8_t` array need not
-  be. Declare a page-sized buffer as an array of `uint32_t`, or with
-  `__attribute__((aligned(4)))`, or copy it in pieces under 64 KB. `memset` is not affected.
+* **`memcpy` and `memmove` are the SDK's, not newlib's.** `crt0.o` carries the BIOS's
+  routines (`fw/memops.S`), which move long words when the two pointers are both even or
+  both odd and bytes otherwise, at any length. A page of 76,800 bytes takes 1.8 frames the
+  first way and 7 frames the second (*measured*), so give a page-sized buffer an even
+  address: an array of `uint32_t`, or `__attribute__((aligned(2)))`. They are there
+  because newlib's `memcpy` for the 68000 is wrong for long copies: it copies bytes when
+  either pointer is off a multiple of 4 and counts them with a 16-bit `dbf`, so such a copy
+  of 65,536 bytes or more moved only the length modulo 65,536 (11,264 of a page's 76,800,
+  *measured*). A program linked as in [1.1](#11-toolchain-and-build), with `crt0.o` first, gets
+  the SDK's; `tests/memops` checks them at every alignment. `memset` is newlib's and is
+  right.
 * Not available: `fork`/`exec*` (use `sys_exec`), signals, environment variables.
 * Static constructors and destructors run: `__attribute__((constructor))` functions and the
   constructors of C++ static objects before `main` (those with a priority first, lowest
@@ -755,8 +759,8 @@ A complete example: a box bouncing over bands of color.
 #define H 240
 #define BOX 24
 
-static uint32_t bg_longs[W * H / 4];            /* the background, drawn once; an array of longs, */
-#define bg ((uint8_t *)bg_longs)                /* so that it starts on a multiple of 4 (see 1.3) */
+static uint32_t bg_longs[W * H / 4];            /* the background, drawn once; an array of longs, so */
+#define bg ((uint8_t *)bg_longs)                /* that memcpy moves it in long words (see 1.3)      */
 
 static void fill_rect(uint8_t *fb, int x, int y, int w, int h, uint8_t c)
 {
@@ -1283,9 +1287,7 @@ And segment lengths come out of one 32.32 fixed-point accumulator, so 30 ms VIS 
 146.432 ms Martin scans never round against each other. The per-sample work is an NCO step
 lookup, a phase add and a sine table read. `sstv` draws
 its progress bar straight into the other page rather than printing: a console scroll is
-34 ms, enough to underrun the stream and smear a few lines. (`snap` must start on a multiple
-of 4, because `sstv_send` copies the page into it with one `memcpy`: see
-[1.3](#the-c-library).)
+34 ms, enough to underrun the stream and smear a few lines.
 
 ### The text editor as a library
 
@@ -3484,7 +3486,8 @@ One CPU clock = 69.8 ns (14,318,182 a second).
 | BIOS slow handler + the SDK's recording callback, *measured* | 565 per line, 62 % |
 | BIOS HSYNC interrupt while no stream plays and no callback or hook is installed | 0 (the interrupt is off) |
 | own HSYNC vector, C `interrupt_handler` / assembler, *measured* | 226 / 196 per line |
-| `memcpy` of a page (both pointers on a multiple of 4), *measured* | about 430,000 (1.8 frames) |
+| `memcpy` of a page, both pointers even or both odd, *measured* | about 430,000 (1.8 frames) |
+| `memcpy` of a page, one pointer even and one odd, *measured* | about 1,680,000 (7 frames) |
 | `memset` of a page, *measured* | about 418,000 (1.75 frames) |
 | `movem.l` fill of a page (2.4), *measured* | about 179,000 (0.75 frame) |
 | console character, in a string / through `sys_putchar`, *measured* | about 3,200 / 3,600 |
@@ -3509,13 +3512,6 @@ thirty, all fixed at the time; their list is in this guide as it stands at the g
 
 The revision 13 pass (board revision 2, 2026-11-29) found these, which are open:
 
-* **`memcpy` and `memmove` of 64 KB or more.** This toolchain's newlib copies only the
-  length modulo 65,536 when either pointer is not on a multiple of 4
-  ([1.3](#the-c-library); *measured*: 11,264 of 76,800 bytes). Nothing in the SDK guards
-  against it. `sstv_send` copies a page into the caller's buffer with one `memcpy`
-  (`sdk/sstv_play.c`), and `sdk/examples/sstv.c` copies a decoded picture to a page the same
-  way; both work in the present build because the linker happens to put the `uint8_t` arrays
-  on multiples of 4.
 * **`sys_exec`'s limits.** This guide said 16 words and 255 bytes; the code takes
   32 words and 511 bytes (`ARGS_MAX_WORDS`, `ARGS_MAX_BYTES`). The guide now says so.
 * **The supervisor stack is under 7 KB.** The BIOS's data has grown to 0x60B4 bytes; older
