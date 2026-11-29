@@ -139,7 +139,8 @@ polarity is in `spec/board.json`. Rails: `VCC` (+5 V), `GND`, `+3V3` (SD card on
   7 n/c, 8 GND, 9 TDI, 10 GND. Chain: header TDI -> U6 (TDI 14, TDO 71) -> U7 TDI -> U7
   TDO -> header. 10 k pull-ups on TMS and on both TDIs.
 * **Serial headers** J2 (channel A) and J11 (channel B, rev C2; it replaces the 2x8 expansion
-  header J8 of rev B/C1, which by then carried only channel B and the rails): both the 6-pin
+  header J8 of rev B/C1, which by then carried only channel B and the rails): right-angle
+  headers in the horizontal footprint (revision 2), both the 6-pin
   FTDI pinout GND, CTS, VCC, TXD, RXD, RTS, 5 V TTL. J2 has only GND, TXD and RXD connected; J11
   (rev C3) also carries 5 V on pin 3 through F3 (200 mA polyfuse) and D8 (BAT54W, so a 5 V FTDI
   cable cannot back-feed the board) to power the serial-mouse adapter, and DUART OP1 on pin 6 (RTS)
@@ -392,11 +393,13 @@ and then in `kicad/lib/`.
   * J5 RCA: the jacks in hand have toes that hang over the board edge and do not suit the
     footprint or the case; another jack is to be chosen and the footprint checked against it.
   * J2/J11 serial: right-angle 1x6 headers reached through a wall notch are not practical in
-    the case. Options: a USB-serial bridge for channel A on the USB-C connector (J1 becomes a
-    USB 2.0 receptacle; one cable for power and console), a DE-9 with an RS-232 transceiver
-    for channel B (a serial mouse then plugs in directly and the adapter above is not
-    needed), panel connectors for the TTL signals, or plain vertical headers used with the
-    lid off.
+    the case as rev C3 has them. Decided for revision 2 (2026-11-29; `docs/rev2-plan.md`,
+    "Serial"): they stay 6-pin FTDI headers, as right-angle parts in the horizontal footprint,
+    each with 25.4 mm of the back edge to itself so that two FTDI breakouts (17.9 mm wide) go
+    in side by side through the wall. The USB-serial bridge and the RS-232 port that were
+    options here are not taken. Open: which end pin 1 is at for a breakout to lie component
+    side up, how far the pins reach, and what J11's pins 3 and 6 carry when the device is an
+    FTDI breakout and not the mouse adapter.
   * J6 audio: the jack's nose reaches 2.3 mm past the front edge and the case's round opening
     is closed beneath it. Opening the case slot to the split fixes it without a board change;
     moving the jack back is the board-side alternative.

@@ -253,7 +253,8 @@ the board, and the user's guide no longer describes one.
 ## Open before anything else: what a rev 2 is for (raised 2026-11-24)
 
 Rev C3 was a proof that a board can be designed this way. It has done that. A second board
-needs a goal of its own, and the RP2350 discussion below sharpens the question: an RP2350
+needs a goal of its own, and the RP2350 proposal (rejected on 2026-11-29: "An RP2350 as the
+board's peripheral adapter" below) sharpened the question: an RP2350
 with external RAM can emulate the whole machine (`emu/` already does on a PC, with the same
 68000 core that runs a Macintosh on this chip), on a bought board with DVI, USB host, SD
 card and audio, with no board of ours at all. Speed against a real 12 MHz 68000 is not
@@ -282,6 +283,9 @@ wished for this computer, and that is enough reason to put more time into a boar
 direction he likes is the one of old chips only ("No encoder chip" under Video): no
 last-time-buy part, cheap to assemble, monochrome text, no moving false colour, and he
 accepts the faster CPU clock. The goals above are left as written until he restates them.
+
+**The RP2350 is out (Brad, 2026-11-29):** rejected "because of the purpose of the board". The
+RP2350 in goal 2, and the port of the emulator to it in the last sentence above, go with it.
 
 ## Constraints
 
@@ -358,9 +362,9 @@ Three separate problems, which may have one answer or three.
   subcarrier, the burst and the two modulated colour-difference signals, and the CPLDs have
   almost no room to help, so it is a design project of its own with its own bring-up risk.
   In hand (2026-11-23): two AD724s not yet soldered, three bought in all. That covers two
-  more boards, so rev 2 does not have to replace the encoder; whether it should depends on
-  the RP2350 question below, which could make composite the second output instead of the
-  only one.
+  more boards, so rev 2 does not have to replace the encoder; whether it should depended on
+  the RP2350 proposal (since rejected), which could have made composite the second output
+  instead of the only one.
 
 #### No encoder chip: the frame buffer holds hue, saturation and luminance (raised 2026-11-24)
 
@@ -865,15 +869,48 @@ guide. The glue logic is ahead of all of them now.
 
 ### Serial
 
-* **Channel A on the USB-C connector.** A USB-serial bridge on J1's data pins, so one cable
-  carries power and the console. J1 becomes a USB 2.0 receptacle (it is power-only now, with
-  the two 5.1 k CC resistors already fitted). To decide: the bridge chip (availability and
-  price at the assembler matter more than the brand), whether the J2 header stays as a
-  fallback, and what the bridge does while the board is held in reset.
-* **Channel B as RS-232.** A DE-9 and a 5 V RS-232 transceiver, so a serial mouse plugs in
-  directly and gets its power from RTS/DTR. This replaces the adapter described in
-  `kicad/README.md` ("Serial mouse"). It adds a second DE-9 next to the joystick port, so the
-  two need different genders or clear labelling, and the case needs another opening.
+**Decided (Brad, 2026-11-29): both ports stay 6-pin headers in the FTDI pinout** ("For the
+serial ports I'm happy with the 6-pin header"). No USB-serial bridge goes on J1, which stays
+a power-only receptacle, and channel B gets no RS-232 transceiver and no DE-9. What rev 2
+changes is how the two headers are reached (fix 8 above):
+
+* **Right-angle pin headers**, pins pointing out of the back edge, so that an FTDI breakout
+  with a right-angle socket (Adafruit's FTDI Friend, SparkFun's FTDI Basic) goes in through
+  the case opening and lies flat behind the machine. `kicad/board.py` gives J2 and J11 the
+  library's horizontal 1x6 footprint, which draws the body and the reach of the pins (10.0 mm
+  from the row of holes, 6.0 mm past the plastic); rev C3 had right-angle parts soldered into
+  the vertical footprint, so neither the board nor the case generator saw where the pins
+  ended.
+* **Room for two breakouts side by side.** Both breakouts are 17.9 mm wide (Adafruit gives
+  17.89 mm for the FTDI Friend, product 284; SparkFun gives 17.91 mm by caliper for the FTDI
+  Basic, DEV-09716) against 15.24 mm for the six pins. On rev C3 the two headers are 18 mm
+  apart, center to center (`kicad/placement.json`), which leaves 0.1 mm between two
+  breakouts, and each wall notch was sized for a cable's 15.5 mm housing
+  (`enclosure/parts.json`). Rule for the placement: each header has 25.4 mm of the back edge
+  to itself, centered on it. That puts the two centers at least 25.4 mm apart (7.5 mm between
+  two breakouts, room for fingers) and keeps the next jack or case post 3.7 mm clear of a
+  breakout's side.
+* **To settle at placement, with a breakout in hand and a 1:1 print, not from a photo:**
+  * *Which end pin 1 is at,* so that the breakout lies component side up. Turned to point
+    out of the back edge, the library footprint has pin 1 (ground) at the left, seen from
+    above with the back edge away. I think a breakout held component side up wants ground
+    at the right, which would mean wiring the header in reverse order or putting it on the
+    bottom of the board, but that is from memory of the breakouts' markings. Griffin's
+    header has this fault (`../griffin/griffin.md`: "flip the FTDI (currently 180° /
+    upside-down on the 90° header)").
+  * *How far the pins reach.* Either the tips come to about the outer face of the wall, so
+    that the breakout's socket seats fully with the breakout's own board outside the case
+    and the opening need only pass the socket, or the opening is made 19 mm wide for the
+    board. The first also suits a cable.
+* **Open (found 2026-11-29, not decided): J11's pins 3 and 6 are driven by the board,** for
+  the serial-mouse adapter (`kicad/README.md`, "Serial mouse"): pin 3 carries 5 V through F3
+  and D8, and pin 6 is DUART OP1. An FTDI breakout drives both of those pins itself. On pin 6
+  its RTS or DTR output meets OP1, output against output. On pin 3 the diode keeps the
+  breakout from feeding the board but not the board from feeding the breakout's supply pin,
+  which on the 5 V breakouts is, I believe, the PC's USB supply (not read from their
+  schematics today). J2 has neither pin connected and is safe. Options: a resistor of about
+  1 k between OP1 and pin 6 and a jumper, open by default, in the 5 V to pin 3; or make J11
+  the same as J2 and drop F3, D8 and the adapter, now that a mouse has PS/2 port B.
 
 ### Debug header
 
@@ -889,164 +926,17 @@ Replace J9 with one or two connectors the analyzer plugs straight into.
   competes with the connectors already on the back and front edges and with the case.
 * Keep the 100 ohm series resistors. The level shifters handle 5 V.
 
-### An RP2350 as the board's peripheral adapter (proposed 2026-11-23, to be reviewed)
+### An RP2350 as the board's peripheral adapter (proposed 2026-11-23, rejected 2026-11-29)
 
-The idea: one RP2350 takes over whatever it can. Candidates: the serial console as a USB
-device, a USB host port for keyboard and mouse, perhaps audio, and as a stretch a digital
-video output. It would stand in for three parts otherwise on the list (USB-serial bridge,
-RS-232 transceiver with its DE-9, and possibly the PS/2 jack).
+Proposed: one RP2350 microcontroller on the board for the serial console over USB, a USB
+keyboard and mouse, and perhaps digital video, either as a converter in front of the
+interfaces the 68000 already has or on the bus in the 68681's place.
 
-What follows is a first assessment from memory of the RP2350 and its software, not checked
-against the datasheet. Each "to check" is a real open point.
-
-**The low-risk form: a protocol converter.** The 68000 side keeps the interfaces it has, and
-the RP2350 speaks them:
-
-| job | RP2350 side | 68000 side | changes to CPLDs or BIOS |
-|---|---|---|---|
-| console | USB device (serial port) on the USB-C connector | TTL serial to DUART channel A | none |
-| keyboard | USB host | PS/2 clock and data into CPLD2, as a keyboard would drive them | none |
-| mouse | USB host (same port, through a hub) | Microsoft serial mouse bytes at 1200 baud into DUART channel B | none beyond the channel-B mouse driver already planned |
-
-* The chip has one USB controller, so device and host cannot both use it. The usual answer
-  is the native port as the device and a second, software-driven port on two ordinary pins
-  as the host (full and low speed, enough for keyboards and mice). To check: that this
-  works on the RP2350 with a hub, and what it costs in processor time.
-* The host port has to supply 5 V with a current limit; a USB-A socket and a small switch
-  or polyfuse.
-* The DUART and the PS/2 lines are 5 V. The RP2350's pins are described as 5 V tolerant
-  while its I/O supply is up, with exceptions. To check: which pins, and the early-stepping
-  erratum about inputs with pull-downs.
-* The emulator and the user's guide are unaffected: the machine still has "a keyboard" and
-  "a serial port".
-* A real PS/2 keyboard or a real serial mouse could still be supported by keeping the jack
-  or a header in parallel, if that matters. To decide.
-
-**The native form: an input controller with its own protocol (added 2026-11-24).** The
-converter form earns its place only if a real PS/2 keyboard or a real serial mouse has to
-keep working. If the board is USB only, it translates twice for nothing (USB reports to PS/2
-scancodes and back to keys in the BIOS), it squeezes the mouse into the Microsoft serial
-format (two buttons, no wheel, about 40 reports a second), and it keeps an interface that
-has not yet worked on rev C3. The alternative:
-
-* The RP2350 is the machine's input controller and talks to the 68000 over DUART channel B,
-  which the BIOS does not use today. Two wires, both directions, the DUART interrupt that
-  already exists, no CPLD pins.
-* The messages are the board's own: key down and up by USB usage number, mouse movement with
-  wheel and all buttons, game controllers later; from the 68000, keyboard lights, a version
-  query at POST, and whatever comes next. Framed so that a lost byte cannot leave the two
-  ends out of step (a marker bit on the first byte of each message).
-* The Atari ST did the same in 1985: a 6301 microcontroller handled keyboard, mouse and
-  joysticks and talked to the 68000 through a serial chip. It suits the machine's character
-  better than a hidden translator does.
-* CPLD2 loses its PS/2 receiver: 29 of its flip-flops by count of the source (not measured
-  by a fit), on a chip that is at 123 of 128 macrocells, and two pins. That room is what the
-  video options above need.
-* The cost is on the 68000 side: `fw/ps2.c` gives way to a driver for the link, `fw/input.c`
-  and the emulator's keyboard path change, the spec drops PS2DATA and its interrupt bits, and
-  the guide's keyboard and connector pages change. Channel B stops being a free serial port
-  (the RP2350 could offer a second USB serial port and carry it over the same link, later).
-* To check: the same 5 V and USB host points as the converter form; that 38400 baud through
-  the 68681's three-byte receive buffer holds up with the video interrupt running.
-
-**What the spec generates.** The RP2350 can be specified in `spec/board.json` like the rest
-of the board: its pin table (as the CPLD pin lists are now, checked against the netlist the
-same way), the message set, and the constants both ends share. `tools/gen.py` would write a
-header for the RP2350 firmware beside the ones for the BIOS and the emulator, and the
-message tables in `HARDWARE.md`. What is not generated is behaviour: the USB host stack and
-the report parsing are third-party or hand-written C, as FatFs and the monitor are in the
-BIOS and as the CPLD logic is around its generated parameters.
-
-**The stretch: digital video.** The RP2350 has a serialiser that can drive a DVI display
-through an HDMI connector. It would take the picture from the pixel bus CPLD2 already drives
-to the resistor DACs (eight bits, plus HSYNC, VSYNC and a pixel clock), hold a frame, and
-send it doubled as 640 x 480. That is an exact 2x of 320 x 240.
-
-* It removes both composite problems for anyone with a digital display: no cross-colour and
-  no overscan. Composite through the AD724 stays for a television.
-* It needs about eleven input pins and eight output pins on top of the adapter jobs, which
-  points to the 48-pin-I/O version of the chip. To check: the pin budget, and that capture
-  at 6 MHz and output can run together.
-* The input is 59.95 Hz and non-standard; the output would be timed to it or would repeat a
-  frame now and then. To check on a display.
-* The board cost is a connector and footprints. The firmware can come later; fitting the
-  footprints in rev 2 and leaving the feature for afterwards is a reasonable split.
-
-**Audio.** Not a natural fit for the converter form: the sample stream is inside CPLD2 (one
-byte per video line), and the RP2350 would need either that byte stream brought out or a
-place on the 68000 bus. Leave audio where it is unless the RP2350 goes on the bus.
-
-**The other form: on the 68000 bus, in place of the 68681 (revised 2026-11-24).** The RP2350
-answers bus cycles as a peripheral, and once it does the 68681 has no job left. The first
-note here called this too risky for rev 2; that undervalued two things. The 68000's bus
-waits for DTACK, so the RP2350 answers when its data is ready and no timing has to be met
-to the nanosecond. And the 68681 already occupies exactly the place needed: eight data
-lines, four address lines, R/W, a select from CPLD1, its own DTACK on the shared line, and
-an interrupt into CPLD2. The RP2350 takes that place and CPLD1 (64 of 64 pins used) needs
-no new pin.
-
-| 68681 job today | with the RP2350 on the bus |
-|---|---|
-| channel A, the console | bytes written to a register go out as a USB serial port; no UART in between |
-| channel B | a second USB serial port, or a UART on two spare pins |
-| IP0..IP4, joystick switches | five pins |
-| counter/timer and IP change interrupts, the paddle measurement | two analogue inputs, each with a fixed resistor to ground, because an Atari paddle pot has two terminals and hangs from pin 7 (which then carries 3.3 V, not 5 V); the reading is not linear in the pot's position and is corrected in software. U14, Q1, D6/D7 and the two 15 nF capacitors go |
-| (PS/2 keyboard, in CPLD2) | USB host, events read from a register; CPLD2 gives back the PS/2 receiver |
-
-Pins: 16 for the bus and one to see SYSRESET, 2 for the USB host port, 7 for the joystick
-port, 8 for DVI and 11 to capture the pixel bus: 45 of the 48 on the larger chip (RP2350B,
-80-pin QFN, fabricator-assembled). Without digital video it is 26, which is all a Pico 2
-module has.
-
-Checked on 2026-11-24 (Raspberry Pi's announcement of the A4 stepping and secondary
-sources; the pad table in the datasheet is still to be read):
-
-* The pins are 5 V tolerant on the A4 stepping while the 3.3 V I/O supply is up; 5 V on a
-  pin with that supply down damages the pad. The board's 5 V and 3.3 V rails therefore need
-  their order at power-up looked at, or a buffer on the bus pins.
-* The pins that double as analogue inputs are not 5 V tolerant. The paddle pots go to 3.3 V.
-* The early (A2) stepping has a pad fault (erratum E9) that A4 fixes. Order A4 parts.
-* DVI comes out on GPIO 12 to 19 only.
-
-What it costs:
-
-* The console depends on the RP2350's firmware. Today a POST message needs only the 68681
-  and a serial adapter. If the RP2350 does not answer, the CPU waits for DTACK for ever,
-  which is what fault 3 of bring-up looked like. Worth keeping: a plain serial transmit pin
-  from the RP2350 on a header, and its own status on an LED.
-* The DUART leaves the spec: `fw/serial.c`, `fw/joy.c` and the interrupt handler, the
-  emulator's DUART, the SDK's serial devices and both guides change. Programs that touch the
-  DUART registers directly stop working.
-* The 68681 is in hand and costs nothing; the RP2350B with its flash, crystal and inductor
-  is new assembly.
-
-**Try it on rev C3 first.** The 68681 is in a socket, and every signal the RP2350 needs is
-on that socket, the joystick lines included. A Pico 2 wired to a DIP-40 plug (24 of its 26
-pins) can prove the bus interface, the USB console and the USB keyboard on the board that
-exists, before rev 2 is drawn, and the firmware written for it carries over.
-
-**Costs of the idea.**
-
-* A second firmware (C, on the Pico SDK), with its own toolchain, its own flashing and its
-  own faults. Its interface comes from `spec/board.json` like everything else (see "What the
-  spec generates" above).
-* A choice between a Pico 2 module on headers (cheap, in hand or easy to get, no fine-pitch
-  assembly, but its own USB connector and a fixed 26 I/O) and the bare chip with its flash,
-  crystal and regulator parts (fabricator-assembled, full pin count, uses the board's own
-  USB-C).
-* Character: a processor far faster than the 68000 sits on a 1980s-style board. As a
-  converter it does nothing the 68000 can see, which keeps the machine honest; on the bus it
-  would not.
-
-**Leaning (2026-11-23, not decided):** digital video through an HDMI connector, and USB for
-keyboard and mouse.
-
-**Recommendation so far (revised twice on 2026-11-24):** if the board is USB only, put the
-RP2350 on the bus in the 68681's place and drop the 68681, on condition that the trial on
-rev C3 works. The serial link over channel B (the native form above) is the fallback if it
-does not; the converter form only if a real PS/2 keyboard has to keep working. Footprints
-and pins for digital video with the firmware to follow; audio unchanged. Any of these drops
-the USB-serial bridge chip and the RS-232 port from the serial section above.
+**Rejected (Brad, 2026-11-29) "because of the purpose of the board."** The purpose is the one
+answered on 2026-11-26 above: a machine of old chips only, with the feel of the first home
+computers. (That reading of "the purpose" is mine.) The assessment that stood here is in the
+git history, in this file before 2026-11-29; none of it was built or tried. The 68681, the
+PS/2 ports and composite video stay as they are.
 
 ### Audio: a pulse of variable width (2026-11-28)
 
@@ -1514,9 +1404,9 @@ pads and the pin numbering but not the fit in the case.
 | J4 | DM3AT-SF-PEJM5 microSD | KiCad library | untested; position wrong for the case |
 | J6 | SJ1-3523N audio jack | KiCad library | untested; nose passes the edge |
 | J12 | L717SDE09PA4CH4F DE-9 | KiCad library | untested |
-| J1 | USB4125-GF-A-0190 USB-C | KiCad library | works (power only); changes if it gains data |
-| J2 | 1x6 header | KiCad library | works (serial A) |
-| J11 | 1x6 header | KiCad library | untested |
+| J1 | USB4125-GF-A-0190 USB-C | KiCad library | works (power only, as it stays) |
+| J2 | 1x6 header | KiCad library | works (serial A) in the vertical footprint; rev 2 uses the horizontal one, unchecked ("Serial") |
+| J11 | 1x6 header | KiCad library | untested; as J2 |
 | J7, J9 | 2x5, 2x15 headers | KiCad library | work; both to be replaced |
 | U1 | DIP-64 socket | KiCad library | works |
 | U2-U5 | DIP-32 sockets | KiCad library | work |
@@ -1531,8 +1421,9 @@ pads and the pin numbering but not the fit in the case.
 | SW1, SW2 | B3F-1000 | KiCad library | SW1 works; SW2 untested |
 | passives, LEDs, fuses, arrays | 0603, 0805, 1206, 4x0603 | KiCad library | assembled by the fabricator; no faults seen |
 
-Every part new in rev 2 (USB-serial bridge, RS-232 transceiver, second DE-9, analyzer
-sockets, the new RCA jack, any video switch) gets a row before it gets a footprint.
+Every part new in rev 2 (the right-angle serial headers, the analyzer sockets, the new RCA
+jack, the audio input's comparator and jack, the second PS/2 jack) gets a row before the
+board is ordered.
 
 ## 4. Cost
 
@@ -1549,7 +1440,7 @@ here is a quote. The levers, largest first as far as I can judge:
   sockets and a DIP-64. Two layers would be cheaper but give up the ground and power planes
   under a 24 MHz bus; not recommended without a reason.
 * **Parts the assembler stocks.** At JLCPCB, parts from its basic list avoid a per-part
-  loading fee. Choosing the new parts (bridge, transceiver, switch) and re-choosing the
+  loading fee. Choosing the new parts and re-choosing the
   existing small ones from that list is worth a pass.
 * **Quantity.** The minimum order is usually five bare boards, with assembly on two or
   more. One assembled board and four bare ones may not be the cheapest combination.
@@ -1561,10 +1452,9 @@ here is a quote. The levers, largest first as far as I can judge:
 1. Finish bring-up on rev C3 (keyboard, SD card, audio, joystick), because each stage can
    add a row to the fixes.
 2. Verify J3 by meter (J10 is not on rev 2); fill in the footprint table.
-3. Review the RP2350 proposal (check its open points against the datasheet), then decide
-   the video question (AD724 with a luma switch, digital video, a new encoder), since
-   together they set how much of the board changes.
-4. Decide serial (USB bridge, RS-232) and the debug header signal list.
+3. Done: the video question is decided (no encoder chip; "Video" above), the RP2350
+   proposal is rejected and serial is decided (both 2026-11-29).
+4. Decide the debug header's signal list, and what J11's pins 3 and 6 carry ("Serial").
 5. Get a JLCPCB quote for the unchanged rev C3 files, hand-fitted parts excluded, as the
    cost baseline.
 6. Only then: `spec/board.json`, `kicad/board.py`, the enclosure, and the guide's board

@@ -156,9 +156,11 @@
     },
     "FTDI (GND CTS VCC TXD RXD RTS)|*": {
       "mfr": "Sullins",
-      "mpn": "PRPC006SAAN-RC",
-      "desc": "pin header 1x6 2.54 mm",
-      "assembly": "pcba"
+      "mpn": "PRPC006SBAN-M71RC",
+      "desc": "pin header 1x6 2.54 mm, right angle",
+      "assembly": "pcba",
+      "verify": true,
+      "note": "rev 2: right angle (rev C3: PRPC006SAAN-RC, straight, in the BOM; right-angle parts were fitted); part number from memory, to be checked against the drawing and the footprint's 1.5 mm from the holes to the body"
     },
     "PS/2|*": {
       "mfr": "CUI Devices",
@@ -248,9 +250,11 @@
     },
     "FTDI B (GND CTS VCC TXD RXD RTS)|*": {
       "mfr": "Sullins",
-      "mpn": "PRPC006SAAN-RC",
-      "desc": "pin header 1x6 2.54 mm",
-      "assembly": "pcba"
+      "mpn": "PRPC006SBAN-M71RC",
+      "desc": "pin header 1x6 2.54 mm, right angle",
+      "assembly": "pcba",
+      "verify": true,
+      "note": "rev 2: right angle (rev C3: PRPC006SAAN-RC, straight, in the BOM; right-angle parts were fitted); part number from memory, to be checked against the drawing and the footprint's 1.5 mm from the holes to the body"
     },
     "Joystick (Atari DE-9)|*": {
       "mfr": "Amphenol ICC",

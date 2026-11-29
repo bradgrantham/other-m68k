@@ -157,7 +157,11 @@ def build():
     y1 = b.part("Y1", "Device", "Crystal", "Crystal:Crystal_HC49-U_Vertical", "3.6864MHz", sheet="io")
     j1 = b.part("J1", "Connector", "USB_C_Receptacle_PowerOnly_6P",
                 "Connector_USB:USB_C_Receptacle_GCT_USB4125-xx-x_6P_TopMnt_Horizontal", "USB-C power", sheet="power")
-    j2 = b.part("J2", "Connector_Generic", "Conn_01x06", "Connector_PinHeader_2.54mm:PinHeader_1x06_P2.54mm_Vertical",
+    # J2, J11: right-angle headers, pins out of the back edge, so that an FTDI breakout with a
+    # right-angle socket goes in through the case wall; each has 25.4 mm of the edge to itself
+    # (the breakouts are 17.9 mm wide). Pin 1's end and the pins' reach are to be checked with a
+    # breakout on a 1:1 print (docs/rev2-plan.md, "Serial").
+    j2 = b.part("J2", "Connector_Generic", "Conn_01x06", "Connector_PinHeader_2.54mm:PinHeader_1x06_P2.54mm_Horizontal",
                 "FTDI (GND CTS VCC TXD RXD RTS)", sheet="io")
     j3 = b.part("J3", "other-m68k", "Mini-DIN-6_Shield", "other-m68k:MiniDIN-6_CUI_MD-60SM_Horizontal", "PS/2", sheet="cpld2")
     j4 = b.part("J4", "Connector", "Micro_SD_Card_Det_Hirose_DM3AT", "Connector_Card:microSD_HC_Hirose_DM3AT-SF-PEJM5",
@@ -172,7 +176,7 @@ def build():
     q2 = b.part("Q2", "Transistor_BJT", "BC847", "Package_TO_SOT_SMD:SOT-23", "BC847C", sheet="video", PcbNear="J5")
     j7 = b.part("J7", "Connector_Generic", "Conn_02x05_Odd_Even", "Connector_PinHeader_2.54mm:PinHeader_2x05_P2.54mm_Vertical",
                 "JTAG (ByteBlaster)", sheet="cpld1")
-    j11 = b.part("J11", "Connector_Generic", "Conn_01x06", "Connector_PinHeader_2.54mm:PinHeader_1x06_P2.54mm_Vertical",
+    j11 = b.part("J11", "Connector_Generic", "Conn_01x06", "Connector_PinHeader_2.54mm:PinHeader_1x06_P2.54mm_Horizontal",
                  "FTDI B (GND CTS VCC TXD RXD RTS)", sheet="io")
     j12 = b.part("J12", "Connector", "DE9_Pins_MountingHoles",
                  "Connector_Dsub:DSUB-9_Pins_Horizontal_P2.77x2.84mm_EdgePinOffset7.70mm_Housed_MountingHolesOffset9.12mm",
