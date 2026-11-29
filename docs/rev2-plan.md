@@ -902,15 +902,16 @@ changes is how the two headers are reached (fix 8 above):
     that the breakout's socket seats fully with the breakout's own board outside the case
     and the opening need only pass the socket, or the opening is made 19 mm wide for the
     board. The first also suits a cable.
-* **Open (found 2026-11-29, not decided): J11's pins 3 and 6 are driven by the board,** for
-  the serial-mouse adapter (`kicad/README.md`, "Serial mouse"): pin 3 carries 5 V through F3
-  and D8, and pin 6 is DUART OP1. An FTDI breakout drives both of those pins itself. On pin 6
-  its RTS or DTR output meets OP1, output against output. On pin 3 the diode keeps the
+* **J11 is wired as J2 is (Brad, 2026-11-29: "mouse is now on PS/2 port B. Let's make J11
+  the same as J2").** On rev C3, J11's pins 3 and 6 were driven by the board for the
+  serial-mouse adapter (`kicad/README.md`, "Serial mouse"): pin 3 carried 5 V through F3 and
+  D8, and pin 6 was DUART OP1. An FTDI breakout drives both of those pins itself. On pin 6
+  its RTS or DTR output would meet OP1, output against output. On pin 3 the diode kept the
   breakout from feeding the board but not the board from feeding the breakout's supply pin,
   which on the 5 V breakouts is, I believe, the PC's USB supply (not read from their
-  schematics today). J2 has neither pin connected and is safe. Options: a resistor of about
-  1 k between OP1 and pin 6 and a jumper, open by default, in the 5 V to pin 3; or make J11
-  the same as J2 and drop F3, D8 and the adapter, now that a mouse has PS/2 port B.
+  schematics). Now both headers connect ground, pin 4 and pin 5 and nothing else; F3 and D8
+  are off the board, OP1 is not connected, and the serial mouse and its adapter are not part
+  of revision 2. Done in the spec, `kicad/board.py` (171 parts, 208 nets) and both guides.
 
 ### Debug header
 
@@ -1415,7 +1416,7 @@ pads and the pin numbering but not the fit in the case.
 | U8, U9 | SN74AHCT245DW, SOIC-20W | KiCad library | work |
 | U11 | AD724JRZ, SOIC-16W | KiCad library | works |
 | U12, U13 | AP2112K (SOT-23-5), MCP130T (SOT-23) | KiCad library | work (3.3 V present, reset works) |
-| U14, Q1, D6-D8 | 74HC14, MMDT3904, BAT54W | KiCad library | untested (paddle and serial B circuits) |
+| U14, Q1, D6, D7 | 74HC14, MMDT3904, BAT54W | KiCad library | untested (paddle circuit); D8 (serial B) is not on rev 2 |
 | X1, Y1, Y2 | oscillator, two HC-49 crystals | KiCad library | work |
 | C37-C39, C51 | 6.3 mm radial electrolytics | KiCad library | C37 works (composite); others untested |
 | SW1, SW2 | B3F-1000 | KiCad library | SW1 works; SW2 untested |
@@ -1454,7 +1455,7 @@ here is a quote. The levers, largest first as far as I can judge:
 2. Verify J3 by meter (J10 is not on rev 2); fill in the footprint table.
 3. Done: the video question is decided (no encoder chip; "Video" above), the RP2350
    proposal is rejected and serial is decided (both 2026-11-29).
-4. Decide the debug header's signal list, and what J11's pins 3 and 6 carry ("Serial").
+4. Decide the debug header's signal list.
 5. Get a JLCPCB quote for the unchanged rev C3 files, hand-fitted parts excluded, as the
    cost baseline.
 6. Only then: `spec/board.json`, `kicad/board.py`, the enclosure, and the guide's board

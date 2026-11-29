@@ -141,10 +141,11 @@ polarity is in `spec/board.json`. Rails: `VCC` (+5 V), `GND`, `+3V3` (SD card on
 * **Serial headers** J2 (channel A) and J11 (channel B, rev C2; it replaces the 2x8 expansion
   header J8 of rev B/C1, which by then carried only channel B and the rails): right-angle
   headers in the horizontal footprint (revision 2), both the 6-pin
-  FTDI pinout GND, CTS, VCC, TXD, RXD, RTS, 5 V TTL. J2 has only GND, TXD and RXD connected; J11
-  (rev C3) also carries 5 V on pin 3 through F3 (200 mA polyfuse) and D8 (BAT54W, so a 5 V FTDI
-  cable cannot back-feed the board) to power the serial-mouse adapter, and DUART OP1 on pin 6 (RTS)
-  so firmware can switch the mouse's RTS/DTR power.
+  FTDI pinout GND, CTS, VCC, TXD, RXD, RTS, 5 V TTL. Each has only GND, TXD and RXD connected
+  (revision 2, 2026-11-29), so an FTDI cable or breakout goes into either. Rev C3's J11 also
+  carried 5 V on pin 3 through F3 (200 mA polyfuse) and D8 (BAT54W) and DUART OP1 on pin 6 (RTS)
+  for the serial-mouse adapter; an FTDI breakout drives both of those pins itself, and revision 2
+  has PS/2 port B for a mouse, so F3 and D8 are gone and OP1 is not connected.
 * **Joystick port** J12 (rev C3, spec "joystick"): DE-9 male, Atari pinout (1 up, 2 down,
   3 left, 4 right, 5 pot B, 6 fire, 7 +5 V through F2 200 mA polyfuse, 8 GND, 9 pot A, shell
   GND). The switches go through 1 k into the DUART's IP0..IP4, which already have 10 k pull-ups.
@@ -157,8 +158,9 @@ polarity is in `spec/board.json`. Rails: `VCC` (+5 V), `GND`, `+3V3` (SD card on
   released) and reads them back, so the 3.3 V pull-ups set the high level and no 5 V -> 3.3 V
   dividers are needed (rev B had 1.8k/3.3k dividers on CS/CLK/MOSI for SPI mode, which would
   fight the card when it drives CMD and DAT0..3).
-* **FTDI header** J2: 1 GND, 2 CTS (n/c), 3 VCC (n/c: the board is USB-C powered; do not
-  bridge it to the cable's 5 V), 4 TXD -> DUART RXDA, 5 RXD <- DUART TXDA, 6 RTS (n/c).
+* **FTDI headers** J2 and J11: 1 GND, 2 CTS (n/c), 3 VCC (n/c: the board is USB-C powered; do not
+  bridge it to the cable's 5 V), 4 TXD -> DUART RXDA (J11: RXDB), 5 RXD <- DUART TXDA (J11: TXDB),
+  6 RTS (n/c).
 * **USB-C**: 6-pin power-only receptacle (GCT USB4125 footprint), 5.1 k on CC1 and CC2,
   2 A 1206 polyfuse (the board draws about 1 A: see ORDER.md), 100 uF electrolytic + 10 uF, no reverse protection (USB-C cannot be
   plugged reversed).
@@ -380,7 +382,9 @@ and then in `kicad/lib/`.
 
 ## Known limitations
 
-* **Serial mouse (decided 2026-10-20): an adapter, not a board change.** A Microsoft/Logitech
+* **Serial mouse: rev C3 only.** On revision 2 the mouse is a PS/2 one on port B (J13), and J11
+  no longer powers an adapter (2026-11-29). What follows is the rev C3 decision of 2026-10-20: an
+  adapter, not a board change. A Microsoft/Logitech
   serial mouse (1200 baud 7N1, RS-232 levels, powered from RTS/DTR) hangs off DUART channel
   B on the serial B header J11 (FTDI pinout: GND 1, TXD 4, RXD 5; rev C1 had it on the
   expansion header) through a small MAX232 adapter: one receiver mouse TXD -> RXDB, one driver
@@ -397,9 +401,8 @@ and then in `kicad/lib/`.
     "Serial"): they stay 6-pin FTDI headers, as right-angle parts in the horizontal footprint,
     each with 25.4 mm of the back edge to itself so that two FTDI breakouts (17.9 mm wide) go
     in side by side through the wall. The USB-serial bridge and the RS-232 port that were
-    options here are not taken. Open: which end pin 1 is at for a breakout to lie component
-    side up, how far the pins reach, and what J11's pins 3 and 6 carry when the device is an
-    FTDI breakout and not the mouse adapter.
+    options here are not taken, and J11 is wired as J2 is (pins 3 and 6 not connected). Open:
+    which end pin 1 is at for a breakout to lie component side up, and how far the pins reach.
   * J6 audio: the jack's nose reaches 2.3 mm past the front edge and the case's round opening
     is closed beneath it. Opening the case slot to the split fixes it without a board change;
     moving the jack back is the board-side alternative.

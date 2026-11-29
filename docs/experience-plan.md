@@ -27,8 +27,8 @@ builds `BASIC.ELF`) and is therefore not on this list.
 
 ## Showing what the hardware can do
 
-5. **Paint program.** A picker for the screen's hues and luminances, joystick or serial
-   mouse (needs the channel-B mouse driver and the MAX232 adapter, both still to do), saves
+5. **Paint program.** A picker for the screen's hues and luminances, joystick or
+   mouse (a PS/2 mouse on port B as of 2026-11-29, which needs its driver, still to do), saves
    BMPs that `bmpview` and `sstv` already read.
 6. **Music tracker or soft-synth.** A 3- or 4-voice wavetable player with a pattern editor
    on the audio stream (one 8-bit sample per video line, about 15.7 kHz). A MOD player is the

@@ -70,7 +70,7 @@ program uses yet.
 |--|------|------------------------|
 | 1 | Power | USB-C socket. It carries power only, not data |
 | 2 | Serial A | Six pins for a USB serial cable. The start-up report is sent here |
-| 3 | Serial B | A second serial port. It can also power a small device such as a mouse adapter |
+| 3 | Serial B | A second serial port, wired the same way. Nothing built in uses it |
 | 4 | Video | Composite video. Use this for most televisions |
 | 5 | S-video | On the first board only. Revision 2 has the one video socket |
 

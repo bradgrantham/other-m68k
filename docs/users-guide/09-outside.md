@@ -117,14 +117,12 @@ that the BIOS does not touch it, and it belongs to whatever program wants it:
 To watch the self-test report, connect the cable, open a terminal program on the other
 computer at 38400 8N1, and press RESET on the Griffin Jr.
 
-### Serial port B {ix="serial port B; mouse"}
+### Serial port B {ix="serial port B"}
 
-Port B is meant for a device. The BIOS leaves it entirely alone.
-
-Unlike port A, it supplies power: pin 3 carries 5 volts, limited to 200 milliamps, so a
-small gadget can run from the port with no supply of its own. Pin 6 is an output that a
-program can raise and lower. Together these are what an old serial mouse needs, by way of
-a small adapter, and that is the use the port was designed around.
+Port B is wired exactly as port A is, with ground and one wire in each direction, so the
+same kind of cable fits it. The BIOS leaves it entirely alone, and none of the programs
+that come with the machine use it. It is there for a program of your own that wants a
+serial port to itself, and such a program has to set the port up before using it.
 
 ## Video and audio {ix="video; composite video; NTSC; video!how the signal is made"}
 

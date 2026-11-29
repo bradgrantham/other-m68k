@@ -3088,13 +3088,10 @@ not restore it).
 ### Channel B
 
 Channel B's TXDB and RXDB are on the serial B header J11 (the FTDI pinout GND 1,
-TXD 4, RXD 5, 5 V TTL levels). J11 also powers its device: pin 3 carries 5 V through a 200 mA
-polyfuse and a Schottky diode (so a 5 V FTDI cable cannot back-feed the board), and pin 6 (RTS) is
-the DUART's OP1 pin, meant for a serial-mouse adapter whose MAX232 feeds the mouse's RTS/DTR from
-it: set OPR bit 1 (`DUART_OPR_SET = 0x02`) to drive the pin low, which the adapter's inverting
-driver turns into the positive RTS that powers the mouse, clear it to power the mouse down, and a
-Microsoft mouse then sends its identification byte when it comes back up.
-Nothing uses it. Setting it up and sending (tested in the emulator with
+TXD 4, RXD 5, 5 V TTL levels). The header is wired as J2 is: pins 2, 3 and 6 are not
+connected, so an FTDI cable or breakout goes into either. (On rev C3, J11's pin 3 carried 5 V
+and pin 6 was the DUART's OP1, for a serial-mouse adapter. Revision 2 has PS/2 port B for a
+mouse.) Nothing in the BIOS uses channel B. Setting it up and sending (tested in the emulator with
 `--duart-b-log`):
 
 ```c
@@ -3406,8 +3403,8 @@ is how `make run` keeps C: from one run to the next (it saves to the image it bo
   test, LED1 = C initialization, alternating = RAM failure) and leaves both off; `sys_exit`
   turns them off; the monitor's `led n` sets them.
 * There are no general-purpose user pins. The DUART's pins serve the joystick port (below):
-  IP5 is the only spare DUART input, pulled up and not on any connector; OP1 goes to the
-  serial B header and OP2..OP7 are not connected. CPLD2 has two pins and three macrocells
+  IP5 is the only spare DUART input, pulled up and not on any connector; OP1..OP7 are not
+  connected. CPLD2 has two pins and three macrocells
   left.
 * The board of revision 2 is not drawn yet. What follows is the wiring of the rev C3 board,
   which revision 2 keeps where the plan (`docs/rev2-plan.md`) does not say otherwise; the
