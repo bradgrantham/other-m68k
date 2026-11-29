@@ -120,6 +120,19 @@ END
 }
 played play7850 R1.WAV
 played play15700 R2.WAV
+# a WAV as other programs write them: a longer format chunk and a chunk of text, of odd length,
+# ahead of the samples (ffmpeg puts a LIST chunk there)
+python3 - $B/rec15700.wav $B/list.wav <<'END'
+import struct, sys
+d = open(sys.argv[1], "rb").read()
+fmt, data = d[20:36], d[44:]
+note = b"INFOISFT\x05\x00\x00\x00Lavf\x00\x00LIST"[:17]                    # 17 bytes: padded to 18
+body = b"WAVE" + b"fmt " + struct.pack("<I", 18) + fmt + b"\x00\x00" + b"LIST" + struct.pack("<I", len(note)) + note + b"\x00" \
+     + b"data" + struct.pack("<I", len(data)) + data
+open(sys.argv[2], "wb").write(b"RIFF" + struct.pack("<I", len(body)) + body)
+END
+MTOOLS_SKIP_CHECK=1 mcopy -o -i $B/sd.img $B/list.wav ::/R5.WAV
+played playlist R5.WAV
 # and says so of a WAV it cannot play
 python3 -c "
 import wave
