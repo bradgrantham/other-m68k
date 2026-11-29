@@ -1285,6 +1285,91 @@ the stored bytes are not playback patterns.
   record mode measured on 2026-11-24 (six macrocells) was for the shifter and does not
   carry over.
 
+**A ramp converter timed by CPLD2 (2026-11-29; modeled and test-fitted, not decided).**
+Brad asked whether the input could have fidelity "more like 8 kHz", and for a test fit of a
+form inside CPLD2. The tracking converter cannot get there: it takes one bit from each of
+four periods a line, and a one-bit loop at 62.8 kHz is slope-limited well below the top of
+the band (14 dB at 3 kHz above). What gets there is a different converter, which measures
+time and not direction.
+
+* **What it is.** A single-slope converter. Once a line, in the audio period that begins
+  with HSYNC, CPLD2 lets go of a capacitor that charges through a resistor from +5 V. A
+  comparator trips when that ramp passes the input. The AUDIO register counts fast clocks
+  in that period anyway, and in record mode it counts only from the release of the ramp to
+  the trip, so it advances by the conversion's count once a line. The BIOS's line handler
+  reads it, subtracts the last reading (modulo 256) and looks the count up in a 256-entry
+  table that undoes the curve of the ramp. One 35 ns clock is 7 to 18 mV of input.
+* **What it does not need:** the masked loop (interrupts stay on, and the handler's work is
+  a read, a subtraction and a table look-up), the feedback from the output filter, the
+  DUART's IP5, and a model of anything in the software. A recording could go to the card
+  while it is made, as `sdplay` reads one while it plays; that has not been tried.
+* **What it costs in CPLD2, measured:** 121 of 128 macrocells become **125**, 60 of 64 I/O
+  pins become 62, with the pin block kept (pass 2, as the chip fits today; worst fan-in 39
+  of 40). Three flip-flops (the mode bit, the comparator synchronised, and "a conversion is
+  running", which is also the ramp pin's output enable) and one cell of logic. The fitter
+  put the comparator on pin 45 and the ramp on pin 77. In the scratch copy the mode bit is
+  bit 4 of INTEN, a placeholder. The changes to `hdl/cpld2_io.v`, in full:
+
+  ```verilog
+  input  wire cmp_in;                  // comparator: 1 = the ramp has passed the input
+  inout  wire ramp;                    // ramp capacitor: held low except while a conversion runs
+  reg rec, cmp_s, run;
+  assign ramp = run ? 1'bz : run;
+  sel_audio: rd_data[7:0] = aud_sh;    // the register becomes readable
+  if (sel_inten) rec <= d[4];          // placeholder for the mode bit
+  cmp_s <= cmp_in;
+  run   <= rec & audstep & ~cmp_s & (run | hs_rise);
+  if (audstep & (~rec | run)) aud_sh <= aud_sh + 8'd1;
+  if (!audstep | rec)       aud_pin <= 1'b0;      // the output is silent while recording
+  ```
+
+  Simulated in a bench of its own: with the mode off the register and the pin behave as
+  before; with it on the register advances by the comparator's delay in clocks plus two,
+  once a line, and by 255 when the comparator never trips. The whole-board bench and the
+  video bench pass with the scratch chip in place of the real one. CPLD1 does not change:
+  the count is over 128 CPU clocks after HSYNC, which is where the line handler's access
+  to AUDIO already falls.
+* **Parts:** the jack, a series capacitor, two resistors to bias the input at the middle
+  of the ramp, a resistor and a capacitor for the ramp (8.2 k and 1 nF in the model), a
+  comparator and its pull-up, and a filter ahead of it (below). The comparator has to be
+  quicker than an LM393: an LM311 is the old part of that kind, and its inputs want to stay
+  between 0.5 and 3.5 V on a 5 V supply, which is where the model puts the signal.
+* **Quality, from a model** (the ramp and the input exact; a comparator delay of 200 ns
+  with 5 ns of jitter and 1 mV of noise at its input, which are assumptions; one flip-flop
+  of synchronising; full level 1.30 V peak; the script is not in the repo).
+  Signal-to-noise ratio, 50 Hz to 7.5 kHz, distortion counted as noise:
+
+  | input level | 300 Hz | 1 kHz | 3 kHz | 5 kHz | 7 kHz |
+  |---|---|---|---|---|---|
+  | full | 45 dB | 38 | 29 | 25 | 22 |
+  | 10 dB down | 37 | 37 | 35 | 33 | 31 |
+  | 20 dB down | 27 | 27 | 27 | 27 | 27 |
+  | 30 dB down | 18 | 18 | 18 | 18 | 18 |
+  | 40 dB down | 9 | 9 | 9 | 9 | 9 |
+
+  The noise is that of eight bits, 47 dB below full level at every frequency, where the
+  tracking converter's was 14 to 32 dB below the signal and fell with frequency. What
+  spoils the top row is that a sample is taken when the ramp reaches the input, so loud
+  samples are taken up to 9 us later than quiet ones; a correction from the neighboring
+  samples gives 47, 47, 41, 30 and 23 dB. With the ramp's resistor and capacitor 10% off
+  and the comparator's delay unknown to the table, and full level set at 1.10 V peak to
+  leave room for that, the top row is 37 to 39 dB up to 1 kHz and the row below 34 to 36.
+  A comparator with 700 ns of delay and 20 ns of jitter (a guess at an LM393) costs 6 dB of
+  noise.
+* **What it needs that the tracking converter did not:** a filter ahead of the comparator.
+  The tracking loop could not follow anything fast; this takes one clean sample a line, so
+  whatever the source has above 7.8 kHz comes back folded into the band. One resistor and
+  capacitor do little there. Not designed.
+* **Not looked at:** how the ramp and the comparator behave beside the video pins (the
+  conversion runs during HSYNC, when they are quiet), the real comparator, and whether
+  three free macrocells and two free pins are too few to leave.
+
+The test fit Brad asked for was of "the CPLD2 version" in the sense above of the chip
+doing the tracking by itself. That form was not fitted: adding or subtracting one level a
+period cannot follow a full-level tone above about 80 Hz, a larger or adaptive step needs
+an adder and state, and without the model of the filter node the loop does no better than
+20 dB. The ramp converter does the job that form was wanted for, in four macrocells.
+
 Not done: the emulator model, the SDK routines and test program, resistor values
 (question 3). The board would gain a jack, a capacitor, three or four resistors and
 possibly one 8-pin comparator.
