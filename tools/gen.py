@@ -336,10 +336,12 @@ def audio_in(d, vcc=None):
     full = k["line_level_peak_v"] * gain                               # line level, peak, at the comparator
     window = d["audio"]["pwm_count_slots"] * d["board"]["slot_fast_clocks"]
     delay = k["comparator_delay_ns"] * 1e-9 * fclk                     # in fast clocks
+    # where the ramp starts: the pin's low level, and the supply divided by the two resistors above it
+    low = k["ramp_pin_low_v"] + (vcc - k["ramp_pin_low_v"]) * k["ramp_series_ohm"] / (k["ramp_r_ohm"] + k["ramp_series_ohm"])
     def ramp(t, tau_=tau):                                             # volts, t seconds after the release
-        return vcc - (vcc - k["ramp_low_v"]) * math.exp(-max(t, 0.0) / tau_)
+        return vcc - (vcc - low) * math.exp(-max(t, 0.0) / tau_)
     def when(v, tau_=tau):                                             # seconds after the release at which the ramp is at v
-        return -tau_ * math.log((vcc - v) / (vcc - k["ramp_low_v"]))
+        return -tau_ * math.log((vcc - v) / (vcc - low))
     # count n: the comparator's output was first seen high n - count_offset clocks after the release
     volts = [ramp((n - k["count_offset"] - 0.5 - delay) / fclk) for n in range(256)]
     sample = [min(255, max(0, int(round(128 + (v - bias) / full * 127)))) for v in volts]
@@ -355,7 +357,12 @@ def audio_in(d, vcc=None):
              count_hi_slow=count(bias + full, tau * (1 + tol)), count_lo_fast=count(bias - full, tau * (1 - tol)),
              mv_lo=(vcc - (bias - full)) / tau / fclk * 1e3, mv_hi=(vcc - (bias + full)) / tau / fclk * 1e3,
              end_v=ramp((window - 1) / fclk), end_v_slow=ramp((window - 1) / fclk, tau * (1 + tol)),
-             vcc=vcc, cmp_lo=k["comparator_low_margin_v"], cmp_hi=vcc - k["comparator_high_margin_v"])
+             vcc=vcc, cmp_lo=k["comparator_low_margin_v"], cmp_hi=vcc - k["comparator_high_margin_v"], low=low,
+             # the capacitor going back down through the series resistor: the time to come within a
+             # millivolt of where it starts, the time there is for it (a line less the count), the most current
+             fall=k["ramp_series_ohm"] * k["ramp_c_nf"] * 1e-9 * math.log(vcc / 1e-3),
+             rest=(d["video"]["timing"]["ntsc"]["line_clocks"] * d["board"]["osc_hz"] // d["board"]["cpu_clock_hz"] - window) / fclk,
+             fall_ma=ramp((window - 1) / fclk) / k["ramp_series_ohm"] * 1e3)
     return r
 
 def check_audio_in(d):
@@ -367,7 +374,9 @@ def check_audio_in(d):
         assert q["count_hi_slow"] < q["window"] - 1, "the ramp at its slowest does not reach the top of a line-level signal inside the count" + at
         assert q["count_lo_fast"] > k["count_offset"] + q["delay"] + 4, "the bottom of the signal is too close to the start of the ramp" + at
         assert q["lo_v"] >= q["cmp_lo"] and q["hi_v"] <= q["cmp_hi"], "the signal leaves the comparator's input range" + at
-        assert q["lo_v"] > k["ramp_low_v"] + 0.2, "the signal's bottom must be above where the ramp starts" + at
+        assert q["lo_v"] > q["low"] + 0.2, "the signal's bottom must be above where the ramp starts" + at
+        assert q["low"] >= q["cmp_lo"], "the ramp starts below the comparator's input range" + at
+        assert q["fall"] * 10 < q["rest"], "the ramp's capacitor is not back down in time for the next conversion" + at
     return r
 
 def gen_audio_in_h(d):
@@ -379,7 +388,7 @@ def gen_audio_in_h(d):
     A(" * audio_in_sample[] undoes them, so in the emulator the two agree exactly.  A board will not. */")
     for name, val, what in (
             ("AUDIO_IN_VCC_MV", k["vcc_v"] * 1e3, "the ramp charges toward this"),
-            ("AUDIO_IN_RAMP_LOW_MV", k["ramp_low_v"] * 1e3, "where the ramp starts"),
+            ("AUDIO_IN_RAMP_LOW_MV", r["low"] * 1e3, "where the ramp starts"),
             ("AUDIO_IN_RAMP_TAU_NS", r["tau"] * 1e9, "ramp_r_ohm x ramp_c_nf"),
             ("AUDIO_IN_BIAS_MV", r["bias"] * 1e3, "the comparator's input with no signal"),
             ("AUDIO_IN_FULL_MV", r["full"] * 1e3, "line level (1 V rms) at the jack, peak, at the comparator"),
@@ -816,7 +825,8 @@ def gen_doc(d):
     A("| filter, second stage | %d ohm, %g nF (%.1f kHz) |" % (k["filter_r2_ohm"], k["filter_c2_nf"], r["f2"] / 1e3))
     A("| bias divider | %d ohm to +5 V, %d ohm to ground |" % (k["bias_up_ohm"], k["bias_down_ohm"]))
     A("| ramp | %d ohm to +5 V, %g nF to ground. %s |" % (k["ramp_r_ohm"], k["ramp_c_nf"], k["ramp_tolerance_desc"]))
-    A("| comparator | %s, output pulled up through %d ohm |" % (k["comparator"], k["pullup_ohm"])); A("")
+    A("| ramp, to CPLD2's pin | %d ohm. %s |" % (k["ramp_series_ohm"], k["ramp_series_desc"]))
+    A("| comparator | %s (or %s, the same pins), push-pull output |" % (k["comparator"], k["comparator_alt"])); A("")
     A("Computed from those:"); A("")
     A("| quantity | value |"); A("|---|---|")
     A("| the comparator's input with no signal | %.2f V |" % r["bias"])
@@ -825,11 +835,13 @@ def gen_doc(d):
     for vcc in (k["vcc_v"] * (1 - k["supply_tolerance"]), k["vcc_v"] * (1 + k["supply_tolerance"])):
         q = audio_in(d, vcc)
         A("| the same with the supply at %.2f V | %.2f to %.2f V (the comparator takes %.1f to %.2f V); counts %.0f to %.0f, to %.0f with the parts slow |" % (vcc, q["lo_v"], q["hi_v"], q["cmp_lo"], q["cmp_hi"], q["count_lo"], q["count_hi"], q["count_hi_slow"]))
-    A("| the ramp | from %.2f V with a time constant of %.1f us; %.2f V at the last count, %.2f V with the parts %d %% slow |" % (k["ramp_low_v"], r["tau"] * 1e6, r["end_v"], r["end_v_slow"], round(k["ramp_tolerance"] * 100)))
+    A("| the ramp | from %.2f V with a time constant of %.1f us; %.2f V at the last count, %.2f V with the parts %d %% slow |" % (r["low"], r["tau"] * 1e6, r["end_v"], r["end_v_slow"], round(k["ramp_tolerance"] * 100)))
     A("| counts for line level | %.0f to %.0f of %d (to %.0f with the parts %d %% slow) |" % (r["count_lo"], r["count_hi"], r["window"] - 1, r["count_hi_slow"], round(k["ramp_tolerance"] * 100)))
     A("| one count | %.1f mV at the bottom of the signal, %.1f mV at the top |" % (r["mv_lo"], r["mv_hi"]))
-    A("| the filter's loss | %.1f dB at %.1f kHz (half the sample rate), %.1f dB at %.1f kHz |" % (r["loss_nyq"], r["line_hz"] / 2e3, r["loss_fs"], r["line_hz"] / 1e3)); A("")
-    A(k["comparator_range_desc"]); A("")
+    A("| the filter's loss | %.1f dB at %.1f kHz (half the sample rate), %.1f dB at %.1f kHz |" % (r["loss_nyq"], r["line_hz"] / 2e3, r["loss_fs"], r["line_hz"] / 1e3))
+    A("| the capacitor going back down | within a millivolt in %.1f us of the %.0f us it has; %.0f mA at most into the pin |" % (r["fall"] * 1e6, r["rest"] * 1e6, r["fall_ma"]))
+    A(""); A(k["comparator_range_desc"]); A("")
+    A(k["layout_desc"]); A("")
     A("`audio_in.h` has these figures and `audio_in_sample[]`, the sample for each count."); A("")
 
     for blk_name, blk in d["registers"].items():

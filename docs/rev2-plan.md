@@ -1140,7 +1140,8 @@ that followed it; those parts of this section are kept as the record of how it g
 What exists:
 
 * **Spec:** `audio_in` (the jack, the series capacitor, two low-pass stages near 10 kHz, the
-  bias divider, the ramp's 10 k and 1 nF, an LM311 and its pull-up, all by calculation),
+  bias divider, the ramp's 10 k and 1 nF with 100 ohms to CPLD2's pin, a TLV3201 comparator, all by
+  calculation),
   the register bit AUDCTL.REC, AUDIO readable, and `sys_audio_rec`. `tools/gen.py` works
   out what voltage each count stands for and writes `generated/audio_in.h`.
 * **CPLD2:** in `hdl/cpld2_io.v`, fitted with the pin block kept: 125 of 128 macrocells,
@@ -1154,7 +1155,7 @@ What exists:
 * **Measured end to end in the emulator** (`tests/audioin`: a tone into the jack, a
   program that records two seconds with the SDK routines and writes them to the card, the
   file measured; 50 Hz to 7.5 kHz, distortion counted as noise): 44 dB at 300 Hz at full
-  level; at 10 dB below it 35 dB at 1 kHz, 33 at 3 kHz, 30 at 5 kHz and 29 at 7 kHz; 15 dB at
+  level; at 10 dB below it 35 dB at 1 kHz, 33 at 3 kHz, 30 at 5 kHz and 29 at 7 kHz; 14 dB at
   1 kHz 30 dB down; silence is a steady 128. The levels come back within 0.1 dB of what
   the input filter should leave, 0.5 dB at 30 dB down. This is the chain with ideal parts.
   (With the first values, below: 44; 35, 33, 31, 28; 17.)
@@ -1184,17 +1185,40 @@ What exists:
   most, which through the divider's 73 k moves the resting level by 7 to 18 mV (one or two
   counts, a steady offset); the output low is under 0.4 V at 8 mA on a 4.5 V supply, and
   the 1 k pull-up asks 5 mA; pins 5 and 6 are left open.
+* **The comparator is a TLV3201, not an LM311 (Brad, 2026-11-29: "I don't really want to
+  mess with trying a real LM311").** Rather than try the LM311 where its data sheet is
+  silent, the part is one whose data sheet covers every voltage this circuit puts on it.
+  The TLV3201 (TI SBOS561C) is specified on a single 5 V supply, its inputs are good from
+  0.2 V below ground to 0.2 V above the supply over temperature, the data sheet says the
+  output does not invert when an input passes a rail, its delay is 50 ns at most at 5 V,
+  its output is push-pull (the 1 k pull-up is gone) and it has 1.2 mV of hysteresis. The
+  MCP6561 (Microchip DS20002139E) has the same pins in the same SOT-23-5 package and fits
+  as a second source; its offset is up to 10 mV, about a count. No value of the signal path
+  changes: the divider and the ramp's parts set for the LM311 suit this part with room to
+  spare (with the LM311 at 4.75 V the bottom of the signal was within 0.05 V of its limit).
+  The delay allowed is now 100 ns. With it came three smaller things. **A 100 ohm resistor
+  between CPLD2's pin and the ramp's capacitor**, so that the pin does not short a charged
+  capacitor once a line (30 mA at most, the capacitor down again in a microsecond of the 55
+  it has, the ramp starting at 0.10 V); I have not looked up what the pin would stand
+  without it. **Layout rules** in the spec (`audio_in.layout_desc`, from the data sheet's
+  section 8.4.1) and as placement anchors in `kicad/board.py`. **Test pads** TP5 to TP7 on
+  the comparator's inputs and output. `tools/gen.py` checks in addition that the ramp starts
+  inside the comparator's range and that the capacitor is down in time. In the emulator
+  the recordings measure as before: 44 dB at 300 Hz at full level; 35, 33, 30 and 29 dB at
+  1, 3, 5 and 7 kHz 10 dB down; 14 dB at 1 kHz 30 dB down. The paragraph above is kept as
+  the record of the LM311; its advice to try a real part no longer applies. What no choice
+  of part settles on paper is noise: a count is 8 to 15 mV and the supply and ground are
+  the logic's, so a board may record more hiss than the model, which has none.
 * **On the schematic (2026-11-29).** `kicad/board.py` was converted to revision 2's
   circuit so that the input could be drawn: the oscillator, the CPU part, the video
   network and its follower, the audio output's divider, the second PS/2 port, and the
   input (J14, nine passive parts, U15). It reads the values from the spec. ERC and the
   netlist check pass; `kicad/README.md` has what was decided there (the ring of the jack
-  left open, the LM311's unused pins) and what is still rev C3 (placement, routing, the
+  left open, the comparator's symbol) and what is still rev C3 (placement, routing, the
   order files, the connectors this plan leaves open).
 * **Not done:** a recording program a person can run and the user's guide's account of the
   input (the guide waits for the program); a BIOS stream for recording, if the callback
-  turns out not to be enough; the comparator tried below its range (above) and its delay
-  measured; the filter listened to; the board itself (placement, routing, footprints).
+  turns out not to be enough; the comparator's delay and the pin's low level measured; the filter listened to; the board itself (placement, routing, footprints).
 
 
 The brief is `docs/tape-in-brief.md`, kept as written. In short: a 3.5 mm input jack, a

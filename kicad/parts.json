@@ -108,6 +108,13 @@
       "desc": "1 k 1% 0603",
       "assembly": "pcba"
     },
+    "100|Resistor_SMD:R_0603_1608Metric": {
+      "mfr": "Yageo",
+      "mpn": "RC0603FR-07100RL",
+      "desc": "100 ohm 1% 0603",
+      "assembly": "pcba",
+      "verify": true
+    },
     "5.1k|Resistor_SMD:R_0603_1608Metric": {
       "mfr": "Yageo",
       "mpn": "RC0603FR-075K1L",
@@ -408,13 +415,13 @@
       "verify": true,
       "note": "docs/rev2-plan.md: with a gain of 100 white is compressed about 5%, with 400 about 1%"
     },
-    "LM311|*": {
+    "TLV3201|*": {
       "mfr": "Texas Instruments",
-      "mpn": "LM311DR",
-      "desc": "voltage comparator, open collector output, SOIC-8 (audio input)",
+      "mpn": "TLV3201AIDBVR",
+      "desc": "comparator, rail-to-rail inputs, push-pull output, 40 ns, SOT-23-5 (audio input)",
       "assembly": "pcba",
       "verify": true,
-      "note": "Data sheet TI SLCS007K. Its common-mode range (0.5 V above V- to 2.0 V below V+) sets the audio input's bias: spec audio_in"
+      "note": "Data sheet TI SBOS561C: inputs good 0.2 V past both rails, no inversion past them, 50 ns at 5 V. Second source with the same pins: Microchip MCP6561T-E/OT (DS20002139E). Spec audio_in says why it is not an LM311"
     },
     "3.5mm audio in|*": {
       "mfr": "CUI Devices",
@@ -577,6 +584,24 @@
       "mfr": "",
       "mpn": "",
       "desc": "test pad, GND",
+      "assembly": "dnp"
+    },
+    "TP5": {
+      "mfr": "",
+      "mpn": "",
+      "desc": "test pad, audio input signal at the comparator (AIN_SIG)",
+      "assembly": "dnp"
+    },
+    "TP6": {
+      "mfr": "",
+      "mpn": "",
+      "desc": "test pad, audio input ramp (AIN_RAMP)",
+      "assembly": "dnp"
+    },
+    "TP7": {
+      "mfr": "",
+      "mpn": "",
+      "desc": "test pad, audio input comparator output (AIN_CMP)",
       "assembly": "dnp"
     }
   },

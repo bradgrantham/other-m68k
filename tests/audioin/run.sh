@@ -45,7 +45,7 @@ record 1000 10 33
 grep -q "audio in: 3[0-9][0-9][0-9][0-9] conversions" $B/t1000-10.log && pass "the emulator converted once a line ($(sed -n 's/^m68k-emu: audio in: \([0-9]* conversions\)/\1/p' $B/t1000-10.log))" || { cat $B/t1000-10.log; fail "conversions line"; }
 [ "$(wc -c < $B/t1000-10.pcm)" = "$(( 2 * ($RATE) ))" ] && pass "two seconds is $(wc -c < $B/t1000-10.pcm) samples" || fail "recording length $(wc -c < $B/t1000-10.pcm)"
 record 300 0 38
-record 1000 30 14
+record 1000 30 13
 record 3000 10 30
 record 5000 10 27
 record 7000 10 24

@@ -21,7 +21,8 @@ Sources of truth (read these before changing anything here):
   data sheets                                   every pin number below was checked against
                                                 MC68000UM (DIP-64), MC68681 Table 2-1,
                                                 ATF1508AS pinout tables, SN74AHCT245,
-                                                LM311 (TI SLCS007K, D and P packages)
+                                                TLV3201 (TI SBOS561C, DBV package) and
+                                                MCP6561 (Microchip DS20002139E, SOT-23-5)
 
 Net naming: active-low signals keep the plain spec name (AS, DTACK, ROMOE, SYSRESET ...);
 the polarity is documented in the spec.  D0..D15 is the CPU data bus, MD0..MD15 the SRAM-side
@@ -41,9 +42,10 @@ Decisions taken here that the documents leave open (also listed in kicad/README.
   * Audio input jack J14: the same three-contact 3.5 mm jack as the output.  The tip is the
     signal and the ring is left open, so a stereo cable records its left channel and a mono
     plug (whose sleeve reaches the ring contact) shorts nothing.
-  * LM311 (U15): V- and the emitter output (pin 1) on ground, V+ on +5 V with 100 nF; pins 5
-    and 6 (BALANCE, BAL/STRB) left open, which the data sheet asks for when balancing is
-    not used ("must be unconnected"; shorting them together is also allowed).
+  * Audio input comparator U15: a TLV3201 in SOT-23-5, drawn with the library's MCP6561-OT
+    symbol because the library has none for it and the two parts have the same pins (1 OUT,
+    2 GND, 3 IN+, 4 IN-, 5 VCC, each checked against its data sheet), so either can be fitted.
+    Push-pull output: no pull-up on AIN_CMP.  Test pads TP5..TP7 on AIN_SIG, AIN_RAMP, AIN_CMP.
   * Second PS/2 port J13: wired as J3 is, with its own two 4.7 k pull-ups.
   * 68681 inputs IP0..IP5: 10 k to VCC each; IP0..IP4 carry the joystick port switches (rev C3), IP5 is spare.
     Crystal: 15 pF on X1 to GND, 0-5 pF on X2 marked DNP (data sheet section 2.2/2.3).
@@ -165,7 +167,7 @@ def build():
                 "3.5mm audio", sheet="audio")
     j14 = b.part("J14", "Connector_Audio", "AudioJack3", "Connector_Audio:Jack_3.5mm_CUI_SJ1-3523N_Horizontal",
                  "3.5mm audio in", sheet="audio")
-    u15 = b.part("U15", "Comparator", "LM311", "Package_SO:SOIC-8_3.9x4.9mm_P1.27mm", sp["audio_in"]["comparator"], sheet="audio")
+    u15 = b.part("U15", "Comparator", "MCP6561-OT", "Package_TO_SOT_SMD:SOT-23-5", sp["audio_in"]["comparator"], sheet="audio", PcbNear="U7")
     j13 = b.part("J13", "other-m68k", "Mini-DIN-6_Shield", "other-m68k:MiniDIN-6_CUI_MD-60SM_Horizontal", "PS/2 B", sheet="cpld2")
     q2 = b.part("Q2", "Transistor_BJT", "BC847", "Package_TO_SOT_SMD:SOT-23", "BC847C", sheet="video", PcbNear="J5")
     j7 = b.part("J7", "Connector_Generic", "Conn_02x05_Odd_Even", "Connector_PinHeader_2.54mm:PinHeader_2x05_P2.54mm_Vertical",
@@ -365,30 +367,34 @@ def build():
     b.power("GND", c_lp.pin(2), r_div2.pin(2), j6.pin("S"))
     # audio in (spec "audio_in", revision 2): a converter that measures time.
     #   jack tip -> series capacitor -> two low-pass stages -> AIN_SIG, held at about a third of
-    #   +5 V by a divider -> the LM311's inverting input (pin 3).
-    #   AIN_RAMP: a capacitor to ground charged from +5 V through a resistor, on the LM311's
-    #   non-inverting input (pin 2) and on a CPLD2 pin that holds it at ground (open drain)
-    #   except while it converts.
-    #   AIN_CMP: the LM311's open collector (pin 7) with a pull-up; high = the ramp has passed
-    #   the signal.  CPLD2 counts fast clocks from the release until it sees that.
+    #   +5 V by a divider -> the comparator's inverting input (pin 4).
+    #   AIN_RAMP: a capacitor to ground charged from +5 V through a resistor, on the comparator's
+    #   non-inverting input (pin 3).  A CPLD2 pin (open drain) holds it near ground through a
+    #   series resistor (AIN_DIS is the pin's side of it) except while it converts.
+    #   AIN_CMP: the comparator's push-pull output (pin 1); high = the ramp has passed the
+    #   signal.  CPLD2 counts fast clocks from the release until it sees that.
+    #   Layout (spec audio_in.layout_desc): the passives carry PcbNear = U15 and U15 PcbNear = U7.
     ai = sp["audio_in"]
     c_ser = C("%guF" % ai["series_c_uf"], "audio", near="J14")
     r_f1, c_f1 = R(ohms(ai["filter_r1_ohm"]), "audio", near="U15"), C(farads_nf(ai["filter_c1_nf"]) + " C0G", "audio", near="U15")
     r_f2, c_f2 = R(ohms(ai["filter_r2_ohm"]), "audio", near="U15"), C(farads_nf(ai["filter_c2_nf"]) + " C0G", "audio", near="U15")
     r_bup, r_bdn = R(ohms(ai["bias_up_ohm"]), "audio", near="U15"), R(ohms(ai["bias_down_ohm"]), "audio", near="U15")
     r_ramp, c_ramp = R(ohms(ai["ramp_r_ohm"]), "audio", near="U15"), C(farads_nf(ai["ramp_c_nf"]) + " C0G", "audio", near="U15")
-    r_cmp = R(ohms(ai["pullup_ohm"]), "audio", near="U15")
+    r_ser = R(ohms(ai["ramp_series_ohm"]), "audio", near="U15")
     b.net("AIN_JACK", j14.pin("T"), c_ser.pin(1))
     b.net("AIN_AC", c_ser.pin(2), r_f1.pin(1))
     b.net("AIN_F1", r_f1.pin(2), c_f1.pin(1), r_f2.pin(1))
-    b.net("AIN_SIG", r_f2.pin(2), c_f2.pin(1), r_bup.pin(2), r_bdn.pin(1), u15.pin("3"))
-    b.net("AIN_RAMP", r_ramp.pin(2), c_ramp.pin(1), u15.pin("2"), u7.pin(p2["AIN_RAMP"]))
-    b.net("AIN_CMP", u15.pin("7"), r_cmp.pin(2), u7.pin(p2["AIN_CMP"]))
-    b.power("VCC", r_bup.pin(1), r_ramp.pin(1), r_cmp.pin(1), u15.pin("8"))
-    b.power("GND", c_f1.pin(2), c_f2.pin(2), r_bdn.pin(2), c_ramp.pin(2), u15.pin("1"), u15.pin("4"), j14.pin("S"))
+    b.net("AIN_SIG", r_f2.pin(2), c_f2.pin(1), r_bup.pin(2), r_bdn.pin(1), u15.pin("4"))
+    b.net("AIN_RAMP", r_ramp.pin(2), c_ramp.pin(1), u15.pin("3"), r_ser.pin(1))
+    b.net("AIN_DIS", r_ser.pin(2), u7.pin(p2["AIN_RAMP"]))
+    b.net("AIN_CMP", u15.pin("1"), u7.pin(p2["AIN_CMP"]))
+    b.power("VCC", r_bup.pin(1), r_ramp.pin(1), u15.pin("5"))
+    b.power("GND", c_f1.pin(2), c_f2.pin(2), r_bdn.pin(2), c_ramp.pin(2), u15.pin("2"), j14.pin("S"))
     j14.nc("R")                                # the ring: a stereo cable's right channel, not used
-    u15.nc("5", "6")                           # BALANCE and BAL/STRB: open when balancing is not used
-    decouple(u15, ["8"], "audio")
+    decouple(u15, ["5"], "audio")
+    for ref, net in (("TP5", "AIN_SIG"), ("TP6", "AIN_RAMP"), ("TP7", "AIN_CMP")):
+        tp = b.part(ref, "Connector", "TestPoint", "TestPoint:TestPoint_Pad_D1.5mm", net, sheet="audio", PcbNear="U15")
+        b.net(net, tp.pin("1"))
 
     # ------------------------------------------------------------------ video (spec video.dac; docs/rev2-plan.md)
     # No encoder.  CPLD2's eight video pins each drive a resistor into one node, which a resistor

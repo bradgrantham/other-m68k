@@ -11,7 +11,7 @@ plus `pcbnew`.
 `board.py` describes revision 2's circuit as far as it is decided: the 28.636 MHz oscillator
 and the 68HC000, composite video from eight CPLD2 pins and a resistor network (no AD724, no
 S-video jack), the audio output's divider, the second PS/2 port, and the audio input (jack
-J14, nine passive parts and the LM311 U15). It takes every value of the video network, the
+J14, nine passive parts and the comparator U15, a TLV3201). It takes every value of the video network, the
 audio output's filter and the audio input from `spec/board.json`. `make sch-board` builds
 it: 9 pages, ERC clean, the netlist equal to the description. Nothing after the schematic
 has been done for revision 2. `placement.json`, `release/`, `ORDER.md` and
@@ -66,7 +66,7 @@ one node reads without its labels running together.
 | 4 | cpld1 | U6 ATF1508AS "MMU" with every pin labelled from `hdl/pins_cpld1_mmu.json`, X1 28.636 MHz oscillator, J7 JTAG, JTAG pull-ups, 8+1 decoupling capacitors |
 | 5 | cpld2 | U7 ATF1508AS "I/O", J3 PS/2 and J13 the second PS/2 port, J4 microSD with its six 10 k pull-ups (native 4-bit SD bus, CPLD2 open-drain), SW2 NMI, D3/D4 LEDs, decoupling |
 | 6 | video | the eight resistors from CPLD2's video pins into `VID_NODE`, its two bias resistors, Q2 BC847C follower, 75 ohm, 220 uF, J5 RCA |
-| 7 | audio | out: the 1 k / 33 nF filter, the 10 k : 4.7 k divider, 10 uF, J6. In: J14, the series capacitor, the two filter stages, the bias divider, the ramp's resistor and capacitor, U15 LM311 and its pull-up |
+| 7 | audio | out: the 1 k / 33 nF filter, the 10 k : 4.7 k divider, 10 uF, J6. In: J14, the series capacitor, the two filter stages, the bias divider, the ramp's resistor and capacitor and the 100 ohm to CPLD2's pin, U15 TLV3201, test pads TP5..TP7 |
 | 8 | io | U10 MC68681 DUART, Y1 3.6864 MHz, J2 FTDI (channel A), J11 FTDI (channel B), U13 MCP130 + SW1 reset, DUART pull-ups, J12 Atari joystick/paddle port with U14 74HC14, Q1 dual NPN, D6/D7, F2 |
 | 9 | power | J1 USB-C, F1 polyfuse, CC pull-downs, bulk capacitors, D5 power LED, U12 AP2112K-3.3, H1..H4, test pads |
 
@@ -86,9 +86,10 @@ polarity is in `spec/board.json`. Rails: `VCC` (+5 V), `GND`, `+3V3` (SD card on
 | `AUDIO_LP`, `AUDIO_DIV`, `AUDIO_OUT` | the audio pulse after its filter; after the divider; at the output jack |
 | `AIN_JACK`, `AIN_AC` | the input jack's tip; the far side of the series capacitor |
 | `AIN_F1` | between the two filter stages |
-| `AIN_SIG` | the comparator's inverting input (pin 3): the filtered signal on its bias, 1.67 V at rest |
-| `AIN_RAMP` | the comparator's non-inverting input (pin 2), the ramp's capacitor, and CPLD2 pin 77, which holds it at ground between conversions |
-| `AIN_CMP` | the comparator's output (pin 7) with its pull-up, to CPLD2 pin 45: high when the ramp has passed the signal |
+| `AIN_SIG` | the comparator's inverting input (pin 4): the filtered signal on its bias, 1.67 V at rest; TP5 |
+| `AIN_RAMP` | the comparator's non-inverting input (pin 3) and the ramp's capacitor; TP6 |
+| `AIN_DIS` | the far side of the 100 ohm from `AIN_RAMP`: CPLD2 pin 77 (the pin map's `AIN_RAMP`), which holds the capacitor near ground between conversions |
+| `AIN_CMP` | the comparator's push-pull output (pin 1), to CPLD2 pin 45: high when the ramp has passed the signal; TP7 |
 
 ## Decisions taken here (not spelled out in the spec/docs)
 
@@ -110,10 +111,16 @@ polarity is in `spec/board.json`. Rails: `VCC` (+5 V), `GND`, `+3V3` (SD card on
   next to J5.
 * **Audio input** (revision 2; spec `audio_in`). J14 is the same three-contact 3.5 mm jack
   as J6. Its tip is the signal and its ring is left open, so a stereo cable records the left
-  channel and a mono plug, whose sleeve reaches the ring contact, shorts nothing. The LM311
-  (U15, SOIC-8) has V- and its emitter output (pin 1) on ground, V+ on +5 V with a 100 nF,
-  and pins 5 and 6 (BALANCE, BAL/STRB) open, which its data sheet asks for when balancing
-  is not used (TI SLCS007K, figure 17's note). The filter's two capacitors and the ramp's
+  channel and a mono plug, whose sleeve reaches the ring contact, shorts nothing. The
+  comparator U15 is a TLV3201 in SOT-23-5 (since 2026-11-29; an LM311 before, and the
+  spec's `audio_in` says why not). KiCad's library has no symbol for it, so it is drawn
+  with `Comparator:MCP6561-OT`: the MCP6561 has the same pins and is the second source.
+  Its output is push-pull, so `AIN_CMP` has no pull-up. A 100 ohm resistor stands between
+  the ramp's capacitor and CPLD2's pin, so the pin does not short a charged capacitor.
+  Three test pads, TP5 to TP7, are on the comparator's two inputs and its output. For the
+  layout (the spec's `audio_in.layout_desc`): the passive parts are anchored to U15 and
+  U15 to CPLD2 (U7); the 100 nF, the ramp's capacitor and the 680 pF go at U15's pins and
+  the output's track stays away from the inputs. The filter's two capacitors and the ramp's
   are C0G, the ramp's because the conversion times it. Nothing protects the input beyond
   the 26.7 k in series with the comparator's pin.
 * **Second PS/2 port** J13 (revision 2): wired as J3 is (1 data, 3 ground, 4 +5 V, 5 clock)
@@ -167,7 +174,7 @@ All symbols and footprints are KiCad 9 system libraries except:
 | part | symbol used | footprint | note |
 |---|---|---|---|
 | MC68681 (U10) | `Interface:68681` | `Package_DIP:DIP-40_W15.24mm_Socket` | pin numbers checked against MC68681 Table 2-1 |
-| LM311 (U15) | `Comparator:LM311` | `Package_SO:SOIC-8_3.9x4.9mm_P1.27mm` | pins checked against TI SLCS007K, D package: 1 EMIT OUT, 2 IN+, 3 IN-, 4 VCC-, 5 BALANCE, 6 BAL/STRB, 7 COL OUT, 8 VCC+ |
+| TLV3201 (U15) | `Comparator:MCP6561-OT` | `Package_TO_SOT_SMD:SOT-23-5` | the symbol's pins checked against TI SBOS561C (DBV package) and Microchip DS20002139E (MCP6561, SOT-23-5), which agree: 1 OUT, 2 GND, 3 IN+, 4 IN-, 5 VCC |
 | BC847C (Q2) | `Transistor_BJT:BC847` | `Package_TO_SOT_SMD:SOT-23` | 1 base, 2 emitter, 3 collector |
 | AS6C4008-55PCN (U2/U3) | `Memory_RAM:AS6C4008-55PCN` | `Package_DIP:DIP-32_W15.24mm_Socket` | 512Kx8; A0..A16 from CPLD1 (MA0..MA16), A17/A18 from CPLD2 (MA17/MA18); same dual-wipe socket as the flash |
 | SST39SF040 (U4/U5) | `Memory_Flash:SST39SF040` | `Package_DIP:DIP-32_W15.24mm_Socket` | plain dual-wipe socket (Assmann A 32-LC-TT); the TL866 programs the first image, later ones go in from the SD card |
