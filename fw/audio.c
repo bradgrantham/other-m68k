@@ -1,8 +1,8 @@
-/* audio.c: PDM pattern streaming by buffer hand-off (spec rev 6).
+/* audio.c: audio sample streaming by buffer hand-off (spec rev 6).
  *
  * The BIOS owns AUDIO_NBUF buffers of AUDIO_BUF_MAX bytes. The program gets one from
- * audio_start, fills it with hardware pattern bytes (the SDK's pdm_encode turns 8-bit
- * samples into them), hands it in with audio_next and gets the next free one back, blocking
+ * audio_start, fills it with unsigned 8-bit samples (128 is silence; board revision 2 plays the
+ * byte as a pulse width, so there is nothing to encode), hands it in with audio_next and gets the next free one back, blocking
  * if asked until the level-4 handler has finished a buffer: that paces the program to the
  * line rate. audio_last hands in the final buffer and, if asked, waits for the end.
  *
@@ -39,7 +39,7 @@ _Static_assert(AUDIO_NBUF <= AUD_FIFO_MASK, "the FIFO needs one spare slot");
 #endif
 
 #ifdef HOST_TEST
-void host_audio_out(uint8_t pattern);
+void host_audio_out(uint8_t sample);
 void host_inten_update(void);
 void host_vector_set(int slow);
 void host_audio_wait(void);
@@ -76,7 +76,7 @@ void audio_init(void)
 {
     reset_state();
     audio_state.bufsize = AUDIO_BUF_MAX;
-    AUDIO_OUT(AUDIO_IDLE_PATTERN);
+    AUDIO_OUT(AUDIO_IDLE_SAMPLE);
 }
 
 void audio_stop(void)
@@ -84,7 +84,7 @@ void audio_stop(void)
     uint16_t sr = IRQ_OFF();
     reset_state();
     IRQ_ON(sr);
-    AUDIO_OUT(AUDIO_IDLE_PATTERN);
+    AUDIO_OUT(AUDIO_IDLE_SAMPLE);
     INTEN_UPDATE();
 }
 
@@ -199,7 +199,7 @@ int audio_last(const uint8_t *filled, int block)
     audio_state.ending = 1;
     if (!audio_state.play) {                       /* nothing queued at all: finish here */
         audio_state.started = 0;
-        AUDIO_OUT(AUDIO_IDLE_PATTERN);
+        AUDIO_OUT(AUDIO_IDLE_SAMPLE);
     }
     IRQ_ON(sr);
     if (block)
@@ -209,8 +209,8 @@ int audio_last(const uint8_t *filled, int block)
 
 /* One line of the player, in C: the slow handler calls this when no callback is installed
  * (the asm fast path does the same thing). At the end of a buffer: release it, take the
- * next, or go idle (idle pattern only when the stream is ending; an underrun just holds
- * the last pattern). INTEN.HSYNC is recomputed through irq_update_inten, which keeps it on
+ * next, or go idle (idle level only when the stream is ending; an underrun just holds
+ * the last sample). INTEN.HSYNC is recomputed through irq_update_inten, which keeps it on
  * for a level-4 hook. */
 void audio_isr_service(void)
 {
@@ -228,7 +228,7 @@ void audio_isr_service(void)
     }
     audio_state.play = 0;
     if (audio_state.ending) {
-        AUDIO_OUT(AUDIO_IDLE_PATTERN);
+        AUDIO_OUT(AUDIO_IDLE_SAMPLE);
         audio_state.started = 0;
     }
     INTEN_UPDATE();

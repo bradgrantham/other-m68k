@@ -18,7 +18,6 @@
 #include <errno.h>
 #include "syscalls.h"
 #include "hw.h"
-#include "pdm.h"
 #include "sstv.h"
 #include "bmp.h"
 
@@ -161,7 +160,6 @@ int main(int argc, char **argv)
         }
     }
 
-    if (!wav) pdm_init();
     int rc, passes = 0;
     do {
         uint32_t t0 = sys_ticks();

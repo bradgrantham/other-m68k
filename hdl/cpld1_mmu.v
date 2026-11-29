@@ -41,7 +41,7 @@ module cpld1_mmu #(
     output reg         de,            // display enable, in the slot of the fetch
     output wire        hsync,
     output wire        vsync,
-    output reg         audstep,       // high in each slot where CPLD2 turns its audio shifter
+    output reg         audstep,       // high while CPLD2's audio register counts: 256 fast clocks of each period
     output reg         burst          // high in the slots of the colour burst
 );
 
@@ -88,7 +88,13 @@ reg we_phase;     // F6|F7 of a slot servicing a RAM write
 reg rom_cyc;      // an AS-low cycle in the real ROM region is in progress (overlay clear)
 
 // Decision at E4: AS low, RAM or IO, not yet serviced.
-wire svc_now = as_low & (ram_sel | io_region) & ~serviced;
+// A write to AUDIO waits while AUDSTEP is high.  CPLD2's audio register is its own pulse-width
+// counter: it counts while AUDSTEP is high and is back at the written value after 256 clocks,
+// so a write in that time would leave it off by the counts already made.  AUDSTEP changes at
+// E0 only, so a write serviced in a slot where it is low at E4 is loaded by CPLD2 at the next
+// E0, before the first count of a window that begins there.  The wait is 32 slots at most.
+wire aud_wr  = io_region & ~rw & (a[3:1] == IO_AUDIO_OFF[2:0]);
+wire svc_now = as_low & (ram_sel | io_region) & ~serviced & ~(aud_wr & audstep);
 
 // Combinational outputs (per architecture.md): ROMOE, ROMWE, BERR, VPA, immediate DTACK,
 // and the UDS/LDS gating inside WE.  ROMWE follows UDS/LDS (asserted at S4 of a write,
@@ -151,13 +157,22 @@ localparam [8:0] V_SYNC_END_M1   = NTSC_V_SYNC_END-1;
 assign hsync = SYNC_ACTIVE_LOW ? ~hsync_i : hsync_i;
 assign vsync = SYNC_ACTIVE_LOW ? ~vsync_i : vsync_i;
 
-// h in the slot before audio step k begins, and before the burst begins and ends
-function [7:0] STEP_AT;
-    input integer k;
-    begin STEP_AT = (NTSC_H_SYNC_START + k * AUDIO_PDM_STEP_SLOTS + NTSC_H_TOTAL - 1) % NTSC_H_TOTAL; end
+// 1 when hh is the slot before slot `off` of one of the line's audio periods (the periods
+// begin at AUDIO_PWM_FIRST_SLOT and every AUDIO_PWM_PERIOD_SLOTS after it)
+function pwm_at;
+    input [7:0] hh;
+    input integer off;
+    integer k;
+    begin
+        pwm_at = 1'b0;
+        for (k = 0; k < AUDIO_PWM_PERIODS; k = k + 1)
+            if (hh == (AUDIO_PWM_FIRST_SLOT + off + k * AUDIO_PWM_PERIOD_SLOTS + NTSC_H_TOTAL - 1) % NTSC_H_TOTAL)
+                pwm_at = 1'b1;
+    end
 endfunction
+// h in the slot before the burst begins and ends
 localparam [7:0] BURST_ON  = (NTSC_H_SYNC_START + NTSC_BURST_START + NTSC_H_TOTAL - 1) % NTSC_H_TOTAL;
-localparam [7:0] BURST_OFF = (NTSC_H_SYNC_START + AUDIO_PDM_STEP_SLOTS + NTSC_H_TOTAL - 1) % NTSC_H_TOTAL;
+localparam [7:0] BURST_OFF = (NTSC_H_SYNC_START + NTSC_BURST_START + NTSC_BURST_SLOTS + NTSC_H_TOTAL - 1) % NTSC_H_TOTAL;
 
 // ---------------------------------------------------------------- the one process
 always @(posedge fclk or negedge sysreset_n) begin
@@ -219,11 +234,12 @@ always @(posedge fclk or negedge sysreset_n) begin
             service  <= 1'b0;
 
             // for CPLD2, from the slot counter (it has no counter of its own for these):
-            // AUDSTEP in the slot where HSYNC begins and every AUDIO_PDM_STEP_SLOTS after it,
-            // BURST from NTSC_BURST_START slots after that slot to the end of the first step,
-            // except on the lines of vertical sync
-            audstep <= (h == STEP_AT(0)) | (h == STEP_AT(1)) | (h == STEP_AT(2)) | (h == STEP_AT(3)) |
-                       (h == STEP_AT(4)) | (h == STEP_AT(5)) | (h == STEP_AT(6)) | (h == STEP_AT(7));
+            // AUDSTEP high for the first AUDIO_PWM_COUNT_SLOTS slots (256 fast clocks) of each
+            // audio period, AUDIO_PWM_PERIODS periods to a line; BURST for NTSC_BURST_SLOTS
+            // slots from NTSC_BURST_START slots after the slot where HSYNC begins, except on
+            // the lines of vertical sync
+            if (pwm_at(h, 0))                     audstep <= 1'b1;
+            if (pwm_at(h, AUDIO_PWM_COUNT_SLOTS)) audstep <= 1'b0;
             if (h == BURST_ON)  burst <= ~vsync_i;
             if (h == BURST_OFF) burst <= 1'b0;
 

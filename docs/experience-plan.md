@@ -31,7 +31,7 @@ builds `BASIC.ELF`) and is therefore not on this list.
    mouse driver and the MAX232 adapter, both still to do), saves BMPs that `bmpview` and
    `sstv` already read.
 6. **Music tracker or soft-synth.** A 3- or 4-voice wavetable player with a pattern editor
-   on the PDM audio path (one byte per video line, about 15.7 kHz). A MOD player is the
+   on the audio stream (one 8-bit sample per video line, about 15.7 kHz). A MOD player is the
    stretch goal.
 7. **Graphics library and demo.** Page-flipped sprites, scrolling, lines and polygons, text
    over graphics, as an SDK library with a showpiece demo. The paint program and the games

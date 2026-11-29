@@ -37,7 +37,7 @@ static void fill(uint8_t *b, unsigned n, unsigned tag)
 void test_audio(void)
 {
     audio_init();
-    CHECK_EQ(out_n, 1); CHECK_EQ(out[0], AUDIO_IDLE_PATTERN);
+    CHECK_EQ(out_n, 1); CHECK_EQ(out[0], AUDIO_IDLE_SAMPLE);
     CHECK(!audio_active());
 
     /* start: argument checks, a callback blocks it */
@@ -52,7 +52,7 @@ void test_audio(void)
     out_n = 0; inten_shadow = 0; inten_updates = 0;
     uint8_t *b = audio_start(256);
     CHECK(b == audio_state.buf[0]);
-    CHECK_EQ(out[0], AUDIO_IDLE_PATTERN);                    /* start resets the output */
+    CHECK_EQ(out[0], AUDIO_IDLE_SAMPLE);                    /* start resets the output */
     CHECK_EQ(audio_state.started, 1);
     CHECK(!(inten_shadow & INTEN_HSYNC));
 
@@ -68,7 +68,7 @@ void test_audio(void)
     CHECK(audio_state.end == b + 256);
     CHECK(inten_shadow & INTEN_HSYNC);
 
-    /* the handler streams the bytes in order; an underrun holds the last pattern */
+    /* the handler streams the bytes in order; an underrun holds the last sample */
     out_n = 0;
     for (int i = 0; i < 256; i++) audio_isr_service();
     CHECK_EQ(out_n, 256);
@@ -111,14 +111,14 @@ void test_audio(void)
     CHECK(ok);
     CHECK(audio_state.play == 0);
 
-    /* last: the final buffer, then the idle pattern and the stream closes */
+    /* last: the final buffer, then the idle level and the stream closes */
     fill(b5, 256, 5);
     out_n = 0; waits = 0;
     CHECK_EQ(audio_last(b5, 1), 0);
     CHECK_EQ(waits, 256);
     CHECK_EQ(out_n, 257);
     CHECK_EQ(out[255], b5[255]);
-    CHECK_EQ(out[256], AUDIO_IDLE_PATTERN);
+    CHECK_EQ(out[256], AUDIO_IDLE_SAMPLE);
     CHECK_EQ(audio_state.started, 0);
     CHECK(!(inten_shadow & INTEN_HSYNC));
     CHECK(audio_next(0, 1) == 0);                            /* closed */
@@ -127,7 +127,7 @@ void test_audio(void)
     b = audio_start(16);
     out_n = 0;
     CHECK_EQ(audio_last(0, 1), 0);
-    CHECK_EQ(out_n, 1); CHECK_EQ(out[0], AUDIO_IDLE_PATTERN);
+    CHECK_EQ(out_n, 1); CHECK_EQ(out[0], AUDIO_IDLE_SAMPLE);
     CHECK_EQ(audio_state.started, 0);
 
     /* a smaller bufsize plays only that many bytes of each buffer */
@@ -145,7 +145,7 @@ void test_audio(void)
     audio_next(b2, 0);
     out_n = 0;
     audio_stop();
-    CHECK_EQ(out[0], AUDIO_IDLE_PATTERN);
+    CHECK_EQ(out[0], AUDIO_IDLE_SAMPLE);
     CHECK_EQ(audio_state.started, 0);
     CHECK(audio_state.play == 0);
     CHECK(!(inten_shadow & INTEN_HSYNC));

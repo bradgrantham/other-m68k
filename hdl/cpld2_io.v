@@ -31,8 +31,8 @@
 //   luminance only; the word of a slot is shown as four nibbles, bits 15..12 first.  The
 //   burst stays under MONO's control.
 //
-// The audio steps and the burst window are timed by CPLD1's slot counter (AUDSTEP, BURST): this
-// chip has no counter of its own for them, which made room for a second PS/2 port.
+// The audio periods and the burst window are timed by CPLD1's slot counter (AUDSTEP, BURST):
+// this chip has no counter of its own for them, which made room for a second PS/2 port.
 //
 // PS/2: two ports (A the keyboard, B the mouse) and one receiver; see "PS/2 receiver" below.
 // There is no holding register.  PS2DATA reads the receive shifter, and CPLD2 holds the
@@ -45,11 +45,13 @@
 // address lines MA18..MA17 come from here: loaded with the CPU's A19..A18 at E4 (the same
 // edge at which CPLD1 loads MA16..MA0 with A17..A1) and with FB_PAGE_HI, the fixed bits
 // 19..18 of both framebuffer pages, at E1 for the video fetch.
-// Spec revision 5: audio is an 8-bit rotating PDM shifter (AUDIO register, byte offset 10).
-// Bit 7 drives the pin; the register rotates left in each slot CPLD1 marks with AUDSTEP (the
-// slot where HSYNC begins and every AUDIO_PDM_STEP_SLOTS after it), so a line carries the 8
-// bits MSB first (seven steps of 29 slots and one of 25 in a 228-slot line) and a line
-// without a write repeats the byte.  A write loads the register at once.
+// Audio is a pulse of variable width (AUDIO register, byte offset 10; board revision 2,
+// 2026-11-28; it was an 8-bit rotating pulse-density shifter from spec revision 5).  CPLD1
+// holds AUDSTEP high for 256 fast clocks of each audio period (four periods of 57 slots to a
+// line).  While it is high the AUDIO register counts up on every clock, so it goes once round
+// and holds the written value again; the pin goes high when the count passes 0xFF and low
+// when AUDSTEP falls: (value + 1) clocks at the end of the window.  The register is the only
+// counter.  A write while it counts would spoil the value; CPLD1 does not let one through.
 // Spec revision 7: the SD card is on its native 4-bit bus.  SDIO holds six open-drain
 // drivers (DAT3, CLK, CMD, DAT0, DAT1, DAT2: 0 drives the pin low, 1 releases it to the
 // board's 3.3 V pull-up) and a read of SDIO returns the pin LEVELS in the same bit
@@ -70,7 +72,7 @@ module cpld2_io #(
     input  wire        de,
     input  wire        hsync,
     input  wire        vsync,
-    input  wire        audstep,       // high in each slot where the audio shifter turns
+    input  wire        audstep,       // high while the audio register counts (256 fast clocks a period)
     input  wire        burst_in,      // high in the slots of the colour burst
     // SRAM-side data bus
     inout  wire [15:0] d,
@@ -137,7 +139,8 @@ wire        rd_end = e0 & ~iocs_n &  rw;   // read side effects at E0
 reg [3:0]  inten;
 reg [5:0]  sdio;                        // DAT3, CLK, CMD, DAT0, DAT1, DAT2 drive bits (1 = released)
 reg [7:0]  gpio;                        // PS2CLK, PS2DAT, MONO, LED0, LED1, HIRES, PS2SEL, PS2INH
-reg [7:0]  aud_sh;                      // PDM shifter; bit 7 is the pin
+reg [7:0]  aud_sh;                      // AUDIO register, and the pulse-width counter
+reg        aud_pin;
 reg        f_ps2err;
 reg        f_vblank, f_hsync, f_ps2rdy;
 reg        dirq_s;                      // DUART IRQ, synchronised, positive logic
@@ -168,7 +171,7 @@ assign ps2_clk  = rel_a ? 1'bz : rel_a;
 assign ps2b_clk = rel_b ? 1'bz : rel_b;
 assign ps2_dat  = (gpio[GPIO_PS2DAT_BIT] |  psel) ? 1'bz : 1'b0;
 assign ps2b_dat = (gpio[GPIO_PS2DAT_BIT] | ~psel) ? 1'bz : 1'b0;
-assign audio   = aud_sh[7];
+assign audio   = aud_pin;
 assign led     = {gpio[GPIO_LED1_BIT], gpio[GPIO_LED0_BIT]};
 
 // ---------------------------------------------------------------- chroma
@@ -260,7 +263,7 @@ always @(posedge fclk or negedge sysreset_n) begin
         inten    <= 4'd0;
         sdio     <= 6'h3F;              // SDIO reset 0x003F: every card line released
         gpio     <= 8'b00000011;        // GPIO reset 0x0003: PS/2 released, colour, 320 wide, port A selected
-        aud_sh   <= 8'd0;
+        aud_sh   <= 8'd0; aud_pin <= 1'b0;
         chroma   <= 3'b011; csync_n <= 1'b1;
         f_ps2err <= 1'b0;
         f_vblank <= 1'b0; f_hsync <= 1'b0; f_ps2rdy <= 1'b0; dirq_s <= 1'b0;
@@ -334,10 +337,12 @@ always @(posedge fclk or negedge sysreset_n) begin
         if (vs_rise) f_vblank <= 1'b1;
         if (hs_rise) f_hsync  <= 1'b1;
 
-        // -------- PDM audio: turn in the slots CPLD1 marks (the one where HSYNC begins and every
-        // AUDIO_PDM_STEP_SLOTS after it: 8 bits per line, MSB first), at E4.  A write lands
-        // at E0, so the two never meet.
-        if (latch & audstep) aud_sh <= {aud_sh[6:0], aud_sh[7]};
+        // -------- audio pulse: the register counts through all 256 values while AUDSTEP is
+        // high, and the pin is high from the count's wrap to the end of AUDSTEP, which is
+        // (value + 1) clocks.  CPLD1 keeps writes out of this time, so the two never meet.
+        if (audstep) aud_sh <= aud_sh + 8'd1;
+        if (!audstep)             aud_pin <= 1'b0;
+        else if (aud_sh == 8'hFF) aud_pin <= 1'b1;
         ipl_n <= ~level;
 
         // -------- PS/2 receiver

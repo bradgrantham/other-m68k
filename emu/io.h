@@ -33,11 +33,14 @@ int  io_ps2_ready(void);                   /* PS2RDY still set (byte unread) */
  * register is write-only for the CPU; this is the emulator's view of the pins. */
 uint16_t io_gpio(void);
 
-/* PDM audio shifter (AUDIO register): HSYNC leading edge at `cycle`; apply the
- * rotations due before `until` (call before rendering audio); current register. */
-void io_pdm_line_start(uint64_t cycle);
-void io_pdm_advance(uint64_t until);
-uint8_t io_pdm_reg(void);
+/* Audio pulse (AUDIO register).  io_audio_line_start: the leading edge of HSYNC at `cycle`
+ * (the first call fixes where the audio periods lie).  io_audio_advance: give the renderer
+ * the pulses of every count that begins before `until`.  io_audio_stats: writes to AUDIO,
+ * how many of them waited for a count to end, and the CPU clocks they waited. */
+void io_audio_line_start(uint64_t cycle);
+void io_audio_advance(uint64_t until);
+uint8_t io_audio_reg(void);
+void io_audio_stats(uint64_t *writes, uint64_t *held, uint64_t *waited);
 
 /* Soft-switch requests pending for the next frame. */
 int  io_pending_page(void);                /* 0 or 1 */

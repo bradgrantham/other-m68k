@@ -1,6 +1,6 @@
 // tb_video.v -- checks cpld2_io.v by itself (no CPU, no CPLD1), on every fast clock: the
 // luminance pins in both widths, the chroma pins against hue and saturation, the burst
-// window, composite sync, the audio step, and the PS/2 clock hold.  The line has the spec's
+// window, composite sync, the audio pulse, and the PS/2 clock hold.  The line has the spec's
 // horizontal timing; the frame is ten lines, eight of them active, to keep the run short
 // (tb_system.v has the real frame).  Run by `make -C hdl sim` after tb_system.
 `timescale 1ns/1ps
@@ -12,7 +12,7 @@ module tb_video;
 `include "board_params.vh"
 
 localparam SLOTS = NTSC_H_TOTAL, ACTIVE = NTSC_H_ACTIVE, HS0 = NTSC_H_SYNC_START, HSW = NTSC_H_SYNC_END - NTSC_H_SYNC_START;
-localparam BURST0 = NTSC_BURST_START, STEP = AUDIO_PDM_STEP_SLOTS, BURST_CYCLES = STEP - BURST0;
+localparam BURST0 = NTSC_BURST_START, BURST1 = NTSC_BURST_START + NTSC_BURST_SLOTS, BURST_CYCLES = NTSC_BURST_SLOTS;
 localparam LINES = 10, VACT = 8, VSLINE = 8;
 
 reg clk = 0;
@@ -47,11 +47,12 @@ wire       ma17, ma18;
 wire       sd3, sdc, sdm, sd0, sd1, sd2;
 wire       ps2b_clk, ps2b_dat;
 pullup(ps2b_clk); pullup(ps2b_dat);
-// what CPLD1 sends: AUDSTEP in the slot where HSYNC begins and every STEP after it, BURST from
-// BURST0 slots after that to the end of the first step, not on the VSYNC line
+// what CPLD1 sends: AUDSTEP for the first AUDIO_PWM_COUNT_SLOTS slots of each audio period,
+// BURST from BURST0 to BURST1 slots after the slot where HSYNC begins, not on the VSYNC line
 wire [31:0] since_hs = (slot + SLOTS - HS0) % SLOTS;
-wire       audstep = (since_hs % STEP) == 0;
-wire       burst_in = (since_hs >= BURST0) && (since_hs < STEP) && !vs;
+wire [31:0] in_period = (slot + SLOTS - AUDIO_PWM_FIRST_SLOT) % AUDIO_PWM_PERIOD_SLOTS;
+wire       audstep = in_period < AUDIO_PWM_COUNT_SLOTS;
+wire       burst_in = (since_hs >= BURST0) && (since_hs < BURST1) && !vs;
 pullup(sd3); pullup(sdc); pullup(sdm); pullup(sd0); pullup(sd1); pullup(sd2);
 
 cpld2_io dut (
@@ -91,7 +92,7 @@ reg        mono_tb = 0, hires_tb = 0;    // what the test last wrote to GPIO
 reg  [7:0] ppix;  reg [2:0] pph;  reg pburst, phs, pvs;
 always @(posedge clk) begin
     ppix <= dut.pix; pph <= dut.ph2; phs <= hs; pvs <= vs;
-    pburst <= (slot >= HS0 + BURST0 && slot < HS0 + STEP) && !vs && !mono_tb;
+    pburst <= (slot >= HS0 + BURST0 && slot < HS0 + BURST1) && !vs && !mono_tb;
 end
 wire       xw   = ((pph + ppix[7:5]) & 3'd4) != 0;
 wire       xcol = ppix[4] & ~hires_tb & ~mono_tb;
@@ -212,17 +213,28 @@ initial begin
     $display("640 wide: %0d burst cycles, chroma mean %0d/%0d", burst_edges, csum, cn);
     checking = 0; gpio(0, 0); next_frame; checking = 1;
 
-    // ---- 4. audio: eight steps a line, so a pattern stays where it is from line to line
-    io_write(IO_AUDIO_OFF[2:0], 16'h0080);
-    for (i = 0; i < 3; i = i + 1) begin
-        while (audio) @(negedge clk);
-        while (!audio) @(negedge clk);
-        t0 = slot; t1 = 0;
-        while (audio) begin @(negedge clk); t1 = t1 + 1; end
-        if (i > 0 && t0 != t2) begin $display("FAIL: audio pattern moved from slot %0d to %0d", t2, t0); errors = errors + 1; end
-        t2 = t0;
+    // ---- 4. audio: every value gives a pulse of (value + 1) clocks that ends with AUDSTEP,
+    // and the register is back at the value after each count
+    for (i = 0; i < 256; i = i + 1) begin
+        while (audstep) @(negedge clk);                       // write in the idle stretch
+        io_write(IO_AUDIO_OFF[2:0], i);
+        for (t2 = 0; t2 < 2; t2 = t2 + 1) begin
+            while (!audstep) @(negedge clk);
+            t1 = 0;
+            while (audstep) begin
+                @(negedge clk);
+                if (audio) t1 = t1 + 1;
+                else if (t1 != 0) begin $display("FAIL: audio pulse for %0d ended before AUDSTEP", i); errors = errors + 1; end
+            end
+            @(negedge clk);                                   // the pin follows AUDSTEP by a clock
+            if (audio) t1 = t1 + 1;
+            @(negedge clk);
+            if (audio) begin $display("FAIL: audio pin high after the count, value %0d", i); errors = errors + 1; end
+            if (t1 != i + 1) begin $display("FAIL: audio pulse of %0d clocks for value %0d", t1, i); errors = errors + 1; end
+            if (dut.aud_sh !== i[7:0]) begin $display("FAIL: AUDIO register %0d after a count, written %0d", dut.aud_sh, i); errors = errors + 1; end
+        end
     end
-    $display("audio: the 1 of pattern 0x80 starts at slot %0d on every line and lasts %0d slots", t0, t1 / 8);
+    $display("audio: 256 values, each a pulse of (value + 1) clocks at the end of the count, twice");
 
     // ---- 5. PS/2: the byte is read from the shifter and the clock is held until then
     ps2_send(8'hA5);

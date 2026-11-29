@@ -11,12 +11,12 @@ from `generated/board_params.vh` (generated from `spec/board.json`), which both 
 
 | file | contents |
 |---|---|
-| `cpld1_mmu.v` | CPLD1 "MMU": CPU clock, slot sequencer, decode, overlay, DTACK/BERR/VPA, SRAM address mux and strobes, video counters, the audio step and burst windows for CPLD2, the DUART select and its spacing, the page soft switch |
-| `cpld2_io.v` | CPLD2 "I/O + shifter": pixel path, luminance, chroma, burst and composite sync, the 640-wide mode, registers, interrupt controller, one PS/2 receiver for two ports, DUART IRQ routing, PDM audio, upper SRAM address bits MA18..MA17 |
+| `cpld1_mmu.v` | CPLD1 "MMU": CPU clock, slot sequencer, decode, overlay, DTACK/BERR/VPA, SRAM address mux and strobes, video counters, the audio count and burst windows for CPLD2, the hold on writes to AUDIO during a count, the DUART select and its spacing, the page soft switch |
+| `cpld2_io.v` | CPLD2 "I/O + shifter": pixel path, luminance, chroma, burst and composite sync, the 640-wide mode, registers, interrupt controller, one PS/2 receiver for two ports, DUART IRQ routing, the audio pulse, upper SRAM address bits MA18..MA17 |
 | `tb/tb_m68k_bus.v` | behavioural 68000 bus master with two sets of delays (slow, and about a 16 MHz part's) |
 | `tb/tb_sram.v` | 512Kx8 55 ns SRAM model (AS6C4008-55 class) with read timing and write-timing checks |
 | `tb/tb_system.v` | whole-board testbench: both CPLDs, 2 SRAM, 2 74AHCT245, 2 flash, bus master, frame monitor, video-pin, burst and sync monitors, contention checker, MA18..17 edge checker, a PS/2 device model, 19 tests |
-| `tb/tb_video.v` | CPLD2 by itself on a ten-line frame: every fast clock of the luminance and chroma pins against a model, hue against the burst, the chroma mean, the audio step, the PS/2 clock hold |
+| `tb/tb_video.v` | CPLD2 by itself on a ten-line frame: every fast clock of the luminance and chroma pins against a model, hue against the burst, the chroma mean, the audio pulse for every value, the PS/2 clock hold |
 | `Makefile` | `sim`, `wave`, `lint`, `synth`, `fit`, `clean` |
 | `fit.sh` | yosys -> EDIF -> Atmel fitter (wine); see "Synthesis and fitting" |
 | `pins.py` | harvest the fitter's pin choices into the sources' pin blocks / check them |
@@ -65,7 +65,7 @@ asserts this on every clock).
 | **E1** | 0 | `ma <= va` | |
 | **E2** | 1 | RAMOE on if this slot fetches (`de`) | |
 | **E3** | 2 | LATCH <= 1 | |
-| **E4** | 3 | LATCH <= 0. `ma <= a[17:1]`. `va <= va+1` if fetching. **Decision**: `svc = AS low & (RAM or IO) & !serviced`; `service <= svc`; DTACK <= svc; RAMOE <= svc & RAM & R/W (read). | `latch` sampled high: `ph2 <= 4`; `pix <= de ? d[15:8] : 0; lo <= de ? d[7:0] : 0` (640 wide: the first two nibbles into `pix`). In a slot CPLD1 marks with AUDSTEP the PDM shifter turns. |
+| **E4** | 3 | LATCH <= 0. `ma <= a[17:1]`. `va <= va+1` if fetching. **Decision**: `svc = AS low & (RAM or IO) & !serviced & !(write to AUDIO & audstep)`; `service <= svc`; DTACK <= svc; RAMOE <= svc & RAM & R/W (read). | `latch` sampled high: `ph2 <= 4`; `pix <= de ? d[15:8] : 0; lo <= de ? d[7:0] : 0` (640 wide: the first two nibbles into `pix`). In a slot CPLD1 marks with AUDSTEP the PDM shifter turns. |
 | **E5** | 4 | if `service`: BUFEN on, IOCS on if IO | CPLD2 drives D combinationally while IOCS low & R/W high (F5..F7). |
 | **E6** | 5 | if `service` & RAM & write: WE phase on. `weu_n = ~(we_phase & ~uds_n)`, `wel_n = ~(we_phase & ~lds_n)`. | |
 | **E7** | 6 | nothing | |
@@ -117,8 +117,8 @@ before the decision at E4.
 | `latch` | out | F3 of every slot |
 | `de` | out | fetch slot (slot < H_ACTIVE on line < V_ACTIVE), presented in the slot of the fetch |
 | `hsync`, `vsync` | out | sync, active-low at the pin by default |
-| `audstep` | out | high in each slot where CPLD2 turns its audio shifter: the slot where HSYNC begins and every `AUDIO_PDM_STEP_SLOTS` (29) after it, eight a line |
-| `burst` | out | high in the slots of the colour burst: from `NTSC_BURST_START` (19) slots after the slot where HSYNC begins to the end of the first audio step, not on the lines of vertical sync |
+| `audstep` | out | high while CPLD2's audio register counts: the first `AUDIO_PWM_COUNT_SLOTS` (32) slots, 256 fast clocks, of each audio period of `AUDIO_PWM_PERIOD_SLOTS` (57), four periods a line, the first count of a line beginning in slot `AUDIO_PWM_FIRST_SLOT` (9; so one begins in slot 180, where HSYNC does). While it is high CPLD1 does not service a write to AUDIO |
+| `burst` | out | high in the slots of the colour burst: `NTSC_BURST_SLOTS` (10) slots from `NTSC_BURST_START` (19) slots after the slot where HSYNC begins, not on the lines of vertical sync |
 
 Decode (section 3 of the architecture doc) uses `*_DECODE_BITS` and `*_BASE` from the
 parameters file. `overlay` is set by reset and cleared on the first AS rising edge after an
@@ -155,7 +155,7 @@ state about half the time on the first rev C3 board.
 | `ps2_clk`, `ps2_dat`, `ps2b_clk`, `ps2b_dat` | inout | open drain; port A (keyboard) and port B (mouse). GPIO.PS2CLK and PS2DAT pull the lines of the port GPIO.PS2SEL selects low; GPIO.PS2INH holds the other port's clock low; both clocks are low while a received byte waits to be read |
 | `a18`, `a19` | in | 68000 A18, A19 (spec rev 4) |
 | `ma17`, `ma18` | out | SRAM word address bits 17..18: `{a19,a18}` loaded at E4 (LATCH high), `FB_PAGE_HI` loaded at E1 (`ph2 == 0`); the same edges at which CPLD1 loads `ma[16:0]` |
-| `audio` | out | bit 7 of the 8-bit PDM shifter loaded by the AUDIO register (spec rev 5): rotated left at E4 of each slot CPLD1 marks with AUDSTEP, so 8 bits per line MSB first (~123 kHz; the last step is 25 slots); a line without a write repeats the byte |
+| `audio` | out | one pulse in each audio period, (value + 1) fast clocks wide, where value is the AUDIO register: high from the clock after the count passes 0xFF to the clock after `audstep` falls |
 | `led[1:0]` | out | GPIO bits 4..3 |
 | `nmibtn` | in | read in INTSTAT; high forces IPL 7 |
 
@@ -208,10 +208,19 @@ to make room for the SD lines; the offset reads 0 and ignores writes.
   positions, so the CPU sees the card's CMD responses and DAT3..0 data without a shadow; the
   wired-AND of host and card drive is what the pin shows. INTSTAT bit 8 (the old SDMISO) reads 0.
   Cost over rev 6 with USERIO removed: +4 macrocells net (123/128, 126/128 nodes).
-* **PDM audio** (spec rev 5): `aud_sh[7:0]` with `audio = aud_sh[7]`; a write to AUDIO loads it
-  (at E0), and it rotates left when `latch & audstep` (E4 of a slot CPLD1 marks): 8 rotations
-  per 228-slot line (seven steps of 29 slots and a last one of 25). CPLD2 has no step counter
-  of its own any more: CPLD1's slot counter decodes the eight slots, which took six
+* **Audio pulse** (board revision 2, 2026-11-28): `aud_sh[7:0]` is the AUDIO register and
+  also the counter. A write loads it (at E0). While `audstep` is high it counts up on every
+  fast clock, 256 times, so it ends where it began. `aud_pin` is set at the clock where the
+  count is seen at 0xFF and cleared at the first clock with `audstep` low: high for
+  (value + 1) clocks, 1 to 256, in a period of 456. There is no compare against a second
+  register and no period counter: nine flip-flops in all (the shifter had eight). A write
+  during a count would leave the register off by the counts already made, for good, so
+  CPLD1 leaves such a write unserviced until `audstep` is low (`aud_wr` in `cpld1_mmu.v`,
+  two macrocells). `audstep` changes at E0 only and the decision is taken at E4, so the
+  write is loaded at the E0 that ends a slot in which `audstep` was low throughout: at
+  the latest the very edge where the next count's `audstep` goes high, which CPLD2 does
+  not see until the edge after. The reset value 0 gives pulses of one clock. CPLD2 has no
+  counter for the periods: CPLD1's slot counter makes AUDSTEP (2026-11-27), which took six
   flip-flops out of this chip and made the room for the second PS/2 port. Every readable
   bit costs a product term and a fan-in on the data-bus LAB.
 * **Pixel path**: `pix` and `lo` as in the architecture doc (both zeroed when DE is low, so
@@ -302,9 +311,14 @@ Tests (all pass with both sets of CPU delays; the suite runs 140 ms of board tim
    eleven pulses and acknowledges; the model receives each byte with odd parity and a stop
    bit; CPLD2's receiver ends with PS2RDY and PS2ERR set and the clock held; reading PS2DATA
    lets the clock go; the keyboard's 0xFA then arrives as an ordinary byte
-   (10b) AUDIO PDM shifter: a byte written just after the HSYNC edge appears on the pin MSB
-   first, one bit per 29 slots, 8 bits per line; the next line repeats it without a write; a
-   mid-line write replaces the register at once and shifting continues from the new byte
+   (10b) AUDIO pulse: a monitor measures every pulse on the pin in fast clocks and requires
+   (value + 1) for the value last written (or the one before, if the write was held), and
+   the pin low outside the count; values 0xB1, 0xFF (256 clocks), 0x00 (one), 0x80; a value
+   repeats without a write; AUDSTEP high 256 clocks, 57 slots a period, four periods a line;
+   a write begun in a count is answered only after it (more than 200 clocks later) and sets
+   the next pulse; a write between counts is not delayed; and 96 writes begun at each fast
+   clock from 80 before a count's start to 16 after it, every one of which gives pulses of
+   the old or the new width and nothing else (they take 4 to 135 CPU clocks)
    (10c) SDIO, spec rev 7: 0x00 drives all six card lines low, 0x3F releases them (pull-ups
    read high), a mixed pattern (0x2A) on the pins and read back, the card side pulling CMD and
    DAT0 low while the host has released them reads back as 0x33, host CLK low alone reads 0x3D
@@ -328,13 +342,15 @@ Tests (all pass with both sets of CPU delays; the suite runs 140 ms of board tim
 the chroma pins with a model on every fast clock, in colour, in MONO and 640 wide. It also
 checks what the whole-board bench does not: that hue code n leads the burst by n eighths of
 a cycle, that the weighted mean of the chroma pins is the same in every state (so colour
-does not move the luminance), and that an audio pattern stays at the same slot from line to
-line.
+does not move the luminance), and that each of the 256 audio values gives a pulse of
+(value + 1) clocks ending with AUDSTEP and leaves the register at the value.
 
 The DUART spacing, the windows from CPLD1 and the two-port receiver were tried against seven
 more deliberate faults on 2026-11-27 (no spacing, a burst on the VSYNC lines, audio steps of
 the wrong length, no hold of port B, a receiver fixed on port A, the PS2INH term left out, no
-PS2PORT bit); each fails the suite. The video and PS/2 checks were tried against eight deliberate faults in a copy of
+PS2PORT bit); each fails the suite. The audio pulse and the hold were tried against five
+(2026-11-28): no hold, the hold on the wrong register, a pulse one clock too wide, a count
+one slot short, a pin that falls late; each fails the suite. The video and PS/2 checks were tried against eight deliberate faults in a copy of
 `cpld2_io.v` (2026-11-27), and each fails the suite: nibbles in the wrong order, the burst a
 slot late, CSYNC as an OR, the hue subtracted, no clock hold, a burst in MONO, a burst on
 the VSYNC lines, chroma in the 640-wide mode.
@@ -361,12 +377,14 @@ what costs what on this part.
 
 Current design (spec rev 13, board revision 2: 28.636 MHz, video without an encoder, no
 PAL), `-preassign keep` with the pin blocks in the sources, JTAG on, power_reset on, TDI/TMS
-pull-ups on (CPLD1 also xor_synthesis), fitted 2026-11-27:
+pull-ups on (CPLD1 also xor_synthesis), fitted 2026-11-28:
 
 | chip | pass | macrocells | flops | foldbacks | nodes+FB | PTs | worst LAB fan-in | I/O pins |
 |---|---|---|---|---|---|---|---|---|
-| `cpld1_mmu` | 1 | **113 / 128** | 74 | 15 | 108 | 385 | 36 / 40 | 64 / 64 (incl. 4 JTAG), and all four dedicated pins |
-| `cpld2_io` | 2 | **126 / 128** | 82 | 7 | 133 | 433 | 36 / 40 | 60 / 64 (incl. 4 JTAG) |
+| `cpld1_mmu` | 2 | **115 / 128** | 74 | 17 | 131 | 415 | 36 / 40 | 64 / 64 (incl. 4 JTAG), and all four dedicated pins |
+| `cpld2_io` | 2 | **121 / 128** | 83 | 21 | 142 | 357 | 37 / 40 | 60 / 64 (incl. 4 JTAG) |
+| `cpld1_mmu` with eight audio step pulses a line and no hold (until 2026-11-28) | 1 | 113 / 128 | 74 | 15 | 108 | 385 | 36 / 40 | 64 / 64 |
+| `cpld2_io` with the pulse-density audio shifter (until 2026-11-28) | 2 | 126 / 128 | 82 | 7 | 133 | 433 | 36 / 40 | 60 / 64 |
 | `cpld1_mmu` before it timed the audio steps and burst and spaced the DUART selects | 2 | 106 / 128 | 69 | 10 | 115 | 369 | 34 / 40 | 64 / 64 |
 | `cpld2_io` with one PS/2 port and its own step counter | 1 | 119 / 128 | 82 | 36 | 151 | 369 | 34 / 40 | 57 / 64 |
 | `cpld2_io` with PS/2 parity checked in the chip (until 2026-11-27) | 1 | 121 / 128 | 83 | 34 | 151 | 369 | 34 / 40 | 57 / 64 |
@@ -380,10 +398,11 @@ rev C3.** CPLD1 gained two outputs (AUDSTEP, BURST) and has no spare pin of any 
 address inputs (A3, A14) are on its input-only pins. CPLD2 gained four pins (the two from
 CPLD1 and port B's clock and data) and has four spare (45, 75, 76, 77).
 
-**CPLD2 is at 126 of 128 and is to be treated as full.** It fits repeatably (pass 1 free,
+**CPLD2 is at 121 of 128** since the audio became a pulse (2026-11-28), with the pin block
+of 2026-11-27 kept. Before that it was at 126 and full: it fitted repeatably (pass 1 free,
 pass 2 with the pins fixed, worst fan-in 36) but a scratch copy with one more flip-flop did
-not fit with its pins fixed. Anything more in CPLD2 means taking something out or moving
-pins, and pins cannot move once the board is drawn.
+not fit with its pins fixed. How much of the seven cells now free can be used with the pins
+fixed has not been tried; pins cannot move once the board is drawn.
 
 For the record, the one-port CPLD2 of earlier the same week, with the rev C3 pins kept for
 every unchanged signal, was at the fitter's limit:

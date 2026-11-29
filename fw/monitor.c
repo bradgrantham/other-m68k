@@ -207,16 +207,16 @@ static void cmd_ramtest(void)
 
 static void cmd_beep(void)
 {
-    /* 1 kHz for 200 ms: all-ones and all-zeros patterns straight into the PDM shifter
-     * (rev 5), which repeats a pattern until it is replaced, so this is the old 1-bit
-     * square wave. Back to the idle (mid-level) pattern afterwards. */
+    /* 1 kHz for 200 ms: the widest and the narrowest pulse straight into the AUDIO
+     * register, which keeps a value until it is replaced, so this is a square wave at
+     * full level. Back to the idle (mid-scale) level afterwards. */
     for (int i = 0; i < 200; i++) {
         IO_AUDIO = 0xFF;
         delay_us(500);
         IO_AUDIO = 0x00;
         delay_us(500);
     }
-    IO_AUDIO = AUDIO_IDLE_PATTERN;
+    IO_AUDIO = AUDIO_IDLE_SAMPLE;
 }
 
 static void cmd_info(void)

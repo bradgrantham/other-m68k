@@ -1,8 +1,9 @@
-/* Level-4 (HSYNC) interrupt handlers: the PDM pattern streamer (spec rev 6).
+/* Level-4 (HSYNC) interrupt handlers: the audio sample streamer (spec rev 6; the bytes are
+ * samples, not bit patterns, from board revision 2).
  *
  * Two handlers; audio_update_mode() (audio.c) points autovector 28 at one of them, so the
  * common case carries no mode test:
- *   irq_hsync_fast  no audio callback, no level-4 user hook: write the next pattern byte of
+ *   irq_hsync_fast  no audio callback, no level-4 user hook: write the next sample of
  *                   the playing buffer to IO_AUDIO; at the end of a buffer release it and
  *                   take the next queued one, or go idle and switch INTEN.HSYNC off.
  *   irq_hsync_slow  a callback or hook is installed: C-ABI calls, so d1/a1 are saved too.
@@ -18,14 +19,23 @@
  *   beq.s (not taken)                           8
  *   movea.l d0,a0                               4
  *   move.b (a0)+,d0                             8
- *   move.w d0,(xxx).l          IO_AUDIO        16   (low byte = pattern, high byte ignored)
+ *   move.w d0,(xxx).l          IO_AUDIO        16   (low byte = sample, high byte ignored)
  *   move.l a0,(xxx).l          play pointer    20
  *   cmpa.l (xxx).l,a0          end pointer     22
  *   beq.s (not taken)                           8
  *   movem.l (sp)+,d0/a0                        28   12+8n
  *   rte                                        20
- *                                             242  of the 764 clocks in an NTSC line (32 %)
- * The end-of-buffer exit is taken once per buffer and costs about 100 more. */
+ *                                             242  of the 912 clocks in a line (27 %)
+ * The end-of-buffer exit is taken once per buffer and costs about 100 more.
+ *
+ * The write to IO_AUDIO must not land while CPLD2's audio register counts out a pulse; CPLD1
+ * holds such a write (no DTACK) until the count is over, which can cost up to 128 clocks.
+ * The move to IO_AUDIO begins 128 clocks after the interrupt is taken (the sum of the lines
+ * above it), and the spec places the counts (audio.pwm_first_slot) so that the stretch
+ * between two of them runs from 128 to 228 clocks after the leading edge of HSYNC. The write
+ * therefore waits only when the interrupt was taken more than about 90 clocks late: in the
+ * emulator, 41 lines of 175,000 while `tune` played. Keep the path to the write this long
+ * or longer, or move the counts with it. */
 #include "hw.inc"
 #include "audio.h"
 
@@ -40,7 +50,7 @@ irq_hsync_fast:
 	beq.s	off
 	move.l	%d0,%a0
 	move.b	(%a0)+,%d0
-	move.w	%d0,IO_AUDIO_ADDR		/* pattern in the low byte; high byte ignored */
+	move.w	%d0,IO_AUDIO_ADDR		/* sample in the low byte; high byte ignored */
 	move.l	%a0,audio_state+AUD_PLAY
 	cmpa.l	audio_state+AUD_END,%a0
 	beq.s	endbuf
@@ -68,14 +78,14 @@ endbuf:
 	move.l	%d0,AUD_END(%a0)
 	bra.s	done
 
-	/* nothing queued: an underrun holds the last pattern; the end of the stream goes to
-	 * the idle pattern and closes it. Either way the interrupt is switched off (no hook
+	/* nothing queued: an underrun holds the last sample; the end of the stream goes to
+	 * the idle level and closes it. Either way the interrupt is switched off (no hook
 	 * exists in fast mode); audio_next switches it back on when it queues a buffer. */
 drained:
 	clr.l	AUD_PLAY(%a0)
 	tst.b	AUD_ENDING(%a0)
 	beq.s	off
-	move.w	#AUDIO_IDLE_PATTERN,IO_AUDIO_ADDR
+	move.w	#AUDIO_IDLE_SAMPLE,IO_AUDIO_ADDR
 	clr.b	AUD_STARTED(%a0)
 off:
 	andi.w	#~INTEN_HSYNC_MASK,inten_shadow

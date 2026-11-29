@@ -40,6 +40,7 @@ field() { # field <offset> <nbytes> -> hex string
 hexval() { printf '%d' "0x$1"; }
 # Spec constants from the generated header, as upper-case hex without 0x.
 hwconst() { sed -n "s/^#define $1 0x\([0-9A-Fa-f]*\).*/\1/p" "$HW_H" | tr 'a-f' 'A-F'; }
+hwdec() { sed -n "s/^#define $1 \([0-9][0-9]*\).*/\1/p" "$HW_H"; }
 
 RAMOK=$(field 0 2);    BERRCNT=$(field 2 2);  BERRADR=$(field 4 4);  VBLANKS=$(field 8 4)
 SDFLAGS=$(field 12 2); MARKER=$(field 14 2);  BERRINFO=$(field 16 2); ID=$(field 18 2)
@@ -90,7 +91,7 @@ check "lines per frame: 262" [ "$(hexval "$LINES0")" -eq 262 ]
 check "lines per frame: 262 again" [ "$(hexval "$LINES1")" -eq 262 ]
 check "lines per frame: 262 a third time" [ "$(hexval "$LINES2")" -eq 262 ]
 # Total cycles must be exactly 120 frames of 262 lines of 912 CPU clocks (228 slots).
-LINE=912; STEP=116                       # CPU clocks in a line and in a PDM step (29 slots)
+LINE=912                                 # CPU clocks in a line
 CYCLES=$(sed -n 's/^m68k-emu: 120 frames, \([0-9]*\) cycles.*/\1/p' "$B/stderr.txt")
 check "cycle count is 120 whole frames ($CYCLES)" [ "$CYCLES" -eq $(( 120 * LINE * 262 )) ]
 
@@ -120,31 +121,31 @@ check "DUART: timer mode interrupts during ~2.5 frames (40..100, got $(hexval "$
     [ "$(hexval "$CTCNT")" -ge 40 ] && [ "$(hexval "$CTCNT")" -le 100 ]
 check "summary counts 2 overruns and nothing lost" grep -q "6 in (2 overruns, 0 lost)" "$B/stderr.txt"
 
-# PDM audio: the ROM writes 0xB1 (1011 0001) to AUDIO once.  Bit 7 is the pin; the register
-# rotates left at the HSYNC edge and then every 116 CPU clocks (29 slots), 8 steps per line.
-# Cyclically the pattern has 4 transitions, so every line produces 4 edges, and the runs are
-# 1, 2, 3 and (across the line boundary) 2 steps long: three gaps per line are exactly 116,
-# 232 or 348 clocks and the one that spans the line start is 116*r - 16 clocks (a line is
-# 912 clocks, so its eighth step is 100) plus the emulator's line-start jitter (the instruction that overruns a line is
-# charged to the next one).  Which run spans the boundary depends on the slot the write
-# landed in, so only the counts are checked.
+# Audio: the ROM writes 0xB1 to AUDIO.  Every audio period (57 slots = 456 fast clocks, four
+# to a line) then has one pulse of 0xB2 = 178 fast clocks, so the edge log, whose times are
+# in fast clocks, alternates gaps of exactly 178 (pin high) and 278 (pin low), two edges a
+# period.  The ROM makes the write eight times running, which takes longer than the 25 slots
+# between two counts, so at least one write has to wait for a count to end.
+PERIOD=$(( $(hwdec AUDIO_PWM_PERIOD_SLOTS) * 8 )); HIGH=$(( 0xB1 + 1 ))
 NEDGES=$(wc -l < "$B/edges.txt")
-EXACT=$(awk -v s=$STEP 'NR > 2 { d = $1 - prev; if (d == s || d == 2*s || d == 3*s) n++ } { prev = $1 } END { print n + 0 }' "$B/edges.txt")
-WRAPS=$(awk -v s=$STEP 'NR > 2 { d = $1 - prev; if (d != s && d != 2*s && d != 3*s) n++ } { prev = $1 } END { print n + 0 }' "$B/edges.txt")
-BADWRAP=$(awk -v s=$STEP 'NR > 2 { d = $1 - prev; if (d != s && d != 2*s && d != 3*s && (d < s - 56 || d > 3*s + 20)) n++ } { prev = $1 } END { print n + 0 }' "$B/edges.txt")
+# (before the ROM's write the register holds its reset value, 0: pulses of one fast clock)
+BADGAP=$(awk -v h=$HIGH -v p=$PERIOD 'NR > 1 { d = $1 - prev; if (d != (pl == 1 ? h : p - h) && d != (pl == 1 ? 1 : p - 1)) n++ } { prev = $1; pl = $2 } END { print n + 0 }' "$B/edges.txt")
+RESETP=$(awk 'NR > 1 && pl == 1 && $1 - prev == 1 { n++ } { prev = $1; pl = $2 } END { print n + 0 }' "$B/edges.txt")
 FIRSTLVL=$(awk 'NR == 1 { print $2 }' "$B/edges.txt")
 ALTERN=$(awk 'NR > 1 && $2 == prev { bad++ } { prev = $2 } END { print bad + 0 }' "$B/edges.txt")
 LINES_TOTAL=$(( 120 * 262 ))
-check "PDM: edge log written ($NEDGES edges)" [ "$NEDGES" -gt 100000 ]
-check "PDM: first edge is the write (pin 0 -> 1)" [ "$FIRSTLVL" = "1" ]
-check "PDM: edges alternate level" [ "$ALTERN" = "0" ]
-check "PDM: 4 edges per line ($NEDGES for $LINES_TOTAL lines)" \
-    [ "$NEDGES" -ge $(( LINES_TOTAL * 4 - 4 * 262 )) ] && [ "$NEDGES" -le $(( LINES_TOTAL * 4 )) ]
-check "PDM: three gaps per line are exactly $STEP/$((2*STEP))/$((3*STEP)) clocks ($EXACT)" \
-    [ "$EXACT" -ge $(( LINES_TOTAL * 3 - 3 * 262 )) ] && [ "$EXACT" -le $(( LINES_TOTAL * 3 + 2 * 262 )) ]
-check "PDM: about one gap per line spans the line start ($WRAPS)" \
-    [ "$WRAPS" -ge $(( LINES_TOTAL - 2 * 262 )) ] && [ "$WRAPS" -le $(( LINES_TOTAL + 2 )) ]
-check "PDM: every spanning gap is a run of 1..3 slots plus jitter (bad: $BADWRAP)" [ "$BADWRAP" = "0" ]
+PERIODS=$(hwdec AUDIO_PWM_PERIODS)
+AUDW=$(sed -n 's/^m68k-emu: audio: \([0-9]*\) writes, \([0-9]*\) waited.*(\([0-9]*\) clocks.*/\1 \2 \3/p' "$B/stderr.txt")
+check "audio: edge log written ($NEDGES edges)" [ "$NEDGES" -gt 100000 ]
+check "audio: first edge is a rising one" [ "$FIRSTLVL" = "1" ]
+check "audio: edges alternate level" [ "$ALTERN" = "0" ]
+check "audio: $(( PERIODS * 2 )) edges per line ($NEDGES for $LINES_TOTAL lines)" \
+    [ "$NEDGES" -ge $(( LINES_TOTAL * PERIODS * 2 - 16 )) ] && [ "$NEDGES" -le $(( LINES_TOTAL * PERIODS * 2 )) ]
+check "audio: every pulse after the write is $HIGH fast clocks in a period of $PERIOD (wrong gaps: $BADGAP; $RESETP pulses before the write)" \
+    [ "$BADGAP" = "0" ] && [ "$RESETP" -lt 200 ]
+set -- $AUDW
+check "audio: 8 writes, of which some waited for a count to end ($AUDW)" \
+    [ "${1:-0}" -eq 8 ] && [ "${2:-0}" -ge 1 ] && [ "${2:-0}" -le 7 ] && [ "${3:-0}" -ge 1 ] && [ "${3:-0}" -le $(( 128 * 7 )) ]
 # WAV: RIFF header, sizes consistent with the file, 48000 samples per second of CPU clocks, non-silent
 WAVLEN=$(wc -c < "$B/audio.wav")
 RIFF=$(head -c 4 "$B/audio.wav"); WAVE=$(dd if="$B/audio.wav" bs=1 skip=8 count=4 2>/dev/null)

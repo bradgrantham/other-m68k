@@ -89,5 +89,5 @@ __attribute__((interrupt_handler)) void irq_duart(void)
     if (irq_user_hook[IRQ_DUART_LEVEL]) irq_user_hook[IRQ_DUART_LEVEL]();
 }
 
-/* Level 4 (HSYNC) is irq_hsync.S: the PDM sample player, with the audio callback and the
+/* Level 4 (HSYNC) is irq_hsync.S: the audio sample player, with the audio callback and the
  * level-4 hook called from its slow path. */

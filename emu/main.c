@@ -60,6 +60,15 @@ uint64_t emu_cycles(void)
     return cycle_base + (in_cpu ? (uint64_t)m68k_cycles_run() : 0);
 }
 
+/* The bus cycle in progress waits `clocks` CPU clocks for DTACK.  Musashi has no call that
+ * spends clocks from inside a memory handler, so its counter is used directly. */
+extern int m68ki_remaining_cycles;
+void emu_stall(int clocks)
+{
+    if (in_cpu && clocks > 0)
+        m68ki_remaining_cycles -= clocks;
+}
+
 void emu_request_exit(int code)
 {
     if (!exit_requested) {
@@ -448,7 +457,7 @@ int main(int argc, char **argv)
             break;
         frames_done++;
 
-        io_pdm_advance(cycle_base);     /* rotations of the last line before rendering */
+        io_audio_advance(cycle_base);   /* the pulses of the last line before rendering */
         audio_frame(cycle_base);
         if (!opts.headless) {
             handle_events();
@@ -474,6 +483,13 @@ int main(int argc, char **argv)
                 "%lu bus errors%s\n",
                 frames_done, (unsigned long long)cycle_base, duart_tx_bytes[0], duart_rx_bytes, duart_rx_overruns,
                 duart_rx_dropped, bus_berr_count, cpu_halted ? ", CPU halted" : "");
+    {
+        uint64_t aw, ah, ac;
+        io_audio_stats(&aw, &ah, &ac);
+        if (aw && (opts.headless || cpu_halted))
+            fprintf(stderr, "m68k-emu: audio: %llu writes, %llu waited for a count to end (%llu clocks in all)\n",
+                    (unsigned long long)aw, (unsigned long long)ah, (unsigned long long)ac);
+    }
     if (opts.dump_regs)
         emu_dump_regs(stderr);
     for (int i = 0; i < opts.dump_mem_count; i++)

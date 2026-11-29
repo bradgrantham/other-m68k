@@ -3,15 +3,14 @@
  * Two voices are synthesised as unsigned 8-bit samples at the video line rate (15707 Hz
  * NTSC; PAL is 0.5 % slower, which only shifts the pitch by that much): a square-wave
  * melody with a decaying envelope and a triangle bass one or two octaves down. Each
- * 512-sample buffer (33 ms) is encoded to PDM patterns with pdm_encode and handed to the
- * BIOS with sys_audio_next(buf, 1), which blocks until a buffer is free: the BIOS paces
+ * 512-sample buffer (33 ms) is written straight into the BIOS's buffer and handed in
+ * with sys_audio_next(buf, 1), which blocks until a buffer is free: the BIOS paces
  * the program to the line rate and the level-4 interrupt streams the bytes. Phases are
  * 32-bit accumulators, increments 32.0 fixed point from a one-octave table shifted down,
  * so the inner loop is adds, compares and shifts only. Any key stops it. */
 #include <stdio.h>
 #include <stdint.h>
 #include "syscalls.h"
-#include "pdm.h"
 
 #define SAMPLE_RATE  15707u                 /* NTSC lines per second */
 #define BPM          150u
@@ -74,14 +73,11 @@ static void voice_next(struct voice *v, int announce)
     }
 }
 
-static uint8_t samples[BUFSIZE];
-
 int main(void)
 {
     struct voice mel = { melody, N_MEL, 0, 0, 0, 0, 0, 0 };
     struct voice bas = { bass, N_BAS, 0, 0, 0, 0, 0, 0 };
     printf("tune: Ode to Joy at %u bpm, %u Hz samples. Any key stops.\n", BPM, SAMPLE_RATE);
-    pdm_init();
     uint8_t *buf = sys_audio_start(BUFSIZE);
     if (!buf) { printf("sys_audio_start failed\n"); return 1; }
     voice_next(&mel, 1);
@@ -98,7 +94,7 @@ int main(void)
             if (mel.left < run) run = mel.left;
             if (bas.left < run) run = bas.left;
             uint32_t p1 = mel.phase, p2 = bas.phase, i1 = mel.inc, i2 = bas.inc;
-            uint8_t *o = samples + i;
+            uint8_t *o = buf + i;
             for (unsigned k = 0; k < run; k++) {
                 p1 += i1; p2 += i2;
                 int v = (int32_t)p1 < 0 ? a1 : -a1;        /* square */
@@ -113,14 +109,13 @@ int main(void)
             if (mel.left == 0) voice_next(&mel, 1);
             if (bas.left == 0) voice_next(&bas, 0);
         }
-        pdm_encode(buf, samples, BUFSIZE);
         /* hand the buffer to the BIOS and block until the next one is free */
         buf = sys_audio_next(buf, 1);
         if (!buf) { printf("sys_audio_next failed\n"); return 1; }
         buf_no++;
         if (sys_pollchar() >= 0) stop = 1;
     }
-    /* let the queued buffers play out; the BIOS then goes to the idle pattern and switches
+    /* let the queued buffers play out; the BIOS then goes to the idle level and switches
      * the interrupt off by itself */
     sys_audio_last(0, 1);
     printf("\n%s after %u buffers.\n", stop ? "stopped" : "done", buf_no);

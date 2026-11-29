@@ -58,7 +58,7 @@ localparam real T_CLSN  = SLOW ? 50.0 : 30.0;   // clock to AS/DS negated
 localparam real T_SETUP_DTACK = SLOW ? 20.0 : 10.0;
 localparam real T_SETUP_DATA  = SLOW ? 10.0 :  5.0;
 localparam real T_SHDOI = SLOW ? 20.0 : 15.0;   // DS negated to data out invalid (#25), minimum
-localparam integer MAX_WAIT = 40;
+localparam integer MAX_WAIT = 200;       // a write to AUDIO can wait 128 clocks for the count to end
 
 reg  [15:0] dout = 16'h0000;
 reg         drv  = 1'b0;

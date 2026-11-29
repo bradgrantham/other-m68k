@@ -8,7 +8,7 @@
     "cpu_clock_div": 2,
     "slot_fast_clocks": 8,
     "slot_cpu_clocks": 4,
-    "desc": "68000 SBC: 1 MB SRAM, 1 MB flash ROM window (256 KB BIOS image + 768 KB FAT12 volume), memory-mapped 320x240 composite colour framebuffer of hue/saturation/luminance bytes, with a 640x240 mode of 16 greys, made without a video encoder chip and time-slicing the SRAM with the CPU; 28.636 MHz oscillator (8 x the NTSC colour subcarrier, so one bus slot is one subcarrier cycle) and a 14.318 MHz CPU; PS/2 keyboard, Atari joystick/paddle port on the DUART's I/O pins, bit-banged SD, 68681 DUART serial (two FTDI headers), 8-bit PDM audio (one byte per video line shifted out by CPLD2). This is board revision 2, planned and not yet built (docs/rev2-plan.md); the board that was built, rev C3 (24 MHz, RGB332, AD724 encoder), is the git tag rev-c3."
+    "desc": "68000 SBC: 1 MB SRAM, 1 MB flash ROM window (256 KB BIOS image + 768 KB FAT12 volume), memory-mapped 320x240 composite colour framebuffer of hue/saturation/luminance bytes, with a 640x240 mode of 16 greys, made without a video encoder chip and time-slicing the SRAM with the CPU; 28.636 MHz oscillator (8 x the NTSC colour subcarrier, so one bus slot is one subcarrier cycle) and a 14.318 MHz CPU; PS/2 keyboard, Atari joystick/paddle port on the DUART's I/O pins, bit-banged SD, 68681 DUART serial (two FTDI headers), 8-bit audio (one sample per video line, played by CPLD2 as a pulse of that width four times a line). This is board revision 2, planned and not yet built (docs/rev2-plan.md); the board that was built, rev C3 (24 MHz, RGB332, AD724 encoder), is the git tag rev-c3."
   },
   "memory_map": [
     {
@@ -130,7 +130,8 @@
         "v_sync": 3,
         "v_top": 16,
         "burst_start_slots": 19,
-        "desc": "14.318 MHz CPU clocks per line; 228 slots of 4 clocks, which is 228 subcarrier cycles. 15.700 kHz / 59.92 Hz, non-interlaced ('240p'). The colour burst starts burst_start_slots slots after the leading edge of HSYNC and runs to the end of the first audio step (audio.pdm_step_slots), one subcarrier cycle a slot: 10 cycles."
+        "burst_slots": 10,
+        "desc": "14.318 MHz CPU clocks per line; 228 slots of 4 clocks, which is 228 subcarrier cycles. 15.700 kHz / 59.92 Hz, non-interlaced ('240p'). The colour burst starts burst_start_slots slots after the leading edge of HSYNC and lasts burst_slots slots, one subcarrier cycle a slot: 10 cycles."
       }
     },
     "line_origin": "Horizontal count 0 = first active pixel; vertical count 0 = first active line. The VBLANK interrupt flag sets at the leading edge of vertical sync (line v_active + v_bottom), not at the end of active video.",
@@ -372,13 +373,13 @@
           "offset": 10,
           "access": "w",
           "reset": "0x0000",
-          "desc": "PDM audio shifter (write-only, reads 0). The low byte is loaded into an 8-bit rotating shift register whose bit 7 drives the audio pin. CPLD2 rotates it left one place in the slot where HSYNC begins and then every 29 bus slots (116 CPU clocks), each time in the middle of the slot (CPLD1's slot counter marks the slots: AUDSTEP), i.e. 8 bits per video line, bit 7 first, ~123 kHz PDM (a line is 228 slots, so the eighth bit of a line lasts 25 slots, not 29); the rotation is resynchronised to HSYNC so it never drifts. Because the register rotates rather than shifting in zeros, a line without a write repeats the previous byte. Write once per line from the HSYNC interrupt, as early in the line as possible; the write replaces the register immediately. The bit pattern is a pulse-density code: the fraction of 1 bits sets the output level (0x00 silence/low, 0xAA or 0x55 mid-level, 0xFF high). The BIOS encodes 8-bit unsigned samples into patterns with a first-order sigma-delta table (the SDK's pdm_encode; the BIOS streams them with audio_start/audio_next/audio_last); a program may also write patterns directly. Writing 0x00 or 0xFF for whole lines and toggling between them gives the old 1-bit behaviour.",
+          "desc": "Audio sample (write-only, reads 0). The low byte sets the width of the pulse on the audio pin: the pin is high for (value + 1) fast clocks (35 ns each) in every period of 456, four periods to a video line (62.8 kHz), so the level after the output filter is (value + 1) / 456 of 5 V, 0.2 % to 56 %, and the byte is an unsigned sample (0x80 = silence). There is no counter beside the register: CPLD1 holds AUDSTEP high for 256 fast clocks (32 bus slots) of each period of 57 slots, and while it is high the register itself counts up, so after the 256 counts it holds the written value again; the pin goes high when the count passes 0xFF and low when AUDSTEP falls. The pulse is therefore at the end of the count and a value keeps playing until the next write. A write must not land while the register counts, so CPLD1 makes one wait: it does not answer a write to AUDIO (no DTACK) until AUDSTEP is low, at most 32 slots (128 CPU clocks) later. In the other 25 slots of each period a write takes the usual time; a count begins in the slot where HSYNC begins (audio.pwm_first_slot), which puts those 25 slots from 128 to 228 CPU clocks after the leading edge of HSYNC, where the BIOS's line handler makes its write. Write once per line from the HSYNC interrupt; the BIOS streams samples with audio_start/audio_next/audio_last. Writing two values alternately at a tone's rate makes a square wave.",
           "fields": [
             {
-              "name": "PATTERN",
+              "name": "SAMPLE",
               "bit": 0,
               "width": 8,
-              "desc": "PDM bit pattern, bit 7 is shifted out first."
+              "desc": "Pulse width less one, in fast clocks: an unsigned sample, 0x80 = silence."
             }
           ]
         },
@@ -962,9 +963,11 @@
     "enabled": true,
     "lowpass_r_ohm": 1000,
     "lowpass_c_nf": 33,
-    "pdm_step_slots": 29,
-    "lowpass_desc": "First-order RC after the PDM pin (R 1 k, C 33 nF since board rev C1: 4.8 kHz corner; rev B4 had 10 nF). The emulator models exactly this RC on the pin waveform before it samples the result at 48 kHz, so what it plays and writes to --audio-wav is what the jack carries before the divider; without the filter the 62 kHz idle tone and the sigma-delta noise above 24 kHz would alias into the audio band.",
-    "desc": "AUDIO register -> 8-bit rotating PDM shifter in CPLD2 (8 bits per video line, ~123 kHz) -> 1 k / 33 nF RC low-pass (board rev C1; rev B4 has 10 nF) -> 10 k : 2.2 k divider -> 10 uF DC-blocking cap -> 3.5mm jack. Sampled audio: the program hands the BIOS buffers of PDM pattern bytes (audio_start / audio_next / audio_last, AUDIO_NBUF buffers of up to AUDIO_BUF_MAX bytes, producer/consumer, optionally blocking so the program is paced to the line rate); the BIOS HSYNC interrupt writes one byte per line (15.7 kHz) and does no other per-sample work. Encoding 8-bit unsigned samples (128 = silence) into patterns is the program's job, normally through the SDK's pdm_init/pdm_encode (first-order sigma-delta, 8-bit accumulator x 7-bit sample table built in RAM). The pattern of a line is repeated by the hardware if no new byte arrives. Beeps: write 0x00/0xFF patterns at the tone rate. Idle level: the mid pattern 0xAA (50 % density) so starting and stopping playback does not click."
+    "pwm_periods": 4,
+    "pwm_count_slots": 32,
+    "pwm_first_slot": 9,
+    "lowpass_desc": "First-order RC after the audio pin (R 1 k, C 33 nF since board rev C1: 4.8 kHz corner; rev B4 had 10 nF). The emulator models exactly this RC on the pin waveform before it samples the result at 48 kHz, so what it plays and writes to --audio-wav has the shape of what the jack carries; without the filter the 62.8 kHz of the pulses would alias into the audio band.",
+    "desc": "AUDIO register -> one pulse in each of pwm_periods periods a video line (57 slots each, 62.8 kHz), (value + 1) fast clocks wide, made by CPLD2 with the register as its own counter while CPLD1 holds AUDSTEP high for pwm_count_slots slots (256 fast clocks) -> 1 k / 33 nF RC low-pass -> 10 k : 4.7 k divider -> 10 uF DC-blocking cap -> 3.5mm jack. The level after the filter is (value + 1) / 456 of 5 V, so full scale is 2.8 V peak to peak before the divider and 0.9 V after it, which is what rev C3 gives (5 V through 10 k : 2.2 k). Board revision 2 (2026-11-28); until then the register was an 8-bit rotating pulse-density shifter (spec rev 5), whose noise in the audio band was about 21 dB below full scale whatever the signal. A model of the pulse on this clock and filter gives noise 52 dB below full scale and harmonics 38 dB below it on a full-scale 1 kHz tone, 64 dB below at a tenth of that level. Sampled audio: the program hands the BIOS buffers of unsigned 8-bit samples (128 = silence) (audio_start / audio_next / audio_last, AUDIO_NBUF buffers of up to AUDIO_BUF_MAX bytes, producer/consumer, optionally blocking so the program is paced to the line rate); the BIOS HSYNC interrupt writes one sample per line (15.7 kHz) and does no other per-sample work. There is nothing to encode. A value is repeated by the hardware until the next write. A write to AUDIO while the register counts waits for the count to end (see the AUDIO register): the BIOS's own write comes in the stretch between two counts; a callback of set_audio_cb should make its write first and work out the next sample afterwards. Beeps: write 0x00 and 0xFF alternately at the tone rate. Idle level: 0x80, so starting and stopping playback does not click."
   },
   "joystick": {
     "connector": "J12, DE-9 male (board rev C3), Atari pinout: 1 up, 2 down, 3 left, 4 right, 5 paddle B pot, 6 fire, 7 +5 V (200 mA polyfuse), 8 GND, 9 paddle A pot. Shell to GND. Atari paddle buttons: paddle A's on pin 4 (right), paddle B's on pin 3 (left).",
@@ -1379,7 +1382,7 @@
           "cb"
         ]
       ],
-      "desc": "Install a function called from the HSYNC interrupt once per video line (15.7 kHz) in supervisor mode; it takes over the AUDIO register (the buffer stream of audio_start/next/last is not serviced while a callback is installed, and audio_start fails while one is) and should write one PDM pattern per call. NULL disables."
+      "desc": "Install a function called from the HSYNC interrupt once per video line (15.7 kHz) in supervisor mode; it takes over the AUDIO register (the buffer stream of audio_start/next/last is not serviced while a callback is installed, and audio_start fails while one is) and should write one sample per call. A write to AUDIO waits (up to 128 CPU clocks) if it arrives while the hardware counts out a pulse; the callback is entered in the stretch between two counts, so it should write the sample it worked out on the previous line as its first act and then work out the next. NULL disables."
     },
     {
       "num": 30,
@@ -1391,7 +1394,7 @@
           "bufsize"
         ]
       ],
-      "desc": "Begin streaming PDM pattern bytes to the AUDIO register, one byte per video line (15.7 kHz). The BIOS owns AUDIO_NBUF buffers of AUDIO_BUF_MAX bytes; bufsize (1..AUDIO_BUF_MAX) is how many bytes of each the program will fill and the hardware will play. Resets the stream (anything queued is dropped, the output goes to the idle pattern) and returns the first buffer to fill. Non-blocking. Returns NULL if bufsize is out of range or an audio callback is installed. The bytes are raw hardware patterns: encode samples with the SDK's pdm_encode (first-order sigma-delta) or write patterns directly. Playback starts at the first audio_next. The buffer is BIOS RAM below user RAM; sys_read may still write into it while the stream is open."
+      "desc": "Begin streaming samples to the AUDIO register, one byte per video line (15.7 kHz). The BIOS owns AUDIO_NBUF buffers of AUDIO_BUF_MAX bytes; bufsize (1..AUDIO_BUF_MAX) is how many bytes of each the program will fill and the hardware will play. Resets the stream (anything queued is dropped, the output goes to the idle level) and returns the first buffer to fill. Non-blocking. Returns NULL if bufsize is out of range or an audio callback is installed. The bytes are unsigned 8-bit samples, 128 = silence, written to AUDIO as they are (board revision 2; they were pulse-density patterns before). Playback starts at the first audio_next. The buffer is BIOS RAM below user RAM; sys_read may still write into it while the stream is open."
     },
     {
       "num": 31,
@@ -1423,7 +1426,7 @@
           "block"
         ]
       ],
-      "desc": "Hand in the final buffer (filled may be NULL for none) and end the stream. block != 0 waits until everything queued has played; block == 0 returns at once and the queued buffers finish playing on their own. When the last byte has played the handler writes the idle pattern 0xAA and disables the HSYNC interrupt, so idle audio costs no CPU. Returns 0, or E_INVAL if the stream was not started. Exiting the program stops the stream at once instead: queued buffers are dropped, the idle pattern is written and the interrupt is disabled."
+      "desc": "Hand in the final buffer (filled may be NULL for none) and end the stream. block != 0 waits until everything queued has played; block == 0 returns at once and the queued buffers finish playing on their own. When the last byte has played the handler writes the idle level 0x80 and disables the HSYNC interrupt, so idle audio costs no CPU. Returns 0, or E_INVAL if the stream was not started. Exiting the program stops the stream at once instead: queued buffers are dropped, the idle level is written and the interrupt is disabled."
     },
     {
       "num": 33,
@@ -1682,7 +1685,7 @@
   "glue": {
     "cpld1": {
       "part": "ATF1508AS-7JX84",
-      "role": "MMU: CPU clock divider, address decode, ROM overlay, flash read/write strobes, DTACK/BERR/VPA, SRAM address mux and strobes, video address counter, H/V timing and from it the audio step and colour burst windows for CPLD2, soft switches, DUART chip select (spaced 140 ns apart; DTACK released during DUART cycles)",
+      "role": "MMU: CPU clock divider, address decode, ROM overlay, flash read/write strobes, DTACK/BERR/VPA, SRAM address mux and strobes, video address counter, H/V timing and from it the audio count and colour burst windows for CPLD2, the hold on writes to AUDIO while it counts, soft switches, DUART chip select (spaced 140 ns apart; DTACK released during DUART cycles)",
       "signals": {
         "inputs": [
           "FCLK",
@@ -1718,7 +1721,7 @@
     },
     "cpld2": {
       "part": "ATF1508AS-7JX84",
-      "role": "I/O and shifter: video word latch and the video outputs (luminance, chroma and composite sync from a hue/saturation/luminance pixel; the 640-wide mode), interrupt controller (incl. DUART IRQ), one PS/2 receiver serving two ports (keyboard and mouse), 4-bit SD card lines (open drain, read back), GPIO bits, 8-bit PDM audio shifter, registers, upper SRAM address bits MA17..MA18 (CPU A18..A19 in the CPU half of each slot, the framebuffer page bits during the video fetch)",
+      "role": "I/O and shifter: video word latch and the video outputs (luminance, chroma and composite sync from a hue/saturation/luminance pixel; the 640-wide mode), interrupt controller (incl. DUART IRQ), one PS/2 receiver serving two ports (keyboard and mouse), 4-bit SD card lines (open drain, read back), GPIO bits, the audio pulse (the AUDIO register is its own counter), registers, upper SRAM address bits MA17..MA18 (CPU A18..A19 in the CPU half of each slot, the framebuffer page bits during the video fetch)",
       "signals": {
         "inputs": [
           "FCLK",

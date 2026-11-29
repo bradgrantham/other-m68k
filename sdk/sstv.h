@@ -2,11 +2,10 @@
  *
  * The pure encoder (sstv_enc.c) turns an image into 8-bit unsigned PCM at any sample rate, with
  * no BIOS calls and no malloc, so it also builds on the host (tests/sstv). The on-target
- * part (sstv_play.c) encodes the PCM to PDM patterns with pdm_encode and plays a page
- * through the BIOS audio stream.
+ * part (sstv_play.c) plays a page through the BIOS audio stream, which takes the samples as
+ * they are.
  *
  *     static uint8_t snap[FB_SIZE];
- *     pdm_init();                                                   // once, 0.4 s
  *     rc = sstv_send((const uint8_t *)vi.page_addr[0], snap, SSTV_ROBOT36, progress, ctx);
  *
  * Modes: Robot 36 (VIS 8, 240 lines, 36 s), Robot 72 (VIS 12, 240 lines, 72 s) and
@@ -66,7 +65,6 @@ typedef struct sstv_enc {
     int      kind;                          /* tone, silence or scan */
     uint32_t step;                          /* tone step */
     uint32_t pix, pix_step;                 /* scan position, 16.16 entries */
-    uint8_t  pcm[512];                      /* sstv_encoder_next's PCM scratch */
 } sstv_enc_t;
 
 /* Pure encoder. img is w x h RGB332 with `stride` bytes per line; w must be SSTV_WIDTH and
@@ -84,9 +82,9 @@ int      sstv_mode_vis(sstv_mode_t mode);               /* 8, 12, 44 */
 uint32_t sstv_mode_line_us(sstv_mode_t mode);           /* one picture line in microseconds */
 const char *sstv_mode_name(sstv_mode_t mode);           /* "Robot 36", ... */
 
-/* Target side (sstv_play.c; needs pdm_init to have run). */
-/* Next n PDM pattern bytes (n <= 512). Returns n while the picture lasts (the last buffer is
- * padded with silence), then 0. */
+/* Target side (sstv_play.c). */
+/* Next n samples for the BIOS audio stream. Returns n while the picture lasts (the last
+ * buffer is padded with silence), then 0. */
 int      sstv_encoder_next(sstv_enc_t *e, uint8_t *out, int n);
 /* Snapshot fb (FB_SIZE bytes) into scratch, then play it at the board's line rate through the
  * BIOS stream, blocking until done. progress may be NULL. Returns 0 when done, 1 when the

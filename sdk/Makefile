@@ -45,7 +45,7 @@ check-sources:
 $(B):
 	mkdir -p $(B)
 
-$(B)/libsys.a: $(B)/syscall_stubs.o $(B)/newlib_shim.o $(B)/pdm.o $(B)/bmp.o $(B)/sstv_enc.o $(B)/sstv_play.o \
+$(B)/libsys.a: $(B)/syscall_stubs.o $(B)/newlib_shim.o $(B)/bmp.o $(B)/sstv_enc.o $(B)/sstv_play.o \
              $(B)/edit_core.o $(B)/edit_ui.o
 	$(AR) rcs $@ $^
 
@@ -65,7 +65,6 @@ $(B)/%.o: examples/%.cpp | $(B)
 	$(CXX) $(CXXFLAGS) -c -o $@ $<
 
 $(B)/bmp.o: CFLAGS += -O2            # pixel loops: speed over size
-$(B)/pdm.o: CFLAGS += -O2            # table build and encoder: speed over size
 $(B)/sstv_enc.o: CFLAGS += -O2          # per-sample NCO loop: speed over size
 $(B)/plasma.o: CFLAGS += -O2         # inner loop: 5 VBLANKs a frame against 6 at -Os
 $(B)/edit_ui.o: CFLAGS += -O2        # the redraw: typing and scrolling speed

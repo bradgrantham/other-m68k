@@ -90,7 +90,7 @@ any part the socket might hold) and with the manual's figures; both pass (`hdl/R
 | E1 | MA16..0 <- video address (VA); CPLD2: MA18..17 <- FB_PAGE_HI. |
 | E2 | RAMOE on (video read) in fetch slots (DE); blanking slots skip the read. |
 | E3 | LATCH <- 1 (tells CPLD2 to capture at E4). |
-| E4 | LATCH <- 0. MA16..0 <- CPU address A1..A17; CPLD2: MA18..17 <- A18..A19. VA <- VA+1 if fetching. RAMOE stays on only if this slot services a CPU **read** of RAM, else off. **Decision point**: if AS is low, the address decodes to RAM or I/O, and this cycle has not been serviced, service it this slot: DTACK on. |
+| E4 | LATCH <- 0. MA16..0 <- CPU address A1..A17; CPLD2: MA18..17 <- A18..A19. VA <- VA+1 if fetching. RAMOE stays on only if this slot services a CPU **read** of RAM, else off. **Decision point**: if AS is low, the address decodes to RAM or I/O, and this cycle has not been serviced, service it this slot: DTACK on. One exception: a write to the AUDIO register is not serviced while AUDSTEP is high (section 4, Audio). |
 | E5 | If servicing: BUFEN on (direction from R/W), IOCS on (if I/O). |
 | E6 | If servicing a write to RAM: WEU on if UDS low, WEL on if LDS low (gated combinationally by UDS/LDS, bounded by phase F6|F7). |
 | E7 | nothing. |
@@ -168,7 +168,7 @@ sits in S4 with the address and (for writes) data stable, which is what the sche
 |---|---|---|---|
 | RAM 0x000000-0x0FFFFF | A23..A20 = 0 | slot-aligned | 1 MB, overlaid by ROM at reset |
 | ROM 0xE00000-0xEFFFFF | A23..A20 = 1110 | immediate | reads: ROMOE; writes: ROMWE pulse to both flash chips (JEDEC command protocol, see below) |
-| IO 0xF00000-0xF0FFFF | A23..A16 = 0xF0 | slot-aligned | CPLD2 registers, A1..A3 select |
+| IO 0xF00000-0xF0FFFF | A23..A16 = 0xF0 | slot-aligned | CPLD2 registers, A1..A3 select. A write to AUDIO (A3..A1 = 5) waits while the audio register counts: up to 32 slots |
 | SWITCHES 0xF10000-0xF1FFFF | A23..A16 = 0xF1 | immediate | write performs action; A1..A2 select |
 | DUART 0xF20000-0xF2FFFF | A23..A16 = 0xF2 | **from the DUART** | DUARTCS asserted; byte registers at odd addresses, A1..A4 -> RS1..RS4 |
 | IACK | A23..A4 all 1 (and FC=7, not checked) | VPA instead | autovector |
@@ -246,7 +246,7 @@ from the slot phase, which is the subcarrier phase only at this clock and line l
   registered, one fast clock behind the luminance, the burst and the colour alike.
 * **The burst** is hue 0 (a pixel is zero outside the active line, so this costs no logic).
   CPLD1's slot counter says when: its BURST output is high from `burst_start_slots` (19)
-  slots after the slot where HSYNC begins to the end of the first audio step (29): 10
+  slots after the slot where HSYNC begins, for `burst_slots` (10) slots: 10
   cycles, beginning two slots (0.6 us) after sync ends and ending 5.3 us before the picture.
   There is none on the VSYNC lines.
 * **GPIO.MONO** removes the burst and the chroma (a colour set then shows greys, without
@@ -326,14 +326,27 @@ fitter budget (section 7) does not allow them. SDIO reads back the six card line
   dividers. Two clock pulses move a byte (a nibble per pulse) instead of eight in SPI mode.
   Rev B4 boards have SPI wiring instead (dividers on CS/CLK/MOSI, MISO straight in, DAT1/2
   only pulled up): see the `rev-b` tag.
-* **Audio** (spec rev 5+): the AUDIO register loads an 8-bit rotating PDM shifter whose MSB
-  drives the pin, one rotation in the slot where HSYNC begins and every 29 slots after it
-  (8 bits per line: seven steps of 29 slots and one of 25, about 123 kHz; CPLD1's slot
-  counter marks the eight slots on its AUDSTEP output and CPLD2 turns the shifter in the
-  middle of each) -> 1 k / 33 nF low-pass (4.8 kHz; rev B4 has 10 nF = 16 kHz, which passes most of
-  the sigma-delta hiss) -> 10 k : 2.2 k divider -> 10 uF -> 3.5 mm jack. The BIOS
-  streams pattern buffers from the HSYNC interrupt (audio_start/next/last); the SDK encodes
-  8-bit samples with a sigma-delta table.
+* **Audio** (board revision 2, 2026-11-28): the AUDIO register sets the width of a pulse.
+  The line is divided into four audio periods of 57 slots (456 fast clocks, 62.8 kHz). For
+  the first 32 slots of each period, which is 256 fast clocks, CPLD1 holds AUDSTEP high, and
+  while it is high CPLD2's AUDIO register counts up on every fast clock: it goes once round
+  and holds the written value again. The pin goes high when the count passes 0xFF and low
+  when AUDSTEP falls, so the pulse is (value + 1) fast clocks wide and the level after the
+  filter is (value + 1) / 456 of 5 V. The register is the only counter; there is no holding
+  register and no period counter in CPLD2. The price is that a write must not land during
+  a count, so CPLD1 does not service a write to AUDIO while AUDSTEP is high: the CPU waits
+  with its cycle open, 128 clocks at most, and the write is loaded at the E0 that follows a
+  slot with AUDSTEP low. A count begins in the slot where HSYNC begins, so the 25 slots in
+  which a write goes straight through run from 128 to 228 CPU clocks after the leading
+  edge of HSYNC; the BIOS's line handler reaches its write 128 clocks after the interrupt
+  is taken and so does not normally wait. -> 1 k / 33 nF low-pass (4.8 kHz) -> 10 k : 4.7 k
+  divider (2.2 k on rev C3; 4.7 k keeps the level at the jack, 0.9 V peak to peak at full
+  scale, now that the pulse is at most 56% of its period) -> 10 uF -> 3.5 mm jack. The BIOS streams buffers of samples from the HSYNC
+  interrupt (audio_start/next/last), one per line. Until 2026-11-28 the register was an
+  8-bit rotating pulse-density shifter (spec rev 5), one bit per eighth of a line: its
+  noise in the audio band was about 21 dB below full scale at any signal level, which is
+  what it sounded like on the rev C3 board; the pulse gives about 52 dB
+  (docs/rev2-plan.md, "Audio: a pulse of variable width").
 * **USERIO**: removed in spec rev 7; its four macrocells and pins went to the SD data lines.
   The expansion header that carried them went in board rev C2; DUART channel B has its own
   FTDI header instead.
@@ -353,13 +366,14 @@ Measured with the Atmel fitter (hdl/README.md has the full ladder):
 
 * CPLD1: 27 inputs (A1..A23, AS, UDS, LDS, RW) + 35 outputs (AUDSTEP and BURST the newest)
   on all 60 regular I/O and both input-only pins, plus FCLK on GCLK1 and SYSRESET on GCLR.
-  No pin of any kind is spare. 113 of 128 macrocells.
+  No pin of any kind is spare. 115 of 128 macrocells.
 * CPLD2: 15 inputs, 26 bidirectional (D0..D15, two PS/2 ports, six SD lines), 16 outputs
   (LUMA0..3, CHROMA0..2, CSYNC, IPL0..2, AUDIO, two LEDs, MA17, MA18) = 57, four I/O spare.
-  126 of 128 macrocells: **full**. What made room for the video and the second PS/2 port:
+  121 of 128 macrocells. What made room for the video and the second PS/2 port:
   the PS/2 holding register (the keyboard's clock is held instead), the parity check (the
-  host does it), and the audio step counter (CPLD1 times the steps and the burst). It was
-  107 at spec rev 4, 119 with the PDM audio shifter (rev 5) and 123 with the six
+  host does it), and the audio step counter (CPLD1 times the audio and the burst). It was
+  126, and full, until the audio became a pulse (2026-11-28), which gave five cells back.
+  Earlier: 107 at spec rev 4, 119 with the PDM audio shifter (rev 5) and 123 with the six
   open-drain SD lines (rev 7).
 
 History: the original plan (serial RX and PS/2 RX both in CPLD2, hardware serial TX

@@ -1,19 +1,17 @@
-/* sstv_play.c: the on-target side of the SSTV encoder (see sstv.h): PCM -> PDM patterns with
- * pdm_encode, and sstv_send, which plays a framebuffer page through the BIOS audio stream.
+/* sstv_play.c: the on-target side of the SSTV encoder (see sstv.h): sstv_send, which plays a
+ * framebuffer page through the BIOS audio stream.  The stream takes the encoder's samples as
+ * they are.
  * The rate is the board's exact line rate, CPU_CLOCK_HZ / VIDEO_*_LINE_CLOCKS. */
 #include <string.h>
 #include "syscalls.h"
 #include "hw.h"
-#include "pdm.h"
 #include "sstv.h"
 
 int sstv_encoder_next(sstv_enc_t *e, uint8_t *out, int n)
 {
-    if (n > (int)sizeof e->pcm) n = (int)sizeof e->pcm;
-    int got = sstv_encoder_next_pcm(e, e->pcm, n);
+    int got = sstv_encoder_next_pcm(e, out, n);
     if (got == 0) return 0;
-    if (got < n) memset(e->pcm + got, 128, (size_t)(n - got));     /* end on the idle level */
-    pdm_encode(out, e->pcm, (unsigned)n);
+    if (got < n) memset(out + got, 128, (size_t)(n - got));        /* end on the idle level */
     return n;
 }
 

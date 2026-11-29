@@ -65,10 +65,15 @@ def gen_hw_h(d):
         for k, v in flash_consts(d):
             A("#define %s %s" % (k, v))
     if "lowpass_r_ohm" in d.get("audio", {}):
-        A("\n/* ---- audio output filter (spec \"audio\"): first-order RC after the PDM pin ---- */")
+        A("\n/* ---- audio output filter (spec \"audio\"): first-order RC after the audio pin ---- */")
         A("#define AUDIO_LP_R_OHM %d" % d["audio"]["lowpass_r_ohm"])
         A("#define AUDIO_LP_C_NF %d" % d["audio"]["lowpass_c_nf"])
-    A("#define AUDIO_PDM_STEP_SLOTS %d   /* bus slots between rotations of the PDM shifter; the eighth step of a line is cut at HSYNC */" % d["audio"]["pdm_step_slots"])
+    au = d["audio"]
+    line_slots = d["video"]["timing"]["ntsc"]["line_clocks"] // d["video"]["slot_clocks"]
+    A("#define AUDIO_PWM_PERIODS %d       /* pulses per video line */" % au["pwm_periods"])
+    A("#define AUDIO_PWM_PERIOD_SLOTS %d /* bus slots in one period */" % (line_slots // au["pwm_periods"]))
+    A("#define AUDIO_PWM_COUNT_SLOTS %d  /* slots of each period in which the AUDIO register counts (256 fast clocks); a write waits for their end */" % au["pwm_count_slots"])
+    A("#define AUDIO_PWM_FIRST_SLOT %d    /* slot of the line (0 = first slot of the picture) in which the first count begins */" % au["pwm_first_slot"])
     if "joystick" in d:
         jy = d["joystick"]
         A("\n/* ---- joystick / paddle port on the DUART's IP/OP pins (spec \"joystick\") ---- */")
@@ -353,16 +358,25 @@ def gen_vh(d):
         assert t["line_clocks"] % sc == 0 and t["h_active"] % sc == 0 and t["h_front"] % sc == 0 and t["h_sync"] % sc == 0 and t["h_back"] % sc == 0, "horizontal timing must be slot multiples"
         assert t["h_active"] + t["h_front"] + t["h_sync"] + t["h_back"] == t["line_clocks"]
         assert t["v_active"] + t["v_bottom"] + t["v_sync"] + t["v_top"] == t["lines"]
-        # The colour burst: CPLD2 makes it from its audio step counter, which counts slots from
-        # the leading edge of HSYNC.  It starts at burst_start_slots and ends with the first step.
-        step, bs, total = d["audio"]["pdm_step_slots"], t["burst_start_slots"], t["line_clocks"] // sc
-        assert 7 * step < total <= 8 * step, "a line must hold seven whole audio steps and part of an eighth"
-        assert step <= 32, "CPLD2's audio step counter is five bits"
+        # The colour burst: CPLD1 times it from its slot counter.  It starts burst_start_slots
+        # slots after the leading edge of HSYNC and lasts burst_slots.
+        bs, bn, total = t["burst_start_slots"], t["burst_slots"], t["line_clocks"] // sc
         assert bs >= t["h_sync"] // sc + 1, "the burst must start after the end of HSYNC"
-        assert 8 <= step - bs <= 11, "the burst must be 8 to 11 subcarrier cycles"
-        assert (t["h_sync"] + t["h_back"]) // sc > step, "the burst must end before the picture starts"
-        A("localparam [4:0] %s_BURST_START = 5'd%d; // slots after the leading edge of HSYNC; the burst ends with the first audio step" % (S, bs))
-    A("localparam [4:0] AUDIO_PDM_STEP_SLOTS = 5'd%d; // slots between rotations of the PDM shifter" % d["audio"]["pdm_step_slots"])
+        assert 8 <= bn <= 11, "the burst must be 8 to 11 subcarrier cycles"
+        assert (t["h_sync"] + t["h_back"]) // sc > bs + bn, "the burst must end before the picture starts"
+        A("localparam %s_BURST_START = %d; // slots after the leading edge of HSYNC" % (S, bs))
+        A("localparam %s_BURST_SLOTS = %d; // its length: one subcarrier cycle a slot" % (S, bn))
+        # Audio: pwm_periods pulses a line; in each period CPLD1 holds AUDSTEP high for
+        # pwm_count_slots slots, in which CPLD2's AUDIO register counts once round.
+        au = d["audio"]
+        assert total % au["pwm_periods"] == 0, "a line must be a whole number of audio periods"
+        assert au["pwm_count_slots"] * sc * 2 == 256, "the count must be 256 fast clocks: the 8-bit register goes once round"
+        assert au["pwm_count_slots"] < total // au["pwm_periods"], "each period needs slots in which a write can land"
+        assert 0 <= au["pwm_first_slot"] < total // au["pwm_periods"]
+        A("localparam AUDIO_PWM_PERIODS      = %d; // pulses per line" % au["pwm_periods"])
+        A("localparam AUDIO_PWM_PERIOD_SLOTS = %d; // slots in one period" % (total // au["pwm_periods"]))
+        A("localparam AUDIO_PWM_COUNT_SLOTS  = %d; // slots of each period in which AUDSTEP is high (256 fast clocks)" % au["pwm_count_slots"])
+        A("localparam AUDIO_PWM_FIRST_SLOT   = %d; // slot of the line in which the first count begins" % au["pwm_first_slot"])
     A("")
     for blk_name, blk in d["registers"].items():
         if blk["width"] != 16:

@@ -435,9 +435,7 @@ reg [18:0] first_fetch_ma = 19'h7FFFF;
 localparam [18:0] FB0_WORD19 = {FB_PAGE_HI, FB_PAGE0_WORD};    // 19-bit SRAM word addresses
 localparam [18:0] FB1_WORD19 = {FB_PAGE_HI, FB_PAGE1_WORD};
 localparam [23:0] FB0_ADDR   = {4'b0000, FB0_WORD19, 1'b0};    // CPU byte addresses
-real       t_hs;
-reg [7:0]  aud_got;
-localparam integer STEP = AUDIO_PDM_STEP_SLOTS, BURST_CYCLES = AUDIO_PDM_STEP_SLOTS - NTSC_BURST_START;
+localparam integer BURST_END = NTSC_BURST_START + NTSC_BURST_SLOTS, BURST_CYCLES = NTSC_BURST_SLOTS;
 event      frame_start;
 event      line_start;
 
@@ -506,7 +504,7 @@ reg [2:0]  ph_q = 3'd0;
 reg        q_valid = 0, on_q, w_q;
 real       t_hs_pin = 0;                    // leading edge of HSYNC at the pin
 integer    n_colour = 0, n_grey = 0;        // intervals checked with and without chroma (non-vacuity)
-// the burst may only be on from BURST_START to the end of the first audio step; one slot of
+// the burst may only be on for NTSC_BURST_SLOTS slots from BURST_START; one slot of
 // guard each side, where the chroma pins are left to the burst monitor
 reg        burst_zone;
 always @(posedge fclk) if (sysreset_n) begin
@@ -518,7 +516,7 @@ always @(posedge fclk) if (sysreset_n) begin
         default: shown = {4'd0, cur_word[3:0]};
     endcase
     burst_zone = ($realtime - t_hs_pin > (NTSC_BURST_START - 1) * 8 * T_FCLK) &&
-                 ($realtime - t_hs_pin < (STEP + 1) * 8 * T_FCLK);
+                 ($realtime - t_hs_pin < (BURST_END + 1) * 8 * T_FCLK);
     if (pix_check) begin
         if (luma !== shown[3:0]) begin
             mon_pix_err = mon_pix_err + 1;
@@ -583,6 +581,47 @@ always @(posedge fclk) if (sysreset_n) begin
     end
     hv_q <= hsync_p ^ vsync_p;                             // both active low: the xor is the same
 end
+
+// ---- audio pulse monitor ----------------------------------------------------------------
+// Every pulse on the audio pin is measured in fast clocks.  It must be (value + 1) wide, where
+// value is what the test last wrote (aud_next), or what it wrote before that (aud_expect) if
+// the write came too late for this count; and it must end when AUDSTEP does (seen at CPLD2's
+// pin, one clock later on the audio pin).
+reg [7:0]  aud_expect = 8'h00, aud_next = 8'h00;
+reg        aud_q = 0, aud_step_q = 0;
+integer    aud_w = 0, aud_last_w = 0, aud_checked = 0, aud_bad = 0, aud_wmin = 1000, aud_wmax = 0;
+real       t_a0;
+event      aud_pulse_done;
+always @(posedge fclk) if (sysreset_n) begin
+    aud_q <= audio; aud_step_q <= audstep;
+    if (audio) aud_w = aud_w + 1;
+    if (aud_q & ~audio) begin
+        aud_last_w = aud_w; aud_w = 0; aud_checked = aud_checked + 1;
+        if (aud_last_w == aud_next + 1) aud_expect = aud_next;
+        if (aud_last_w != aud_expect + 1) begin
+            aud_bad = aud_bad + 1;
+            if (aud_bad < 8) $display("%0t MON: audio pulse of %0d clocks, expected %0d (or %0d)", $time, aud_last_w, aud_expect + 1, aud_next + 1);
+        end
+        -> aud_pulse_done;
+    end
+end
+// the pin must be low whenever CPLD2 has seen AUDSTEP low for a clock
+reg        aud_step_p_q = 0;
+always @(posedge fclk) if (sysreset_n) begin
+    aud_step_p_q <= audstep_p;
+    #(T_PIN + 1.0);
+    if (!aud_step_p_q && audio !== 1'b0) begin
+        aud_bad = aud_bad + 1;
+        if (aud_bad < 8) $display("%0t MON: audio pin high outside the count", $time);
+    end
+end
+task aud_pulse; output integer w; begin @(aud_pulse_done); w = aud_last_w; end endtask
+task aud_write; input [7:0] v; begin
+    aud_next = v;
+    cpu.write_word(io_addr(IO_AUDIO_OFF), {8'h00, v});
+    if (cpu.last_clocks < aud_wmin) aud_wmin = cpu.last_clocks;
+    if (cpu.last_clocks > aud_wmax) aud_wmax = cpu.last_clocks;
+end endtask
 
 // ---- test bookkeeping --------------------------------------------------------------
 integer errors = 0, test_errors = 0, tests_run = 0, tests_failed = 0;
@@ -955,13 +994,16 @@ initial begin
     cpu.read_word(io_addr(IO_GPIO_OFF));    check_eq(cpu.last_data, 16'h0000, "GPIO is write-only (reads 0)");
     cpu.read_word(24'hF0000C);              check_eq(cpu.last_data, 16'h0000, "former USERIO offset reads 0 (rev 7)");
     check(sd_lines === 6'h3F, "SDIO reset value on the pins (released)");
-    check(ps2_clk === 1'b1 && ps2_dat === 1'b1 && led === 2'b00 && audio === 1'b0, "GPIO reset value on the pins");
+    check(ps2_clk === 1'b1 && ps2_dat === 1'b1 && led === 2'b00, "GPIO reset value on the pins");
     cpu.write_word(io_addr(IO_INTEN_OFF), 16'hFFFF);
     cpu.read_word(io_addr(IO_INTEN_OFF));   check_eq(cpu.last_data, 16'h0000, "INTEN still reads 0 after write");
     check_eq(u2.inten, 4'hF, "INTEN written (4 bits)");
     cpu.write_word(io_addr(IO_INTEN_OFF), 16'h0000);
     cpu.write_word(io_addr(IO_GPIO_OFF), 16'hFFFF);
-    check(led === 2'b11 && audio === 1'b0, "LEDs follow GPIO, audio does not");
+    check(led === 2'b11, "LEDs follow GPIO");
+    aud_expect = 8'h00; aud_next = 8'h00;    // reset value: a pulse of one fast clock in every period
+    aud_pulse(n);
+    check_eq(n, 1, "AUDIO resets to 0 (one-clock pulses); GPIO does not reach the audio pin");
     check_eq(u2.gpio, 8'hFF, "GPIO holds eight bits (MONO 2, HIRES 5, PS2SEL 6, PS2INH 7)");
     cpu.read_word(io_addr(IO_AUDIO_OFF));   check_eq(cpu.last_data, 16'h0000, "AUDIO is write-only (reads 0)");
     cpu.read_word(io_addr(IO_GPIO_OFF));    check_eq(cpu.last_data, 16'h0000, "GPIO reads 0");
@@ -1324,35 +1366,56 @@ initial begin
     end_test;
 
     // ------------------------------------------------------------------ 10b
-    begin_test("AUDIO PDM shifter: 8 bits per line MSB first, repeats without a write, write replaces");
-    // write just after the HSYNC leading edge (as the HSYNC ISR does), then sample the pin in
-    // the middle of each step of STEP slots (8*STEP fast clocks) measured from that edge
-    @(negedge hsync_p); t_hs = $time;
-    cpu.write_word(io_addr(IO_AUDIO_OFF), 16'h00B1);
-    #(2*T_FCLK);
-    check(audio === 1'b1, "bit 7 on the pin right after the write");
-    for (k = 0; k < 8; k = k + 1) begin
-        #(t_hs + (4*STEP + 8*STEP*k)*T_FCLK - $time);
-        aud_got[7-k] = audio;
+    begin_test("AUDIO pulse width: (value + 1) clocks four times a line, a write waits for the count to end");
+    // The monitor above checks every pulse against the value it was told to expect.  Here:
+    // values at both ends and between, held over more than a line without a write.
+    aud_checked = 0;
+    aud_write(8'hB1);
+    for (k = 0; k < 2 * AUDIO_PWM_PERIODS + 1; k = k + 1) aud_pulse(n);
+    check_eq(n, 16'h00B2, "0xB1: pulses of 0xB2 clocks, repeated without a write");
+    aud_write(8'hFF); aud_pulse(n); aud_pulse(n); check_eq(n, 256, "0xFF: the whole count, 256 clocks");
+    aud_write(8'h00); aud_pulse(n); aud_pulse(n); check_eq(n, 1,   "0x00: one clock");
+    aud_write(8'h80); aud_pulse(n); aud_pulse(n); check_eq(n, 129, "0x80: 129 clocks");
+    // four periods to a line, each AUDIO_PWM_PERIOD_SLOTS long, the first count beginning in
+    // slot AUDIO_PWM_FIRST_SLOT
+    @(posedge audstep); t_a0 = $realtime;
+    check_eq(u1.h, AUDIO_PWM_FIRST_SLOT + (u1.h / AUDIO_PWM_PERIOD_SLOTS) * AUDIO_PWM_PERIOD_SLOTS, "a count begins on a period boundary");
+    @(negedge audstep);
+    check(($realtime - t_a0) > 255.5 * T_FCLK && ($realtime - t_a0) < 256.5 * T_FCLK, "AUDSTEP is high for 256 fast clocks");
+    @(posedge audstep);
+    check(($realtime - t_a0) > (8 * AUDIO_PWM_PERIOD_SLOTS - 0.5) * T_FCLK &&
+          ($realtime - t_a0) < (8 * AUDIO_PWM_PERIOD_SLOTS + 0.5) * T_FCLK, "one period is AUDIO_PWM_PERIOD_SLOTS slots");
+    @(negedge hsync_p); #(80 * T_FCLK); n = 0;        // one line, from a point where AUDSTEP does not change
+    repeat (NTSC_H_TOTAL * 8) begin @(posedge fclk); if (audstep & ~aud_step_q) n = n + 1; end
+    check_eq(n, AUDIO_PWM_PERIODS, "periods in one line");
+    // a write that begins while the register counts is not answered until the count is over,
+    // the pulse in progress is not disturbed, and the next one has the new width
+    @(posedge audstep); #(40 * T_FCLK);
+    t_a0 = $realtime;
+    aud_write(8'h40);
+    check(audstep_p === 1'b0, "write begun in the count ends after it");
+    check(($realtime - t_a0) > 200 * T_FCLK, "it waited for the rest of the count");
+    check(cpu.last_status == 0, "and was answered (no timeout)");
+    aud_pulse(n); check_eq(n, 16'h0041, "the next pulse has the new width");
+    // a write in the idle stretch takes the usual time
+    @(negedge audstep); #(16 * T_FCLK);
+    aud_write(8'h23);
+    check(cpu.last_clocks <= 7, "write in the idle stretch is not delayed");
+    aud_pulse(n); check_eq(n, 16'h0024, "and sets the next pulse");
+    // the boundary: writes begun at every fast clock from 80 before a count begins to 16
+    // after.  Each is either let through in time for that count or held to the next; the
+    // monitor checks that no pulse has any other width than the old or the new one's.
+    for (i = 0; i < 96; i = i + 1) begin
+        @(negedge audstep);
+        #((8 * (AUDIO_PWM_PERIOD_SLOTS - AUDIO_PWM_COUNT_SLOTS) - 80 + i) * T_FCLK);
+        aud_write(8'h30 + i);
+        aud_pulse(n); aud_pulse(n);
+        check_eq(n, 16'h0031 + i, "write near the start of a count");
     end
-    check_eq(aud_got, 8'hB1, "line 1: pattern 0xB1 MSB first, one bit per audio step");
-    @(negedge hsync_p); t_hs = $time;                         // no write this line
-    for (k = 0; k < 8; k = k + 1) begin
-        #(t_hs + (4*STEP + 8*STEP*k)*T_FCLK - $time);
-        aud_got[7-k] = audio;
-    end
-    check_eq(aud_got, 8'hB1, "line 2: byte repeats unchanged without a write");
-    @(negedge hsync_p); t_hs = $time;
-    #(t_hs + (4*STEP + 8*STEP*2)*T_FCLK - $time);
-    check(audio === 1'b1, "line 3: bit 5 of 0xB1 before the replacing write");
-    cpu.write_word(io_addr(IO_AUDIO_OFF), 16'h0040);          // mid-line write
-    #(2*T_FCLK);
-    check(audio === 1'b0, "write replaces the register at once (bit 7 of 0x40)");
-    #(t_hs + (4*STEP + 8*STEP*3)*T_FCLK - $time);
-    check(audio === 1'b1, "shifting continues from the new byte (bit 6 of 0x40)");
-    #(t_hs + (4*STEP + 8*STEP*4)*T_FCLK - $time);
-    check(audio === 1'b0, "bit 5 of 0x40");
-    cpu.write_word(io_addr(IO_AUDIO_OFF), 16'h0000);
+    check(aud_checked > 200, "pulses were checked by the monitor");
+    check_eq(aud_bad, 0, "every pulse had the width of the value written, and ended with AUDSTEP");
+    $display("        audio: %0d pulses checked; writes near a count's start took %0d to %0d CPU clocks", aud_checked, aud_wmin, aud_wmax);
+    aud_write(8'h00);
     end_test;
 
     // ------------------------------------------------------------------ 15 (spec rev 7)

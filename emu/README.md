@@ -4,7 +4,7 @@
 peripherals: 1 MB RAM, the 1 MB ROM window (two SST39SF040 flash chips, in-system
 programmable) with the reset overlay, the CPLD2 registers, the soft
 switches, the framebuffer in an SDL2 window (320x240 hue/saturation/luminance bytes, or 640x240 in 16 greys; see "Video" below), the 68681 DUART (channel A is the
-host's stdin/stdout: the BIOS's POST and banner, then whatever a program sends to `/dev/ttya`), the PS/2 keyboard, an SDHC card on the native 4-bit SD bus (spec rev 7), the 8-bit PDM audio shifter (spec rev 5)
+host's stdin/stdout: the BIOS's POST and banner, then whatever a program sends to `/dev/ttya`), the PS/2 keyboard, an SDHC card on the native 4-bit SD bus (spec rev 7), the audio pulse (the AUDIO register, board revision 2)
 and the NMI/reset buttons.
 Addresses, bits and timing constants come from `generated/hw.h` / `generated/emu_map.h`; nothing
 is hard-coded that the spec defines.
@@ -42,7 +42,7 @@ m68k-emu --rom fw/build/flash.img [options]      # or --rom fw/build/rom.bin: BI
   --screenshot FILE   the last frame as a PPM picture at exit, 640x240 (the window shows it at twice that height)
   --no-audio          disable audio                                  --no-stdin       do not read serial RX from stdin
   --audio-wav FILE    write the rendered audio to a 48 kHz 16-bit mono WAV (also with --headless / --fast)
-  --audio-edge-log FILE  log every audio pin edge as 'cycle level' (timing checks)
+  --audio-edge-log FILE  log every audio pin edge as 'time level', the time in fast clocks, two to a CPU clock (timing checks)
 ```
 
 Numbers accept `0x` prefixes. Exit status: 0 normal (frame count reached, window closed,
@@ -205,8 +205,7 @@ function code comes from the zero-cost `M68K_SET_FC_CALLBACK` macro in `m68kconf
   byte in either direction. The reset button (F11) does not power the keyboard down. The
   keyboard is on PS/2 port A. GPIO.PS2SEL and PS2INH and INTSTAT.PS2PORT behave as in CPLD2,
   but nothing is modelled on port B (no mouse yet): its lines are high unless the host drives
-  them. (One small difference from the chips: the audio shifter turns at the start of each
-  of its slots here and half a slot, 140 ns, later there.)
+  them.
 * **SD card** (`sdcard.c`): a card on the native SD bus (not SPI), clocked by the host's
   writes to SDIO.CLK: it samples CMD and DAT0..3 on the rising edge and changes its own outputs
   after the falling edge, so a host that lowers CLK, reads SDIO, then raises CLK sees the card's
@@ -225,27 +224,32 @@ function code comes from the zero-cost `M68K_SET_FC_CALLBACK` macro in `m68kconf
   reaches the image only when every CRC is right (token 010), otherwise token 101. Block
   addressing (SDHC) by default; `--sd-sdsc` makes a byte-addressed SDSC card. `--sd-trace` logs
   every command, state change and block transfer.
-* **Audio** (`io.c`, `audio.c`): the AUDIO register (byte offset 10, write-only) loads an 8-bit
-  rotating shift register whose bit 7 is the audio pin. It rotates left at each line start (the
-  HSYNC leading edge) and then every 24 slots = 96 CPU clocks, 8 slots per line; the slot
-  counter restarts at HSYNC, so the 8th timed rotation never happens and the HSYNC rotation
-  takes its place. A write replaces the register at once (a rotation due in the same cycle is
-  suppressed) and a line without a write repeats the previous byte, as on the CPLD. Note that
-  the byte streams out bit 7 first only if it is written in the first slot (within 96 clocks of
-  HSYNC); a write in slot k leaves the pattern rotated right by k at the next line start, which
-  changes bit order but not density. The shifter is evaluated lazily in time order (rotations
-  are applied up to each write, each line start and the end of each frame) and every change of
-  bit 7 goes to the renderer as a cycle-stamped edge. The renderer runs the board's RC low-pass
+* **Audio** (`io.c`, `audio.c`): the AUDIO register (byte offset 10, write-only) sets the
+  width of the pulse on the audio pin, as CPLD2 does: four audio periods of 57 slots to a
+  line, and in each the pin is high for the last (value + 1) fast clocks of the first 32 slots
+  ("the count"). The periods are placed by `AUDIO_PWM_FIRST_SLOT`: a count begins at the
+  leading edge of HSYNC, which is where the emulator's lines begin. A write that arrives
+  during a count waits for its end, as on the board, where CPLD1 holds DTACK: the CPU is
+  charged the clocks it waits (up to 128) and the value sets the next pulse. The write is
+  taken to arrive when its instruction begins, which is 8 or 12 clocks early for the usual
+  `move.w` to an absolute address. At the end of a headless run a line on stderr says how
+  many writes there were and how many waited ("audio: 175569 writes, 41 waited for a
+  count to end (4266 clocks in all)" is `tune` for 900 frames). The pulses are worked out
+  lazily in time order (up to each write and the end of each frame) and go to the renderer
+  as edges stamped in fast clocks, of which a CPU clock is two, because a pulse can be an
+  odd number of them. The renderer runs the board's RC low-pass
   (`AUDIO_LP_R_OHM` / `AUDIO_LP_C_NF` from the spec, 1 k / 33 nF = 4.8 kHz) over the pin waveform
-  exactly, integrates its output over 240 kHz sub-samples (59 or 60 CPU clocks each, placed so that the
-  rate is exact although the CPU clock is not a multiple of it), low-passes at 20 kHz with a 95-tap
+  exactly, integrates its output over 240 kHz sub-samples (119 or 120 fast clocks each, placed so that the
+  rate is exact although the clock is not a multiple of it), low-passes at 20 kHz with a 95-tap
   windowed-sinc FIR (the anti-alias filter of the sound card the jack would feed) and decimates
-  to 48 kHz mono, then a one-pole high-pass stands in for the DC-blocking capacitor. (Up to
-  2026-10-22 it box-averaged the pin straight into 48 kHz samples, which let the idle
-  tone and the sigma-delta noise above 24 kHz alias into the audio band at about -14 dB:
-  the emulator hissed and whined even at idle, which the board does not.) The result is
+  to 48 kHz mono, then a one-pole high-pass stands in for the DC-blocking capacitor. The pin
+  is high for at most 256 fast clocks in 456, so the filtered level covers 0 to 0.56 of the
+  supply; the renderer's gain puts that on most of the 16-bit range. The result is
   queued to SDL (not with `--headless`) and/or written to `--audio-wav FILE`, which works in every mode and receives
-  every sample from cycle 0. GPIO bit 2 (the rev 4 audio bit) is stored but does nothing.
+  every sample from cycle 0. Measured from the edge log with the BIOS and `sdplay` playing
+  a 1 kHz tone (50 Hz to 7.5 kHz, after the RC): noise 52 dB below full scale at full level
+  and 58 dB below at a hundredth of it, harmonics 39 dB below full scale at full level;
+  silence is a steady pulse train with nothing in the band.
 
 * **Joystick port** (spec rev 11): `joy.c` models the Atari port on the DUART's IP/OP pins.
   `--joy` holds switches (active low on IP0..IP4); a game controller, if SDL finds one when a
@@ -281,10 +285,10 @@ one bus error whose frame carries fault address 0x400000 and access info 0x0015 
 supervisor data), the SD card (native bus, 1-bit) gives CMD0 no response, answers CMD8 with the R7 echo, ACMD41
 twice (ready with CCS on the second poll), CMD2, CMD3 (RCA 0x1234), CMD7 and CMD17, and block 0
 matches, stdout equals the serial log, the end-of-run summary counts 6 bytes
-in with 2 overruns, and the total cycle count is a whole number of frames. The PDM shifter is
-checked from `--audio-edge-log`: after one write of 0xB1 every line produces 4 edges, alternating,
-three of the four gaps per line are exactly 116/232/348 clocks and the one spanning the line start
-is a 1..3 slot run plus the line-start jitter; the `--audio-wav` file has a consistent RIFF header,
+in with 2 overruns, and the total cycle count is a whole number of frames. The audio pulse is
+checked from `--audio-edge-log`: after the write of 0xB1 every line produces 8 edges, alternating,
+with the pin high for exactly 178 fast clocks in every 456, and of the eight writes the ROM
+makes one after another some wait for a count to end; the `--audio-wav` file has a consistent RIFF header,
 48 kHz, 48000 samples per second of CPU clocks, and is not silent.
 
 ## Layout
@@ -293,7 +297,7 @@ is a 1..3 slot run plus the line-start jitter; the `--audio-wav` file has a cons
 |---|---|
 | `main.c` | options, Musashi setup, per-line loop, pacing, SDL events, dumps |
 | `bus.c/h` | decode, RAM/ROM, overlay, BERR frame, side-effect-free peeks, hex dump |
-| `io.c/h` | CPLD2 registers, W1C flags, write-only shadows, PDM audio shifter, IPL, soft-switch latches, `--io-trace` |
+| `io.c/h` | CPLD2 registers, W1C flags, write-only shadows, the audio pulse and the wait of a write during a count, IPL, soft-switch latches, `--io-trace` |
 | `video.c/h` | video timing, live pins, the pixel byte -> ARGB8888 in the three modes, SDL window, `--screenshot` |
 | `duart.c/h` | MC68681 model: channels, FIFOs, ISR/IMR, counter/timer, bit timing |
 | `serial.c/h` | DUART channel A host side: stdout, logs, stdin raw mode, `--serial-type` |

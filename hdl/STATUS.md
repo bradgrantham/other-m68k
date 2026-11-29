@@ -15,10 +15,31 @@ board goes on the branch `rev-c3-bringup`.
   edge checker; a second testbench for CPLD2's video alone.
   `make -C hdl sim` ends in `RESULT: PASS` three times (19 tests, 0 errors, with slow and
   with fast CPU delays; then the video bench; ~80 s).
-* **Real Atmel fits** (`make fit`, `fit.sh`, `pins.py`; tables in README.md): CPLD1 113/128
-  (pass 1, fan-in 36/40, no pin of any kind left) and CPLD2 126/128 (pass 2, fan-in 36/40,
+* **Real Atmel fits** (`make fit`, `fit.sh`, `pins.py`; tables in README.md): CPLD1 115/128
+  (pass 2, fan-in 36/40, no pin of any kind left) and CPLD2 121/128 (pass 2, fan-in 37/40,
   4 I/O spare) with the pin blocks kept. JEDs in `build/fit/`. No SVF files have been made:
   there is no board to take them, and they must not go into a rev C3 board.
+* **Audio as a pulse of variable width (2026-11-28).** The AUDIO register was a rotating
+  pulse-density shifter, eight bits a line; on the rev C3 board that gave noise through the
+  whole range of levels, and a model puts it about 21 dB below full scale on this clock.
+  * CPLD1's AUDSTEP is now a level: high for 32 slots (256 fast clocks) of each of four
+    periods of 57 slots a line, a count beginning in the slot where HSYNC begins. The burst
+    has its own length in the spec (`burst_slots`); it used to end with the first audio step.
+  * CPLD2's AUDIO register counts while AUDSTEP is high and is back at the written value
+    after the 256 counts; the pin is high from the count's wrap to the end of AUDSTEP:
+    (value + 1) clocks. No holding register and no second counter.
+  * CPLD1 does not service a write to AUDIO while AUDSTEP is high, so a write cannot spoil
+    a count; the CPU waits up to 128 clocks. The 25 slots between counts are where the
+    BIOS's line handler makes its write (128 to 228 CPU clocks after HSYNC's leading edge).
+  * CPLD2 126 -> 121 macrocells, CPLD1 113 -> 115, both pin blocks unchanged.
+  * Testbench: test 10b rewritten with a monitor on every pulse; the video bench tries all
+    256 values; the bus master waits up to 200 clocks for DTACK. Five deliberate faults
+    each fail the suite.
+  * AUDSTEP is now sampled by CPLD2 on every fast clock, where it used to matter only at
+    E4. It leaves a flip-flop of CPLD1 and reaches flip-flops of CPLD2 on the same clock:
+    4.5 ns from clock to pin and 6 ns of set-up at a pin by the data-sheet figures in
+    `docs/rev2-plan.md`, about 12 ns more if the fitter put a foldback in the way, against
+    a clock of 34.9 ns. By arithmetic only; nothing has run in a chip.
 * **DUART selects spaced, CPLD1 timing the audio steps and burst, a second PS/2 port
   (2026-11-27).**
   * *DUARTCS* waits until four fast clocks have passed since it was last on, because the
@@ -26,9 +47,9 @@ board goes on the branch `rev-c3-bringup`.
     slow strobes). Tested with three cycles in a row and the strobes at their limits: the
     selects come 117 and 137 ns apart.
   * *AUDSTEP and BURST* are two new outputs of CPLD1, decoded from its slot counter: the
-    slots where CPLD2 turns the audio shifter, and the burst window. CPLD2's own counter,
-    its `aud_first` flag and its compares are gone (six flip-flops). The shifter now turns
-    at E4 of the marked slot; a write lands at E0, so a write and a turn no longer meet.
+    slots where CPLD2 turned the audio shifter (the audio has since become a pulse: above),
+    and the burst window. CPLD2's own counter,
+    its `aud_first` flag and its compares are gone (six flip-flops).
     CPLD1 has no pin left: two address inputs are on its input-only pins.
   * *PS/2 port B* (the mouse) shares CPLD2's receiver with port A. New: GPIO.PS2SEL,
     GPIO.PS2INH, INTSTAT.PS2PORT, pins `ps2b_clk` and `ps2b_dat`. README.md, "Two PS/2
@@ -132,7 +153,7 @@ board goes on the branch `rev-c3-bringup`.
 ## Open for board revision 2
 
 1. **Nothing has been tried in a chip.** The burst, the chroma levels and the colours
-   need a television.
+   need a television; the audio pulse needs ears and a look at the pin.
 2. **The PS/2 clock hold** depends on keyboards accepting a clock that is still low at the
    end of the stop bit. One that does not would send the byte again (doubled keys). The
    fallback is one flip-flop that starts the hold after the clock has risen. It could be
@@ -143,9 +164,10 @@ board goes on the branch `rev-c3-bringup`.
    which the protocol requires and no real mouse has been asked to do here.
 4. **The 68681 may hold DTACK for 100 ns after its select ends** and the 68000 allows
    110 ns after AS: 2.5 ns to spare by the worst figures.
-5. **CPLD2 is at 126 of 128: full.** If the keyboard needs the one-flip-flop fallback for
-   the clock hold (item 2), something has to leave or the pins have to move, so that
-   question should be answered on the rev C3 board before this board's pins are fixed.
+5. **CPLD2 is at 121 of 128** since the audio became a pulse (it was 126 and full). The
+   one-flip-flop fallback for the clock hold (item 2) should now go in, but that has not
+   been tried with the pins fixed; the question is still better answered on the rev C3
+   board (the clock-hold experiment on its branch) before this board's pins are fixed.
 6. **Resistor values are calculated, not tried** (`spec/board.json` `video.dac`), and rest
    on the CPLD's output-high level being 3.9 V: measure a pin before buying parts.
 7. `kicad/board.py` still draws rev C3 and uses the old net names and pin tables.

@@ -15,7 +15,7 @@ the branch `rev-c3-bringup`. The table below is revision 2.
 | ROM | 1 MB window: 2x SST39SF040 flash, word wide; 256 KB BIOS image (in-system programmable, overlaid at address 0 at reset) plus a 768 KB FAT12 volume the BIOS mounts as drive C: |
 | Video | memory-mapped 320x240 framebuffer of hue/saturation/luminance bytes, two pages, and a 640x240 mode of 16 greys in the same memory; composite video made by the glue and a few resistors, with no encoder chip; NTSC |
 | Glue | two ATF1508AS CPLDs ("MMU" and "I/O + shifter"), two 74AHCT245 bus transceivers |
-| I/O | PS/2 keyboard, Atari joystick/paddle port (DE-9 on the DUART's I/O pins), microSD card on a bit-banged 4-bit SD bus, 68681 DUART serial on two FTDI headers (channel A at 38400 8N1 carries the POST and banner, then belongs to programs as `/dev/ttya`; channel B is free), 8-bit PDM audio (one byte per video line shifted out by the CPLD), 2 LEDs, NMI button |
+| I/O | PS/2 keyboard, Atari joystick/paddle port (DE-9 on the DUART's I/O pins), microSD card on a bit-banged 4-bit SD bus, 68681 DUART serial on two FTDI headers (channel A at 38400 8N1 carries the POST and banner, then belongs to programs as `/dev/ttya`; channel B is free), 8-bit audio (one sample per video line, played by the CPLD as a pulse of that width), 2 LEDs, NMI button |
 | Power | USB-C, 5 V |
 
 ## Layout

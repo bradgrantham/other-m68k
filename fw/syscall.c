@@ -339,7 +339,7 @@ int bios_set_audio_cb(void *cb)
     return 0;
 }
 
-/* Spec rev 6: PDM pattern streaming by buffer hand-off (audio.c). The buffers are BIOS
+/* Spec rev 6: audio sample streaming by buffer hand-off (audio.c). The buffers are BIOS
  * memory, so there is nothing to range-check: audio_next/last accept only their own. */
 uint8_t *bios_audio_start(unsigned bufsize)
 {

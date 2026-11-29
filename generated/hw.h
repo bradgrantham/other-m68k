@@ -40,10 +40,13 @@
 #define FLASH_T_SECTOR_ERASE_MS 25
 #define FLASH_T_CHIP_ERASE_MS 100
 
-/* ---- audio output filter (spec "audio"): first-order RC after the PDM pin ---- */
+/* ---- audio output filter (spec "audio"): first-order RC after the audio pin ---- */
 #define AUDIO_LP_R_OHM 1000
 #define AUDIO_LP_C_NF 33
-#define AUDIO_PDM_STEP_SLOTS 29   /* bus slots between rotations of the PDM shifter; the eighth step of a line is cut at HSYNC */
+#define AUDIO_PWM_PERIODS 4       /* pulses per video line */
+#define AUDIO_PWM_PERIOD_SLOTS 57 /* bus slots in one period */
+#define AUDIO_PWM_COUNT_SLOTS 32  /* slots of each period in which the AUDIO register counts (256 fast clocks); a write waits for their end */
+#define AUDIO_PWM_FIRST_SLOT 9    /* slot of the line (0 = first slot of the picture) in which the first count begins */
 
 /* ---- joystick / paddle port on the DUART's IP/OP pins (spec "joystick") ---- */
 #define JOY_IP_UP_BIT 0
@@ -197,10 +200,10 @@
 #define IO_AUDIO_ADDR (IO_BASE + 10)
 #define IO_AUDIO (*(volatile uint16_t *)IO_AUDIO_ADDR)
 #define IO_AUDIO_RESET 0x0000
-#define AUDIO_PATTERN_BIT 0
-#define AUDIO_PATTERN_SHIFT 0
-#define AUDIO_PATTERN_WIDTH 8
-#define AUDIO_PATTERN_MASK 0x00FF
+#define AUDIO_SAMPLE_BIT 0
+#define AUDIO_SAMPLE_SHIFT 0
+#define AUDIO_SAMPLE_WIDTH 8
+#define AUDIO_SAMPLE_MASK 0x00FF
 #define IO_ID_OFFSET 14
 #define IO_ID_ADDR (IO_BASE + 14)
 #define IO_ID (*(volatile uint16_t *)IO_ID_ADDR)

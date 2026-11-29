@@ -1,11 +1,11 @@
-/* audio.h: PDM pattern streaming by buffer hand-off, shared by audio.c (C) and irq_hsync.S
+/* audio.h: audio sample streaming by buffer hand-off, shared by audio.c (C) and irq_hsync.S
  * (asm). Spec rev 6: audio_start / audio_next / audio_last. */
 #ifndef AUDIO_H
 #define AUDIO_H
 
 /* struct audio_state layout (checked by static asserts in audio.c). The buffers come first
  * so that buffer i starts at audio_state + i * AUDIO_BUF_MAX. */
-#define AUD_BUF         0               /* uint8_t buf[AUDIO_NBUF][AUDIO_BUF_MAX]: pattern bytes */
+#define AUD_BUF         0               /* uint8_t buf[AUDIO_NBUF][AUDIO_BUF_MAX]: samples */
 #define AUD_PLAY        1536            /* uint8_t *: next byte to write, 0 when nothing is playing */
 #define AUD_END         1540            /* uint8_t *: end of the playing buffer */
 #define AUD_BUFSIZE     1544            /* uint32_t: bytes played per buffer (1..AUDIO_BUF_MAX) */
@@ -17,7 +17,7 @@
 #define AUD_OWNED       1556            /* uint8_t: buffer handed to the program, or AUD_NONE */
 #define AUD_FIFO_MASK   3
 #define AUD_NONE        0xFF
-#define AUDIO_IDLE_PATTERN 0xAA         /* 50 % density: the silence level (sample 128) */
+#define AUDIO_IDLE_SAMPLE 0x80          /* the silence level: mid-scale */
 
 #ifndef __ASSEMBLER__
 #include <stdint.h>
@@ -41,12 +41,12 @@ struct audio_state {
 };
 extern struct audio_state audio_state;
 
-void     audio_init(void);                /* idle pattern to the shifter, no stream */
+void     audio_init(void);                /* idle level to the AUDIO register, no stream */
 uint8_t *audio_start(unsigned bufsize);   /* bios_audio_start */
 int      audio_buf_range_ok(const void *p, uint32_t len);  /* [p, p+len) inside the BIOS buffers while a stream is open */
 uint8_t *audio_next(const uint8_t *filled, int block);
 int      audio_last(const uint8_t *filled, int block);
-void     audio_stop(void);                /* drop everything, idle pattern (sys_exit, start) */
+void     audio_stop(void);                /* drop everything, idle level (sys_exit, start) */
 int      audio_active(void);              /* a buffer is playing or queued: INTEN.HSYNC wanted */
 void     audio_update_mode(void);         /* pick the fast or the slow level-4 handler (if vector 28 is the BIOS's) */
 void     audio_reset_vector(void);        /* force vector 28 back to a BIOS handler (program exit) */

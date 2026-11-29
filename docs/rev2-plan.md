@@ -5,7 +5,7 @@ board has to fix, what it might add, and what it may cost, with the decisions as
 made. Sections written before a decision still say "nothing decided"; the dated notes in
 them are what holds.
 
-## State of `main` (2026-11-26)
+## State of `main` (2026-11-28)
 
 **`main` is board revision 2 from this date** (Brad: rev C3 "should be branched and tagged,
 so that can go on its own path, probably short, and `main` should become just rev 2"). The
@@ -17,13 +17,13 @@ The conversion goes down the layers in order, and `main` is part-way:
 
 | layer | state |
 |---|---|
-| `spec/board.json`, `tools/gen.py`, `generated/` | **rev 2**: 28.636 MHz and a 14.318 MHz CPU, the hue/saturation/luminance pixel, the 640-wide mode, a 912-clock line, 29-slot audio steps, GPIO.MONO and GPIO.HIRES, PS2DATA holding the keyboard's clock, no PAL (timing table, soft switches, PALJMP and `VIDEO_STD_PAL` are gone) |
-| `emu/` | **rev 2**: colours from a model of an ideal NTSC set (`emu/video.c` says what it assumes), MONO, the 640-wide mode in greys, the audio step, an audio resampler that is exact for a clock that is not a multiple of 48 kHz, `--screenshot`, a keyboard that takes bytes from the host and sends no keys until it has (as Brad's does); its tests pass (101); the GPIO and INTSTAT bits of the second PS/2 port, with nothing on that port yet |
-| `fw/` | **boots and passes its tests** (649 host checks, the constructor test). Console is white on deep blue in the new format; PAL path removed; `delay_us` follows `CPU_CLOCK_HZ`. The keyboard's power-on code is answered (0xED 0x00, bit-banged; `kbd.c`, 2026-11-27). Bytes from PS/2 port B are queued raw (no mouse driver or call yet). Not done: the 640-wide console and the mode switch (design below), the fault screen's colours if any, `fw/README.md` |
-| `sdk/` | **builds; colours not converted.** PAL branches removed, the microsecond division fixed, `sdplay` takes its line rate from the spec. Programs that draw in colour (`plasma`, `bmpview`, `sstv`, `edit`'s highlights) still write RGB332 bytes and show the wrong colours. `tests/sstv` fails on the WAV the target writes (a 15,707 Hz assumption); `tests/edit` and `tests/sdk-ctors` pass |
-| `hdl/` | **rev 2** (2026-11-27): PAL out of CPLD1; the experiment's CPLD2 is `hdl/cpld2_io.v`; the clock net is FCLK; PS/2 parity left to the host; **CPLD1 times the audio steps and the burst and spaces the DUART selects (113 of 128, no pin left); CPLD2 has a second PS/2 port on its one receiver (126 of 128: full)**; both pin blocks from a free placement. The whole-board testbench (19 tests, two sets of CPU delays taken from the manual) checks the luminance and chroma pins, the burst, composite sync, the 640-wide mode, MONO, the PS/2 clock hold, bytes from the host to either port, two ports at once, and DUART cycles in a row. Lint, the three simulations, both fits and the pin check pass. Open items in `hdl/STATUS.md` |
+| `spec/board.json`, `tools/gen.py`, `generated/` | **rev 2**: 28.636 MHz and a 14.318 MHz CPU, the hue/saturation/luminance pixel, the 640-wide mode, a 912-clock line, audio as a pulse of variable width (four periods a line; 2026-11-28), GPIO.MONO and GPIO.HIRES, PS2DATA holding the keyboard's clock, no PAL (timing table, soft switches, PALJMP and `VIDEO_STD_PAL` are gone) |
+| `emu/` | **rev 2**: colours from a model of an ideal NTSC set (`emu/video.c` says what it assumes), MONO, the 640-wide mode in greys, the audio pulse and the wait of a write that arrives during a count, an audio resampler that is exact for a clock that is not a multiple of 48 kHz, `--screenshot`, a keyboard that takes bytes from the host and sends no keys until it has (as Brad's does); its tests pass (100); the GPIO and INTSTAT bits of the second PS/2 port, with nothing on that port yet |
+| `fw/` | **boots and passes its tests** (654 host checks, the constructor test). The audio stream carries samples (idle level 0x80). Console is white on deep blue in the new format; PAL path removed; `delay_us` follows `CPU_CLOCK_HZ`. The keyboard's power-on code is answered (0xED 0x00, bit-banged; `kbd.c`, 2026-11-27). Bytes from PS/2 port B are queued raw (no mouse driver or call yet). Not done: the 640-wide console and the mode switch (design below), the fault screen's colours if any, `fw/README.md` |
+| `sdk/` | **builds; colours not converted.** PAL branches removed, the microsecond division fixed, `sdplay` takes its line rate from the spec. The PDM encoder (`pdm.c`, `pdm.h`) is gone: `tune`, `sdplay`, `sstv` and `abench` hand samples to the stream as they are (2026-11-28). Programs that draw in colour (`plasma`, `bmpview`, `sstv`, `edit`'s highlights) still write RGB332 bytes and show the wrong colours. `tests/sstv` fails on the WAV the target writes (a 15,707 Hz assumption); `tests/edit` and `tests/sdk-ctors` pass |
+| `hdl/` | **rev 2** (2026-11-27): PAL out of CPLD1; the experiment's CPLD2 is `hdl/cpld2_io.v`; the clock net is FCLK; PS/2 parity left to the host; **CPLD1 times the audio periods and the burst, holds a write to AUDIO while the register counts, and spaces the DUART selects (115 of 128, no pin left); CPLD2 has a second PS/2 port on its one receiver and makes the audio pulse (121 of 128)**; both pin blocks from a free placement (2026-11-27) and unchanged since. The whole-board testbench (19 tests, two sets of CPU delays taken from the manual) checks the luminance and chroma pins, the burst, composite sync, the 640-wide mode, MONO, the PS/2 clock hold, bytes from the host to either port, two ports at once, DUART cycles in a row, and every audio pulse. Lint, the three simulations, both fits and the pin check pass. Open items in `hdl/STATUS.md` |
 | BASIC (`../polybasic`) | not touched; the BASIC.ELF on C: is the rev C3 build and runs with the wrong colours |
-| documents | `README.md`, `emu/README.md`, `hdl/README.md`, `hdl/STATUS.md`, `docs/architecture.md` and this file are current. `docs/programmers-guide.md`, `docs/users-guide/`, `fw/README.md`, `sdk/README.md`, `docs/atf15xx.md` (its examples and counts) still describe rev C3 |
+| documents | `README.md`, `emu/README.md`, `hdl/README.md`, `hdl/STATUS.md`, `docs/architecture.md` and this file are current. `docs/programmers-guide.md`, `docs/users-guide/`, `fw/README.md`, `sdk/README.md`, `docs/atf15xx.md` (its examples and counts) still describe rev C3; their sound sections describe the pattern stream and `pdm_encode`, which `main` no longer has (the guide's chapter 8 and its figure of patterns, `sdplay`'s table in chapter 4, the programmer's guide 1.8 and its hardware section on AUDIO) |
 | `kicad/`, `enclosure/` | rev C3. `kicad/board.py` reads `hdl/pins_*.json`, which are now revision 2's (net FCLK, no PALJMP or RGB pins, CPLD2's pins moved), so it does not run until it is converted |
 
 The SD card's slow mode needs no change after all: it clocks identification at about
@@ -324,10 +324,9 @@ interval by the same 16% and changes no schedule.
 * **Video timing** becomes 15,700 Hz and 59.92 Hz with 262 lines (15,707 and 59.95 now),
   the same as the Apple II if memory serves. Sync is 4.75 us; the burst starts 19 cycles
   after its leading edge, which is the standard's figure.
-* **Audio:** one byte per line still, at 15,700 Hz. The eight steps of a line are seven of
-  29 slots and one of 25 (seven of 24 and one of 23 today), so the last bit of a pattern
-  weighs 11% of the line where the others weigh 12.7%. `pdm_encode` assumes equal weights;
-  the error is small and can be put in its table.
+* **Audio:** one byte per line still, at 15,700 Hz. (As first converted: eight steps a
+  line, seven of 29 slots and one of 25. Since 2026-11-28 the byte is a sample and the pin
+  carries a pulse of that width: "Audio: a pulse of variable width" below.)
 * **Software that assumes 12 MHz in a number of its own** (the rest follows
   `CPU_CLOCK_HZ` and the line constants from the spec): `delay_loops` and `delay_us`
   (18 clocks a loop, "2/3 of a loop per microsecond"), which would run 16% short; the SD
@@ -405,7 +404,7 @@ arithmetic on the slot edges; none of this is built.
 | BASIC (`../polybasic`) | colour numbers and any statement that takes one |
 | the user's guide | every captured screen (the colours change), the colour chapter, timings and rates quoted, the board tour and pinouts, the quick-reference card |
 | other documents | `docs/architecture.md` (clock, margins, video, emulator model), `docs/programmers-guide.md`, `fw/README.md`, `sdk/README.md`, `emu/README.md`, `hdl/README.md` |
-| `kicad/`, `enclosure/` | the oscillator; the CPU part; the AD724, its crystal and its RGB resistors out; the luminance, chroma and sync resistors and the output transistor in; S-video from the same signals; the items of section 1; the audio input if it is taken; BOM and order files |
+| `kicad/`, `enclosure/` | the audio divider's lower resistor, 2.2 k to 4.7 k; the oscillator; the CPU part; the AD724, its crystal and its RGB resistors out; the luminance, chroma and sync resistors and the output transistor in; S-video from the same signals; the items of section 1; the audio input if it is taken; BOM and order files |
 
 The order that keeps every step testable: spec and generator, then the emulator (so there
 is a screen to look at), then the BIOS console, then the SDK and the programs, then the
@@ -673,8 +672,8 @@ guide. The glue logic is ahead of all of them now.
   * Final fits: **CPLD1 113 of 128** (pass 1, fan-in 36, every pin used including both
     input-only pins), **CPLD2 126 of 128** (pass 2 with its pins fixed, fan-in 36, four
     I/O spare). CPLD2 is full; the hold fallback would not go in as things are.
-  * The emulator still turns the audio shifter at the start of a marked slot; the chips
-    do it half a slot (140 ns) later. Not audible; noted so nobody hunts for it.
+  * (The audio shifter this left in CPLD2 became a pulse generator on 2026-11-28, which
+    took CPLD2 to 121 and CPLD1 to 115: "Audio: a pulse of variable width".)
   * Not done: a mouse. The BIOS queues port B's bytes raw, the emulator has nothing on
     port B, there is no driver, no system call, and the mouse must be sent 0xF4 before it
     says anything (the BIOS can send, to the keyboard; the sender needs a port argument).
@@ -871,6 +870,89 @@ does not; the converter form only if a real PS/2 keyboard has to keep working. F
 and pins for digital video with the firmware to follow; audio unchanged. Any of these drops
 the USB-serial bridge chip and the RS-232 port from the serial section above.
 
+### Audio: a pulse of variable width (2026-11-28)
+
+**Why.** On the rev C3 board, sound files played with `sdplay` had noise at every volume
+(Brad, 2026-11-28). The implementation was not at fault. The output was eight bits a line
+from a first-order sigma-delta encoder, and that scheme's noise in the audio band does not
+depend on the signal: measured from the emulator's edge log and from a model, 23 to 25 dB
+below full scale on rev C3 between 50 Hz and 7.5 kHz, and 21 dB on revision 2's line,
+whose eighth step is shorter than the others. A better encoder on the host does not help
+enough (a second-order one gains nothing, because a write lands part-way through the line
+and splits the byte; one that knows the layout gains 10 dB below 3 kHz and nothing above).
+Rev C3 is left as it is.
+
+**What it is now.** Pulse-width modulation: the pin is high for a time that is the sample.
+
+* The line is four periods of 57 slots: 456 fast clocks each, 62.8 kHz.
+* For the first 32 slots of a period, 256 fast clocks, CPLD1 holds AUDSTEP high. While it
+  is high CPLD2's AUDIO register counts up on every fast clock, so it goes once round and
+  holds the written value again. The pin goes high when the count passes 0xFF and low when
+  AUDSTEP falls: (value + 1) fast clocks, a 35 ns step, at the end of the count.
+* So the register is its own counter. There is no period counter and no second register
+  in CPLD2. Eight bits of resolution come from where the edge is placed, not from how many
+  periods there are, which is why four periods a line are enough.
+* A write during a count would leave the register wrong for good. Brad's suggestion was
+  to make the 68000 wait for the end of a pulse instead of spending macrocells on a holding
+  register. The wait is done by CPLD1: it does not service a write to AUDIO (no DTACK)
+  while AUDSTEP is high, so the write completes in the 25 slots between two counts. The
+  CPU stands still for up to 128 clocks with its bus cycle open; nothing else is affected.
+  The first form tried had the level of AUDSTEP in a spare INTSTAT bit for the line
+  handler to poll. Holding DTACK costs the same in the fit, needs no polling code (22
+  clocks a pass), costs nothing when the write comes between counts, and cannot be got
+  wrong by a program that writes AUDIO itself.
+* A count begins in the slot where HSYNC begins, so writes go straight through from 128 to
+  228 CPU clocks after HSYNC's leading edge. The BIOS's handler reaches its write 128
+  clocks after the interrupt is taken. In the emulator 41 writes of 175,569 waited while
+  `tune` played (the handler was late behind a long instruction), 4,266 clocks in all.
+
+**Measured.**
+
+| | pulse-density, as it was | pulse width |
+|---|---|---|
+| CPLD2 macrocells | 126 of 128 | 121 |
+| CPLD1 macrocells | 113 of 128 | 115 |
+| pins, and wires between the chips | | unchanged (AUDSTEP became a level) |
+| noise, 50 Hz to 7.5 kHz, full-scale 1 kHz tone (model) | 21 dB below full scale | 53 dB below |
+| the same, tone 20 dB down / 40 dB down | 20 / 28 dB below full scale | 52 / 58 |
+| harmonics, full-scale tone / 20 dB down | (under the noise) | 38 / 64 dB below full scale |
+| the BIOS and `sdplay` in the emulator, from the edge log | | noise 52 / 53 / 58 dB below full scale at the three levels, harmonics 39 |
+| CPU left to `sdplay` playing 8-bit samples | 57% (rev C3, encoding with `pdm_encode`) | 79% (nothing to encode) |
+
+The model is the ideal pin waveform through the 1 k and 33 nF; the noise figures leave
+out the harmonics, which are the distortion any pulse placed at one end of its period has
+(it falls with level, and a full-scale 1 kHz tone is the worst case tried). `abench` in the
+emulator: the BIOS stream costs 240 of the 912 clocks in a line, an assembler callback 392,
+a C callback 454.
+
+**What it costs and what is open.**
+
+* The pin is high for at most 256 clocks of 456, so full scale after the filter is 2.8 V
+  peak to peak where the shifter gave 5 V. **The divider's lower resistor becomes 4.7 k
+  (it is 2.2 k on rev C3) to keep the level at the jack (Brad, 2026-11-28):** 2.8 V through
+  10 k : 4.7 k is 0.90 V peak to peak, as 5 V through 10 k : 2.2 k was. The source
+  resistance at the jack rises from 1.8 k to 3.2 k. In the spec; `kicad/` is still rev C3
+  and takes the value when it is converted.
+* A callback installed with `set_audio_cb` has to make its write before its other work,
+  or the write misses the stretch between counts and waits about 110 clocks every line.
+  `abench`'s callbacks were changed to write the sample worked out on the line before.
+* The carrier is 62.8 kHz, the same frequency as the old idle tone, and at about the same
+  level after the filter.
+* Six periods a line (38 slots, 94 kHz, pulse up to 84% of the period) also divide the
+  line and measure the same in the band, and the hold would make them possible. The
+  stretch between counts would be 24 CPU clocks, too short to aim the handler at, so most
+  writes would wait, 64 clocks on average when they do. Not taken.
+* Nothing has run in a chip. AUDSTEP is now sampled by CPLD2 on every fast clock; by the
+  data-sheet figures above the path takes 10.5 ns, or about 22 with a foldback, of 34.9.
+* Downstream, done: spec, generator, both CPLDs and the testbench (five deliberate faults
+  each fail it), emulator and its test, BIOS (samples, idle level 0x80), SDK (`pdm.c` and
+  `pdm.h` removed; `tune`, `sdplay`, `sstv`, `abench`), architecture, HDL and emulator
+  documents. `sdplay FILE` now plays 8-bit samples at the line rate; `-pcm` is accepted and
+  does nothing, so the command lines in the user's guide still work. Not done: the sound
+  sections of the programmer's guide, the user's guide (chapter 8 and its figure, the
+  `sdplay` table in chapter 4, the quick-reference card), `fw/README.md` and
+  `sdk/README.md`, which still describe patterns.
+
 ### Audio input ("tape in") (brief of 2026-11-26)
 
 The brief is `docs/tape-in-brief.md`, kept as written. In short: a 3.5 mm input jack, a
@@ -881,6 +963,12 @@ Eight decisions per line make each stored byte a playback pattern for the existi
 stream, at 15.7 KB per second. The brief asks for proof in the emulator before any board
 change. It suits the board of old chips: no CPLD pin, no macrocell, and the same idea as the
 Apple II's cassette input.
+
+**The brief was written for the pulse-density output, which `main` no longer has
+(2026-11-28).** "With the pulse-width output" at the end of this section says what the
+idea becomes. The points below are kept as they were found; those about the jack, IP5, the
+threshold, the paddles and the monitor still hold, and those about loop timing, quality
+and the form inside CPLD2 describe the old output.
 
 What has been checked so far, against the brief's questions:
 
@@ -948,12 +1036,76 @@ What has been checked so far, against the brief's questions:
   the HSYNC callback, needs no masked loop and has exact timing. On a scratch fit it costs
   **six macrocells** and a pin (118 to 124 with the PS/2 change and the 640 mode in). That
   does not fit beside the chroma logic unless the room comes from somewhere else.
-* **What it depends on in rev 2.** The PDM output has to stay: if the shifter were traded
-  for a latch and a resistor ladder to free macrocells ("Room in CPLD2"), this becomes a
-  tracking converter through an 8-bit DAC, which is better and is different software. The
-  new clock changes the numbers, not the idea: 228 slots per line do not divide by eight
-  (28.5 slots a step), so the step schedule has to be chosen, and a step is about 114 CPU
-  clocks at 14.318 MHz in the same 8 us, which gives the loop more room.
+* **What it depends on in rev 2.** (Written 2026-11-26:) the PDM output has to stay; if
+  the shifter were traded for something that takes a level, "this becomes a tracking
+  converter through an 8-bit DAC, which is better and is different software". That trade
+  has now been made, for the sake of the output.
+
+**With the pulse-width output (2026-11-28).** The parts on the board are the same: the
+jack, the capacitor, the input and feedback resistors to a summing node, the comparator
+into IP5, feedback taken from the output filter node. Three things the brief relied on
+are gone. AUDIO takes a level, not a bit. A write acts at the next pulse, of which there
+are four a line, where the shifter obeyed at once and allowed eight decisions a line. And
+the stored bytes are not playback patterns.
+
+* **What it becomes.** A tracking converter. The comparator says whether the input is
+  above or below the filter node, the loop moves the 8-bit level to follow, and the levels
+  it wrote are the recording.
+* **Better: the recording is samples.** One byte a line, unsigned, 128 for silence, which
+  is what the audio stream plays and what `sdplay` reads. The conversion step of
+  2026-11-26, needed "in any case", is gone, and so is the difference between the two
+  forms of integrator. A recording can be saved, edited and played with nothing between.
+* **Better: the range of levels.** The old form recorded nothing below 0.3 V peak. A
+  loop that moves a level in small steps follows small signals too (figures below).
+* **Better: the timing looks after itself.** Because CPLD1 holds a write to AUDIO until
+  the register has finished counting, a loop that makes one write per period is in step
+  with the pulses without counting clocks or looking for HSYNC, and its read of the
+  comparator falls at the same point of every period, give or take the 68681's own DTACK
+  timing (about four CPU clocks, from memory of its data sheet; to measure). The 228-slot line that would not divide by eight is no
+  longer a question: it divides by four.
+* **Levels.** Full scale at the filter node is 2.8 V peak to peak. With equal input and
+  feedback resistors a line-level input of 1.41 V peak just fills it.
+* **Harder: the filter is now a lag in the loop** and not the loop's integrator. Its time
+  constant is 33 us and a period is 15.9 us, so the node has moved only 38% of the way to
+  a new level when the next decision is due, and it carries about 0.5 V peak to peak of
+  ripple at 62.8 kHz. A loop that only steps the level up or down hunts: in a model its
+  signal-to-noise ratio is 20 dB at best (1 kHz, 20 dB down), and one level a period is
+  too slow for a full-level tone above about 80 Hz. The loop
+  has to carry a model of the node (each period: the old value times 5/8, which is two
+  shifts and an add, plus a table entry for the pulse just written) and choose the level
+  that puts the node where it believes the input is. Whether that fits in the 228 CPU
+  clocks of a period, with the DUART read and the write, has been neither counted nor
+  tried.
+* **Quality, from a model** (ideal comparator; the filter and the pulses exact; the read
+  of the comparator uncertain by 8 fast clocks either way; a step that doubles after two
+  decisions the same way and halves on a change, 0.5 to 24 levels; one sample a line as
+  the mean of the four estimates; the script is a few lines of Python and not in the
+  repo). Signal-to-noise ratio, 50 Hz to 7.5 kHz, distortion counted as noise:
+
+  | input level | 300 Hz | 1 kHz | 3 kHz |
+  |---|---|---|---|
+  | full (1.26 V peak) | 32 dB | 21 dB | 14 dB |
+  | 10 dB down | 29 | 21 | 10 |
+  | 20 dB down | 23 | 19 | 9 |
+  | 30 dB down | 14 | 13 | 9 |
+  | 40 dB down | 4 | 4 | 3 |
+
+  With the resistor and capacitor 10% off the values the loop assumes, the same within
+  3 dB. For comparison, the brief's form at eight decisions a line: 24 to 30 dB at full
+  level, 8 to 23 dB at 10 dB down, nothing below that. So about the same at full level up
+  to 1 kHz, worse above it (four decisions a line limit how fast the level can move), and
+  a useful range of 30 dB of level where there was 10. The floor under small signals, 44 dB
+  below full scale, is the uncertain moment of the read working on the ripple: with 4 fast
+  clocks either way it is 49 dB, with an exact read 58 dB. Above 20 dB down the read makes
+  little difference (19 to 22 dB at 1 kHz); there the limit is the four decisions a line.
+* **What the change opens.** CPLD2 has seven macrocells and four pins free where it had
+  two cells. The comparator could come to a CPLD2 pin and be read as an INTSTAT bit, at an
+  exact clock and without a DUART cycle. The chip could also do the tracking itself: add
+  or subtract a step at the end of each count according to the comparator, with the CPU
+  reading the level once a line from the HSYNC callback and no masked loop at all; that
+  needs the register to be readable and a pin. Neither has been tried in a fit. The
+  record mode measured on 2026-11-24 (six macrocells) was for the shifter and does not
+  carry over.
 
 Not done: the emulator model, the SDK routines and test program, resistor values
 (question 3). The board would gain a jack, a capacitor, three or four resistors and

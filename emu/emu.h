@@ -46,6 +46,7 @@ extern struct emu_opts opts;
 /* Emulated time in CPU clocks since power-up (valid inside memory handlers
  * too: it is the start time of the instruction currently executing). */
 uint64_t emu_cycles(void);
+void emu_stall(int clocks);         /* the bus cycle in progress waits this many CPU clocks */
 
 /* Ask the main loop to stop after the current instruction/line; the exit
  * code is used by the process.  Safe to call from memory handlers. */

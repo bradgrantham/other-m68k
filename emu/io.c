@@ -10,14 +10,15 @@
  * the AND of the host's drive and the card's (sdcard.c).  Offset 12 (the old USERIO)
  * has no register.
  *
- * AUDIO (spec rev 5) loads an 8-bit rotating shift register whose bit 7 is the
- * audio pin.  CPLD2 rotates it left at the HSYNC leading edge and then every 24
- * bus slots (PDM_BIT_CLOCKS CPU clocks); the counter restarts at HSYNC, so the
- * 8th timed rotation never happens and the HSYNC rotation takes its place.  A
- * write replaces the register at once and suppresses a rotation at the same
- * cycle.  The shifter is evaluated lazily: rotations are applied in time order
- * up to each write and up to each line start / frame end, emitting an edge to
- * the audio renderer whenever bit 7 changes.
+ * AUDIO sets the width of the pulse on the audio pin (board revision 2).  CPLD1
+ * marks AUDIO_PWM_PERIODS periods in every line; in the first AUDIO_PWM_COUNT_SLOTS
+ * slots of each (256 fast clocks, "the count") the register counts once round, and
+ * the pin is high for the last (value + 1) fast clocks of the count.  A write that
+ * arrives during a count waits for its end (CPLD1 holds DTACK): here the CPU is
+ * charged the clocks it waits and the value is taken at the end of the count, so it
+ * sets the next pulse.  The pulses are worked out lazily, in time order, up to each
+ * write and each frame end, and given to the audio renderer as edges stamped in
+ * fast clocks.
  */
 #include <stdio.h>
 #include <string.h>
@@ -56,12 +57,20 @@ static int pending_page;
 #define HOST_B_CLK(g) (((g) & GPIO_PS2SEL) ? ((g) & GPIO_PS2CLK) != 0 : !((g) & GPIO_PS2INH))
 #define HOST_B_DAT(g) (!((g) & GPIO_PS2SEL) || ((g) & GPIO_PS2DAT))
 
-/* PDM audio shifter */
-#define PDM_BIT_CLOCKS (AUDIO_PDM_STEP_SLOTS * SLOT_CPU_CLOCKS)   /* CPU clocks per bit, 8 bits per line (the last is cut at HSYNC) */
-static uint8_t  pdm_reg;
-static uint64_t pdm_line;       /* start cycle of the current line (HSYNC leading edge) */
-static int      pdm_k;          /* timed rotations applied so far in this line (0..7) */
-static int      pdm_valid;      /* a line start has been seen */
+/* audio pulse.  A line begins, for the emulator, at the leading edge of HSYNC, and a line is
+ * a whole number of periods, so every count begins PWM_PHASE CPU clocks after a multiple of
+ * PWM_PERIOD from the first line start. */
+#define FAST_PER_CPU   ((unsigned)(OSC_HZ / CPU_CLOCK_HZ))
+#define PWM_PERIOD     ((uint64_t)AUDIO_PWM_PERIOD_SLOTS * SLOT_CPU_CLOCKS)
+#define PWM_COUNT      ((uint64_t)AUDIO_PWM_COUNT_SLOTS * SLOT_CPU_CLOCKS)
+#define HSYNC_SLOT     ((VIDEO_NTSC_H_ACTIVE + VIDEO_NTSC_H_FRONT) / SLOT_CPU_CLOCKS)
+#define PWM_PHASE      ((uint64_t)((AUDIO_PWM_FIRST_SLOT + 4 * AUDIO_PWM_PERIOD_SLOTS - HSYNC_SLOT % AUDIO_PWM_PERIOD_SLOTS) \
+                                   % AUDIO_PWM_PERIOD_SLOTS) * SLOT_CPU_CLOCKS)
+static uint8_t  pwm_reg;
+static uint64_t pwm_next;       /* start of the first count whose pulse has not been given out */
+static int      pwm_valid;      /* a line start has been seen */
+static uint64_t pwm_waited;     /* CPU clocks writes to AUDIO spent waiting for a count to end */
+static uint64_t pwm_writes, pwm_held;
 
 static void io_trace(const char *what, uint32_t offset, uint16_t val)
 {
@@ -79,9 +88,8 @@ void io_reset(void)
     ps2data = 0;
     pending_page = 0;
     cur_ipl = -1;
-    pdm_reg = 0;
-    pdm_k = 0;
-    pdm_valid = 0;
+    pwm_reg = 0;
+    pwm_valid = 0;
     sd_bus(sdio);
     io_update_ipl();
 }
@@ -236,54 +244,53 @@ static void gpio_write(uint16_t val)
     gpio = val;
 }
 
-/* ---- PDM audio shifter ----------------------------------------------------- */
+/* ---- audio pulse ------------------------------------------------------------ */
 
-static void pdm_rotate(uint64_t t)
+/* Give out the pulses of every count that begins before `until`. */
+void io_audio_advance(uint64_t until)
 {
-    uint8_t n = (uint8_t)((pdm_reg << 1) | (pdm_reg >> 7));
-    if ((n ^ pdm_reg) & 0x80)
-        audio_edge(t, (n >> 7) & 1);
-    pdm_reg = n;
-}
-
-/* Apply the timed rotations that fall strictly before `until`. */
-void io_pdm_advance(uint64_t until)
-{
-    if (!pdm_valid)
+    if (!pwm_valid)
         return;
-    while (pdm_k < 7) {
-        uint64_t t = pdm_line + (uint64_t)(pdm_k + 1) * PDM_BIT_CLOCKS;
-        if (t >= until)
-            break;
-        pdm_rotate(t);
-        pdm_k++;
+    while (pwm_next < until) {
+        uint64_t end = (pwm_next + PWM_COUNT) * FAST_PER_CPU;       /* in fast clocks */
+        audio_edge(end - ((uint64_t)pwm_reg + 1), 1);
+        audio_edge(end, 0);
+        pwm_next += PWM_PERIOD;
     }
 }
 
-void io_pdm_line_start(uint64_t cycle)
+void io_audio_line_start(uint64_t cycle)
 {
-    io_pdm_advance(cycle);          /* whatever the previous line still owed */
-    pdm_line = cycle;
-    pdm_k = 0;
-    pdm_valid = 1;
-    pdm_rotate(cycle);              /* the HSYNC-edge rotation */
+    if (pwm_valid)
+        return;
+    pwm_next = cycle + PWM_PHASE;
+    pwm_valid = 1;
 }
 
-static void pdm_write(uint8_t val)
+static void audio_write(uint8_t val)
 {
     uint64_t now = emu_cycles();
-    io_pdm_advance(now);
-    /* a rotation due at exactly this cycle is suppressed by the write */
-    while (pdm_valid && pdm_k < 7 && pdm_line + (uint64_t)(pdm_k + 1) * PDM_BIT_CLOCKS == now)
-        pdm_k++;
-    if ((val ^ pdm_reg) & 0x80)
-        audio_edge(now, (val >> 7) & 1);
-    pdm_reg = val;
+    pwm_writes++;
+    if (pwm_valid) {
+        io_audio_advance(now + 1);                  /* a count that begins at this clock has begun */
+        uint64_t count_end = pwm_next - PWM_PERIOD + PWM_COUNT;     /* of the latest count begun */
+        if (now < count_end) {
+            emu_stall((int)(count_end - now));      /* DTACK held until the count is over */
+            pwm_waited += count_end - now;
+            pwm_held++;
+        }
+    }
+    pwm_reg = val;
 }
 
-uint8_t io_pdm_reg(void)
+uint8_t io_audio_reg(void)
 {
-    return pdm_reg;
+    return pwm_reg;
+}
+
+void io_audio_stats(uint64_t *writes, uint64_t *held, uint64_t *waited)
+{
+    *writes = pwm_writes; *held = pwm_held; *waited = pwm_waited;
 }
 
 void io_write16(uint32_t offset, uint16_t val, int lanes)
@@ -312,7 +319,7 @@ void io_write16(uint32_t offset, uint16_t val, int lanes)
     case IO_PS2DATA_OFFSET:
         break;                      /* read only */
     case IO_AUDIO_OFFSET:
-        pdm_write((uint8_t)lane_merge(pdm_reg, val, lanes));
+        audio_write((uint8_t)lane_merge(pwm_reg, val, lanes));
         break;
     case IO_ID_OFFSET:
         break;                      /* read only */

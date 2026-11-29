@@ -29,10 +29,10 @@ done
 [ "$sizes" = ".preinit_array=1 .init_array=3 .fini_array=2 " ] && pass "tables in ctors.elf ($sizes)" || fail "tables in ctors.elf ($sizes)"
 
 # the SDK headers from C++: they compile, and what they declare has C linkage (unmangled names)
-printf '#include "syscalls.h"\n#include "pdm.h"\n#include "bmp.h"\n#include "sstv.h"\nint use(struct bmp *b) { pdm_reset(); bmp_open(b, "X.BMP"); return (int)sys_ticks() + sstv_mode_lines(SSTV_ROBOT36); }\n' > $B/hdr.cpp
+printf '#include "syscalls.h"\n#include "bmp.h"\n#include "sstv.h"\nint use(struct bmp *b) { bmp_open(b, "X.BMP"); return (int)sys_ticks() + sstv_mode_lines(SSTV_ROBOT36); }\n' > $B/hdr.cpp
 if $XTOOLS/m68k-unknown-elf-g++ -m68000 -Os -Wall -Wextra -Werror -fno-exceptions -fno-rtti -I$TOP/generated -I$TOP/sdk -c -o $B/hdr.o $B/hdr.cpp 2> $B/hdr.log &&
-   [ "$($XTOOLS/m68k-unknown-elf-nm -u $B/hdr.o | awk '{ print $2 }' | sort | tr '\n' ' ')" = "bmp_open pdm_reset sstv_mode_lines sys_ticks " ]
-then pass "syscalls.h, pdm.h, bmp.h and sstv.h from C++"; else cat $B/hdr.log; $XTOOLS/m68k-unknown-elf-nm -u $B/hdr.o; fail "SDK headers from C++"; fi
+   [ "$($XTOOLS/m68k-unknown-elf-nm -u $B/hdr.o | awk '{ print $2 }' | sort | tr '\n' ' ')" = "bmp_open sstv_mode_lines sys_ticks " ]
+then pass "syscalls.h, bmp.h and sstv.h from C++"; else cat $B/hdr.log; $XTOOLS/m68k-unknown-elf-nm -u $B/hdr.o; fail "SDK headers from C++"; fi
 
 $XTOOLS/m68k-unknown-elf-strip -o $B/CTORS.ELF $ELF &&
 sh $TOP/tools/mkflashvol.sh $B/c.img $B/CTORS.ELF > $B/mkvol.log 2>&1 &&
