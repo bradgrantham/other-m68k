@@ -22,6 +22,8 @@ void host_inten_update(void)
 }
 void host_vector_set(int slow) { vector_slow = (unsigned)slow; }
 void host_audio_wait(void) { waits++; audio_isr_service(); }
+static uint16_t audctl = 0xFFFF; static unsigned audctl_n;
+void host_audctl_out(uint16_t v) { audctl = v; audctl_n++; }
 
 static int is_buf(const uint8_t *p)
 {
@@ -169,4 +171,25 @@ void test_audio(void)
     CHECK(!audio_buf_range_ok(b0, (uint32_t)-1));
     audio_stop();
     CHECK(!audio_buf_range_ok(b0, 1));
+
+    /* recording (board revision 2): AUDCTL.REC follows audio_rec, which returns what it was */
+    audctl_n = 0;
+    CHECK_EQ(audio_rec(-1), 0);  CHECK_EQ(audctl_n, 0);                  /* asking writes nothing */
+    CHECK_EQ(audio_rec(1), 0);   CHECK_EQ(audctl, AUDCTL_REC);
+    CHECK_EQ(audio_rec(-1), 1);
+    CHECK_EQ(audio_rec(5), 1);   CHECK_EQ(audctl, AUDCTL_REC);           /* any positive value is on */
+    out_n = 0;
+    CHECK_EQ(audio_rec(0), 1);   CHECK_EQ(audctl, 0);
+    CHECK_EQ(out_n, 1); CHECK_EQ(out[0], AUDIO_IDLE_SAMPLE);             /* the register goes back to silence */
+    /* not while a stream is open, in either direction */
+    CHECK(audio_start(256) != 0);
+    audctl_n = 0;
+    CHECK_EQ(audio_rec(1), E_INVAL); CHECK_EQ(audio_rec(-1), 0); CHECK_EQ(audctl_n, 0);
+    audio_stop();
+    /* a stream's start and the program's end both turn recording off */
+    CHECK_EQ(audio_rec(1), 0);
+    CHECK(audio_start(256) != 0); CHECK_EQ(audctl, 0); CHECK_EQ(audio_rec(-1), 0);
+    audio_stop();
+    CHECK_EQ(audio_rec(1), 0);
+    audio_stop(); CHECK_EQ(audctl, 0); CHECK_EQ(audio_rec(-1), 0);
 }

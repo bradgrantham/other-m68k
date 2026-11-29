@@ -32,6 +32,7 @@
 #include "duart.h"
 #include "sdcard.h"
 #include "audio.h"
+#include "audioin.h"
 #include "ps2.h"
 
 static uint16_t flags;          /* INTSTAT bits that are flags */
@@ -71,6 +72,13 @@ static uint64_t pwm_next;       /* start of the first count whose pulse has not 
 static int      pwm_valid;      /* a line start has been seen */
 static uint64_t pwm_waited;     /* CPU clocks writes to AUDIO spent waiting for a count to end */
 static uint64_t pwm_writes, pwm_held;
+/* Recording (AUDCTL.REC): no pulses; once a line, in the count that begins with HSYNC, the
+ * register counts from the clock after the ramp's release until the comparator trips.
+ * pwm_reg is the register before the conversion in hand; a read adds what has been counted. */
+static int      rec;
+static uint64_t conv_release;   /* fast clock at which the ramp of the conversion in hand was released */
+static int      conv_count;     /* what that conversion will have counted */
+static uint64_t conversions;
 
 static void io_trace(const char *what, uint32_t offset, uint16_t val)
 {
@@ -90,6 +98,7 @@ void io_reset(void)
     cur_ipl = -1;
     pwm_reg = 0;
     pwm_valid = 0;
+    rec = 0; conv_count = 0;
     sd_bus(sdio);
     io_update_ipl();
 }
@@ -204,7 +213,7 @@ uint16_t io_peek16(uint32_t offset)
     case IO_INTEN_OFFSET:   return 0;                   /* write-only */
     case IO_SDIO_OFFSET:    return (uint16_t)(sdio & sd_lines());  /* line levels */
     case IO_GPIO_OFFSET:    return 0;                   /* write-only */
-    case IO_AUDIO_OFFSET:   return 0;                   /* write-only */
+    case IO_AUDIO_OFFSET:   return io_audio_reg();      /* the register as it stands */
     case IO_PS2DATA_OFFSET: return ps2data;
     case IO_ID_OFFSET:      return IO_ID_RESET;
     default:                return 0;                   /* unassigned: no register */
@@ -253,14 +262,23 @@ void io_audio_advance(uint64_t until)
         return;
     while (pwm_next < until) {
         uint64_t end = (pwm_next + PWM_COUNT) * FAST_PER_CPU;       /* in fast clocks */
-        audio_edge(end - ((uint64_t)pwm_reg + 1), 1);
-        audio_edge(end, 0);
+        if (!rec) {                                                 /* the pin stays low while recording */
+            audio_edge(end - ((uint64_t)pwm_reg + 1), 1);
+            audio_edge(end, 0);
+        }
         pwm_next += PWM_PERIOD;
     }
 }
 
 void io_audio_line_start(uint64_t cycle)
 {
+    if (rec) {                                      /* the conversion of this line */
+        io_audio_advance(cycle);
+        pwm_reg = (uint8_t)(pwm_reg + conv_count);  /* the last one is long over */
+        conv_release = cycle * FAST_PER_CPU + 1;    /* CPLD2 lets go one clock after it sees HSYNC begin */
+        conv_count = audioin_convert(conv_release);
+        conversions++;
+    }
     if (pwm_valid)
         return;
     pwm_next = cycle + PWM_PHASE;
@@ -281,11 +299,38 @@ static void audio_write(uint8_t val)
         }
     }
     pwm_reg = val;
+    conv_count = 0;                                 /* a write is held until the count is over, then sets the register */
 }
 
+/* The register as a read finds it.  Playing, that is the value written (a read during a
+ * count would find it part-way round; not modelled).  Recording, it is the register before
+ * this line's conversion plus the clocks counted so far. */
 uint8_t io_audio_reg(void)
 {
-    return pwm_reg;
+    if (!rec || !conv_count)
+        return pwm_reg;
+    uint64_t now = emu_cycles() * FAST_PER_CPU;
+    uint64_t done = now > conv_release ? now - conv_release : 0;
+    return (uint8_t)(pwm_reg + (done < (uint64_t)conv_count ? (int)done : conv_count));
+}
+
+uint64_t io_audio_conversions(void)
+{
+    return conversions;
+}
+
+static void audctl_write(uint16_t val)
+{
+    int on = (val & AUDCTL_REC) != 0;
+    if (on == rec)
+        return;
+    io_audio_advance(emu_cycles() + 1);             /* pulses up to now are as they were */
+    if (on)
+        audioin_start(emu_cycles() * FAST_PER_CPU); /* the sound file plays from here */
+    else
+        pwm_reg = io_audio_reg();                   /* the register keeps what it had counted */
+    conv_count = 0;
+    rec = on;
 }
 
 void io_audio_stats(uint64_t *writes, uint64_t *held, uint64_t *waited)
@@ -320,6 +365,9 @@ void io_write16(uint32_t offset, uint16_t val, int lanes)
         break;                      /* read only */
     case IO_AUDIO_OFFSET:
         audio_write((uint8_t)lane_merge(pwm_reg, val, lanes));
+        break;
+    case IO_AUDCTL_OFFSET:
+        audctl_write(lane_merge(rec ? AUDCTL_REC : 0, val, lanes));
         break;
     case IO_ID_OFFSET:
         break;                      /* read only */

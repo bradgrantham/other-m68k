@@ -10,15 +10,26 @@ board goes on the branch `rev-c3-bringup`.
   Verilog-2001, one clock, async reset, no inferred memories. Lint clean (`iverilog -Wall`).
 * `tb/`: 68000 bus master, 512Kx8 55 ns SRAM model (AS6C4008-55 timings) with timing
   checks, SST39SF040 flash model (JEDEC program/erase/ID, busy status, write-timing checks)
-  and 74AHCT245 models, whole-board testbench with 19 tests, a frame monitor, monitors on
+  and 74AHCT245 models, whole-board testbench with 20 tests, a frame monitor, monitors on
   the video pins, the burst and composite sync, a bus-contention checker and an MA18..17
   edge checker; a second testbench for CPLD2's video alone.
-  `make -C hdl sim` ends in `RESULT: PASS` three times (19 tests, 0 errors, with slow and
+  `make -C hdl sim` ends in `RESULT: PASS` three times (20 tests, 0 errors, with slow and
   with fast CPU delays; then the video bench; ~80 s).
 * **Real Atmel fits** (`make fit`, `fit.sh`, `pins.py`; tables in README.md): CPLD1 115/128
-  (pass 2, fan-in 36/40, no pin of any kind left) and CPLD2 121/128 (pass 2, fan-in 37/40,
-  4 I/O spare) with the pin blocks kept. JEDs in `build/fit/`. No SVF files have been made:
+  (pass 2, fan-in 36/40, no pin of any kind left) and CPLD2 125/128 (pass 2, fan-in 39/40,
+  2 I/O spare) with the pin blocks kept. JEDs in `build/fit/`. No SVF files have been made:
   there is no board to take them, and they must not go into a rev C3 board.
+* **The audio input (2026-11-29).** With AUDCTL.REC set the AUDIO register is a
+  single-slope converter: once a line, in the count that begins with HSYNC, CPLD2 releases
+  the ramp capacitor (AIN_RAMP, pin 77) and the register counts until the comparator
+  (AIN_CMP, pin 45) is seen high; the audio pin stays low. AUDIO reads back. 121 -> 125
+  macrocells with the pin block kept, which depends on which data bit the record bit comes
+  from (README.md). Test 10c: a model of the ramp and comparator; the register advances by
+  the clocks to the comparator's edge, rounded up, plus one, once a line; no trip gives 255;
+  playing is as before and after. Four deliberate faults (the count not stopped by the
+  comparator, a conversion restarted inside HSYNC, the pin not silenced, the count running
+  through HSYNC) each fail it. The analog parts are in the spec (`audio_in`) by calculation
+  only.
 * **Audio as a pulse of variable width (2026-11-28).** The AUDIO register was a rotating
   pulse-density shifter, eight bits a line; on the rev C3 board that gave noise through the
   whole range of levels, and a model puts it about 21 dB below full scale on this clock.

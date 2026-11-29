@@ -53,6 +53,7 @@ int bios_video_safe(struct video_safe * safe);
 int bios_set_video_safe(const struct video_safe * safe);
 int bios_con_layout(struct con_layout * layout);
 int bios_video_mode(int mode);
+int bios_audio_rec(int on);
 
 #ifdef __cplusplus
 }

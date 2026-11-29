@@ -11,8 +11,8 @@
 //
 // Written to fit the Atmel fitter (docs/atf15xx.md): one clock, GCLR reset, a sentinel
 // shifter instead of a bit counter, and a read mux that only carries what the CPU cannot
-// shadow.  The control registers INTEN, GPIO and AUDIO are therefore WRITE-ONLY (they read
-// as 0); the BIOS keeps shadows.  SDIO reads back the levels of the six card lines.
+// shadow.  The control registers INTEN and GPIO are therefore WRITE-ONLY (they read
+// as 0); the BIOS keeps shadows.  AUDIO reads back, for the audio input (below).  SDIO reads back the levels of the six card lines.
 //
 // Video (spec revision 13: no encoder chip).  A pixel byte is H3 S1 L4: hue in bits 7..5,
 // saturation in bit 4, luminance in bits 3..0.
@@ -52,6 +52,14 @@
 // and holds the written value again; the pin goes high when the count passes 0xFF and low
 // when AUDSTEP falls: (value + 1) clocks at the end of the window.  The register is the only
 // counter.  A write while it counts would spoil the value; CPLD1 does not let one through.
+// Audio input (2026-11-29, spec audio_in): the same register as a single-slope converter.
+// With AUDCTL.REC set the pin stays low and the register counts only during a conversion:
+// in the audio period that begins with HSYNC, AIN_RAMP (open drain) lets go of the ramp
+// capacitor and the register counts until AIN_CMP, the comparator, says the ramp has passed
+// the input.  So the register advances once a line by the conversion's count, and the CPU
+// reads it once a line and takes the difference.  Three flip-flops: the AUDCTL bit (bit 4,
+// because the chip fits with it taken from D3, D4 or D5 and not from the others), the
+// comparator synchronised, and `run`, which is also the ramp pin's output enable.
 // Spec revision 7: the SD card is on its native 4-bit bus.  SDIO holds six open-drain
 // drivers (DAT3, CLK, CMD, DAT0, DAT1, DAT2: 0 drives the pin low, 1 releases it to the
 // board's 3.3 V pull-up) and a read of SDIO returns the pin LEVELS in the same bit
@@ -98,6 +106,10 @@ module cpld2_io #(
     input  wire        duart_irq_n,
     // misc
     output wire        audio,
+    // audio input: the comparator's output (1 = the ramp has passed the input) and the ramp
+    // capacitor's pin (open drain: low except while a conversion runs)
+    input  wire        ain_cmp,
+    inout  wire        ain_ramp,
     output wire [1:0]  led,
     input  wire        nmibtn,        // 1 = pressed
     // upper SRAM address bits (spec rev 4): CPU A19..A18 in the CPU half of a slot,
@@ -130,6 +142,7 @@ wire        sel_gpio    = (a[3:1] == IO_GPIO_OFF[2:0]);
 wire        sel_ps2data = (a[3:1] == IO_PS2DATA_OFF[2:0]);
 wire        sel_id      = (a[3:1] == IO_ID_OFF[2:0]);
 wire        sel_audio   = (a[3:1] == IO_AUDIO_OFF[2:0]);
+wire        sel_audctl  = (a[3:1] == IO_AUDCTL_OFF[2:0]);
 
 wire        io_rd  = ~iocs_n &  rw;        // CPLD2 drives D while this is true (F5..F7)
 wire        wr_en  = e0 & ~iocs_n & ~rw;   // capture write data at E0
@@ -141,6 +154,9 @@ reg [5:0]  sdio;                        // DAT3, CLK, CMD, DAT0, DAT1, DAT2 driv
 reg [7:0]  gpio;                        // PS2CLK, PS2DAT, MONO, LED0, LED1, HIRES, PS2SEL, PS2INH
 reg [7:0]  aud_sh;                      // AUDIO register, and the pulse-width counter
 reg        aud_pin;
+reg        rec;                         // AUDCTL.REC: the AUDIO register records
+reg        cmp_s;                       // AIN_CMP, synchronised
+reg        run;                         // a conversion is running: the ramp is released and the register counts
 reg        f_ps2err;
 reg        f_vblank, f_hsync, f_ps2rdy;
 reg        dirq_s;                      // DUART IRQ, synchronised, positive logic
@@ -172,6 +188,7 @@ assign ps2b_clk = rel_b ? 1'bz : rel_b;
 assign ps2_dat  = (gpio[GPIO_PS2DAT_BIT] |  psel) ? 1'bz : 1'b0;
 assign ps2b_dat = (gpio[GPIO_PS2DAT_BIT] | ~psel) ? 1'bz : 1'b0;
 assign audio   = aud_pin;
+assign ain_ramp = run ? 1'bz : run;     // as the PS/2 clocks: the flop is the pin's value and its enable
 assign led     = {gpio[GPIO_LED1_BIT], gpio[GPIO_LED0_BIT]};
 
 // ---------------------------------------------------------------- chroma
@@ -211,6 +228,7 @@ always @* begin
         rd_data[SDIO_DAT2_BIT] = sd_dat2;
     end
     sel_id:      rd_data = ID_VALUE;
+    sel_audio:   rd_data[7:0] = aud_sh;
     default:     rd_data = 16'h0000;
     endcase
 end
@@ -264,6 +282,7 @@ always @(posedge fclk or negedge sysreset_n) begin
         sdio     <= 6'h3F;              // SDIO reset 0x003F: every card line released
         gpio     <= 8'b00000011;        // GPIO reset 0x0003: PS/2 released, colour, 320 wide, port A selected
         aud_sh   <= 8'd0; aud_pin <= 1'b0;
+        rec      <= 1'b0; cmp_s <= 1'b0; run <= 1'b0;
         chroma   <= 3'b011; csync_n <= 1'b1;
         f_ps2err <= 1'b0;
         f_vblank <= 1'b0; f_hsync <= 1'b0; f_ps2rdy <= 1'b0; dirq_s <= 1'b0;
@@ -328,6 +347,7 @@ always @(posedge fclk or negedge sysreset_n) begin
             if (sel_inten)  inten   <= d[3:0];
             if (sel_sdio)   sdio    <= d[5:0];
             if (sel_gpio)   gpio    <= d[7:0];
+            if (sel_audctl) rec     <= d[AUDCTL_REC_BIT];
             if (sel_audio)  aud_sh  <= d[7:0];
         end
         // -------- read side effects
@@ -340,8 +360,14 @@ always @(posedge fclk or negedge sysreset_n) begin
         // -------- audio pulse: the register counts through all 256 values while AUDSTEP is
         // high, and the pin is high from the count's wrap to the end of AUDSTEP, which is
         // (value + 1) clocks.  CPLD1 keeps writes out of this time, so the two never meet.
-        if (audstep) aud_sh <= aud_sh + 8'd1;
-        if (!audstep)             aud_pin <= 1'b0;
+        // Recording (AUDCTL.REC): the pin stays low.  HSYNC and AUDSTEP rise on the same
+        // clock (CPLD1 begins a count in the slot where HSYNC begins), so hs_rise marks the
+        // first clock of that count: `run` goes high on the next and stays until the
+        // comparator has been seen high or the count ends, and the register counts while it is.
+        cmp_s <= ain_cmp;
+        run   <= rec & audstep & ~cmp_s & (run | hs_rise);
+        if (audstep & (~rec | run)) aud_sh <= aud_sh + 8'd1;
+        if (!audstep | rec)       aud_pin <= 1'b0;
         else if (aud_sh == 8'hFF) aud_pin <= 1'b1;
         ipl_n <= ~level;
 
@@ -405,6 +431,7 @@ endmodule
 //PIN: vsync          : 40
 //PIN: LATCH          : 41
 //PIN: a18            : 44
+//PIN: ain_cmp        : 45
 //PIN: D_14           : 46
 //PIN: D_10           : 48
 //PIN: D_4            : 49
@@ -427,6 +454,7 @@ endmodule
 //PIN: audio          : 70
 //PIN: burst_in       : 73
 //PIN: duart_irq_n    : 74
+//PIN: ain_ramp       : 77
 //PIN: ps2b_clk       : 79
 //PIN: ps2_dat        : 80
 //PIN: ps2b_dat       : 81

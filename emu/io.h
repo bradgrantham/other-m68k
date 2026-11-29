@@ -40,6 +40,7 @@ uint16_t io_gpio(void);
 void io_audio_line_start(uint64_t cycle);
 void io_audio_advance(uint64_t until);
 uint8_t io_audio_reg(void);
+uint64_t io_audio_conversions(void);    /* conversions of the audio input so far (recording) */
 void io_audio_stats(uint64_t *writes, uint64_t *held, uint64_t *waited);
 
 /* Soft-switch requests pending for the next frame. */

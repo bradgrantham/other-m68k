@@ -19,14 +19,14 @@ The conversion goes down the layers in order, and `main` is part-way:
 
 | layer | state |
 |---|---|
-| `spec/board.json`, `tools/gen.py`, `generated/` | **rev 2**: 28.636 MHz and a 14.318 MHz CPU, the hue/saturation/luminance pixel, the 640-wide mode, a 912-clock line, audio as a pulse of variable width (four periods a line; 2026-11-28), GPIO.MONO and GPIO.HIRES, PS2DATA holding the keyboard's clock, no PAL (timing table, soft switches, PALJMP and `VIDEO_STD_PAL` are gone); `generated/palette.h`, the modelled colour of each of the 256 pixel bytes and a table of the nearest byte to a colour (2026-11-28; "Colours" below) |
-| `emu/` | **rev 2**: colours from `generated/palette.h`, a model of an ideal NTSC set that `tools/gen.py` states and works out (the emulator computes no colour of its own, 2026-11-28), MONO, the 640-wide mode in greys, the audio pulse and the wait of a write that arrives during a count, an audio resampler that is exact for a clock that is not a multiple of 48 kHz, `--screenshot`, a keyboard that takes bytes from the host and sends no keys until it has (as Brad's does); its tests pass (100); the GPIO and INTSTAT bits of the second PS/2 port, with nothing on that port yet |
-| `fw/` | **boots and passes its tests** (707 host checks, the constructor test, `tests/console`). The console has both widths: `mode 320` and `mode 640` (80 x 24, monochrome), and `sys_video_mode` (2026-11-28). The monitor's commands are one table; `help` is in groups and `info` in two levels, with a pause at each screenful. The audio stream carries samples (idle level 0x80). The console keeps to the part of the page the display shows, which the `margin` command sets (2026-11-28; "What the display shows" below). Console is white on deep blue in the new format; PAL path removed; `delay_us` follows `CPU_CLOCK_HZ`. The keyboard's power-on code is answered (0xED 0x00, bit-banged; `kbd.c`, 2026-11-27). Bytes from PS/2 port B are queued raw (no mouse driver or call yet). Not done: `fw/README.md` |
-| `sdk/` | **builds; colours converted (2026-11-28; "Colours" below).** PAL branches removed, the microsecond division fixed, `sdplay` takes its line rate from the spec. The PDM encoder (`pdm.c`, `pdm.h`) is gone: `tune`, `sdplay`, `sstv` and `abench` hand samples to the stream as they are (2026-11-28). `video_safe_pixels` (`video.h`) gives a program the rectangle the display shows; the editor, `bmpview` and `hello` use it or the console's layout. Programs that draw in colour write hue, saturation and luminance: `bmp.c` dithers a picture straight to the byte, `plasma` makes its colours from hue and luminance, `sstv` sends each byte as the colour `palette.h` gives it, and the editor's selection, cursor and status line are told apart by luminance as well as hue. No RGB332 is left. `tests/sstv` (its test card is drawn in the new byte, and it reads the board's sample rate from `hw.h`, which ended the failure on the target's WAV), `tests/edit` and `tests/sdk-ctors` pass. Not done: `sdk/README.md` |
-| `hdl/` | **rev 2** (2026-11-27): PAL out of CPLD1; the experiment's CPLD2 is `hdl/cpld2_io.v`; the clock net is FCLK; PS/2 parity left to the host; **CPLD1 times the audio periods and the burst, holds a write to AUDIO while the register counts, and spaces the DUART selects (115 of 128, no pin left); CPLD2 has a second PS/2 port on its one receiver and makes the audio pulse (121 of 128)**; both pin blocks from a free placement (2026-11-27) and unchanged since. The whole-board testbench (19 tests, two sets of CPU delays taken from the manual) checks the luminance and chroma pins, the burst, composite sync, the 640-wide mode, MONO, the PS/2 clock hold, bytes from the host to either port, two ports at once, DUART cycles in a row, and every audio pulse. Lint, the three simulations, both fits and the pin check pass. Open items in `hdl/STATUS.md` |
+| `spec/board.json`, `tools/gen.py`, `generated/` | **rev 2**: 28.636 MHz and a 14.318 MHz CPU, the hue/saturation/luminance pixel, the 640-wide mode, a 912-clock line, audio as a pulse of variable width (four periods a line; 2026-11-28), GPIO.MONO and GPIO.HIRES, PS2DATA holding the keyboard's clock, no PAL (timing table, soft switches, PALJMP and `VIDEO_STD_PAL` are gone); `generated/palette.h`, the modelled colour of each of the 256 pixel bytes and a table of the nearest byte to a colour (2026-11-28; "Colours" below) **The audio input (2026-11-29):** the `audio_in` section (the parts, by calculation), AUDCTL.REC, AUDIO readable, `sys_audio_rec` (46), and `generated/audio_in.h` (the figures and the count-to-sample table), with checks that the ramp covers a line-level signal at the parts' tolerance. |
+| `emu/` | **rev 2**: colours from `generated/palette.h`, a model of an ideal NTSC set that `tools/gen.py` states and works out (the emulator computes no colour of its own, 2026-11-28), MONO, the 640-wide mode in greys, the audio pulse and the wait of a write that arrives during a count, an audio resampler that is exact for a clock that is not a multiple of 48 kHz, `--screenshot`, a keyboard that takes bytes from the host and sends no keys until it has (as Brad's does); its tests pass (100); the GPIO and INTSTAT bits of the second PS/2 port, with nothing on that port yet **The audio input (2026-11-29):** `--audio-in FILE` plays a sound file into the jack and `audioin.c` converts it once a line as CPLD2 would, with ideal parts. |
+| `fw/` | **boots and passes its tests** (707 host checks, the constructor test, `tests/console`). The console has both widths: `mode 320` and `mode 640` (80 x 24, monochrome), and `sys_video_mode` (2026-11-28). The monitor's commands are one table; `help` is in groups and `info` in two levels, with a pause at each screenful. The audio stream carries samples (idle level 0x80). The console keeps to the part of the page the display shows, which the `margin` command sets (2026-11-28; "What the display shows" below). Console is white on deep blue in the new format; PAL path removed; `delay_us` follows `CPU_CLOCK_HZ`. The keyboard's power-on code is answered (0xED 0x00, bit-banged; `kbd.c`, 2026-11-27). Bytes from PS/2 port B are queued raw (no mouse driver or call yet). Not done: `fw/README.md` **`sys_audio_rec` (2026-11-29)** turns the AUDIO register to recording and back; it is refused while a stream is open and a stream's start or the program's end turns it off (729 host checks). There is no recording program yet. |
+| `sdk/` | **builds; colours converted (2026-11-28; "Colours" below).** PAL branches removed, the microsecond division fixed, `sdplay` takes its line rate from the spec. The PDM encoder (`pdm.c`, `pdm.h`) is gone: `tune`, `sdplay`, `sstv` and `abench` hand samples to the stream as they are (2026-11-28). `video_safe_pixels` (`video.h`) gives a program the rectangle the display shows; the editor, `bmpview` and `hello` use it or the console's layout. Programs that draw in colour write hue, saturation and luminance: `bmp.c` dithers a picture straight to the byte, `plasma` makes its colours from hue and luminance, `sstv` sends each byte as the colour `palette.h` gives it, and the editor's selection, cursor and status line are told apart by luminance as well as hue. No RGB332 is left. `tests/sstv` (its test card is drawn in the new byte, and it reads the board's sample rate from `hw.h`, which ended the failure on the target's WAV), `tests/edit` and `tests/sdk-ctors` pass. Not done: `sdk/README.md` **`audio_in_start`, `audio_in_count`, `audio_in_stop` (`audioin.c`, 2026-11-29)** record from an audio callback; `tests/audioin` records tones with them in the emulator and measures the result. |
+| `hdl/` | **rev 2** (2026-11-27): PAL out of CPLD1; the experiment's CPLD2 is `hdl/cpld2_io.v`; the clock net is FCLK; PS/2 parity left to the host; **CPLD1 times the audio periods and the burst, holds a write to AUDIO while the register counts, and spaces the DUART selects (115 of 128, no pin left); CPLD2 has a second PS/2 port on its one receiver and makes the audio pulse (121 of 128)**; both pin blocks from a free placement (2026-11-27) and unchanged since. The whole-board testbench (19 tests, two sets of CPU delays taken from the manual) checks the luminance and chroma pins, the burst, composite sync, the 640-wide mode, MONO, the PS/2 clock hold, bytes from the host to either port, two ports at once, DUART cycles in a row, and every audio pulse. Lint, the three simulations, both fits and the pin check pass. Open items in `hdl/STATUS.md` **The audio input is in CPLD2 (2026-11-29): 125 of 128 macrocells, two pins spare, test 10c.** |
 | BASIC (`../polybasic`) | **revision 2 build on C:** (done in that tree, 2026-11-28): a colour number is the screen's byte, `HSL()`, sound as samples. It draws only in the 320-wide mode: started from `mode 640`, a drawing statement gives NOT AVAILABLE ERROR (it does not call `sys_video_mode`); 640 in BASIC is to come in that tree |
 | documents | `README.md`, `emu/README.md`, `hdl/README.md`, `hdl/STATUS.md`, `docs/architecture.md` and this file are current. **`docs/users-guide/` describes revision 2 (2026-11-28):** colours, sound, the two console widths, margins, BASIC's `HSL`, every screen captured again through the emulator's `--screenshot`; 116 pages. Its board drawing, socket tables and pinouts, the case, and the chapter on changing the ROM chips still show the rev C3 board, because revision 2's board is not drawn (the imprint and a note under the drawing say so). `docs/programmers-guide.md`, `fw/README.md`, `sdk/README.md` and `docs/atf15xx.md` (its examples and counts) still describe rev C3: their sound sections describe the pattern stream and `pdm_encode`, their colours RGB332, and they know nothing of `margin`, `mode` or system calls 42 to 45 |
-| `kicad/`, `enclosure/` | rev C3. `kicad/board.py` reads `hdl/pins_*.json`, which are now revision 2's (net FCLK, no PALJMP or RGB pins, CPLD2's pins moved), so it does not run until it is converted |
+| `kicad/`, `enclosure/` | rev C3 (and the audio input's parts are not in it). `kicad/board.py` reads `hdl/pins_*.json`, which are now revision 2's (net FCLK, no PALJMP or RGB pins, CPLD2's pins moved), so it does not run until it is converted |
 
 The SD card's slow mode needs no change after all: it clocks identification at about
 25 kHz, so 16% faster is still far under 400 kHz.
@@ -1131,7 +1131,38 @@ a C callback 454.
   `sdplay` table in chapter 4, the quick-reference card), `fw/README.md` and
   `sdk/README.md`, which still describe patterns.
 
-### Audio input ("tape in") (brief of 2026-11-26)
+### Audio input ("tape in") (brief of 2026-11-26; a converter timed by CPLD2, decided 2026-11-29)
+
+**Decided and built as far as the emulator (Brad, 2026-11-29: "CPLD2 timing a ramp sounds
+good to me").** The input is the single-slope converter described under "A ramp converter
+timed by CPLD2" below, and no longer the brief's delta modulator or the tracking converter
+that followed it; those parts of this section are kept as the record of how it got here.
+What exists:
+
+* **Spec:** `audio_in` (the jack, the series capacitor, two low-pass stages near 10 kHz, the
+  bias divider, the ramp's 8.2 k and 1 nF, an LM311 and its pull-up, all by calculation),
+  the register bit AUDCTL.REC, AUDIO readable, and `sys_audio_rec`. `tools/gen.py` works
+  out what voltage each count stands for and writes `generated/audio_in.h`.
+* **CPLD2:** in `hdl/cpld2_io.v`, fitted with the pin block kept: 125 of 128 macrocells,
+  AIN_CMP on pin 45 and AIN_RAMP on pin 77, two pins spare. The record bit is AUDCTL bit 4
+  because the chip fits only with that bit taken from D3, D4 or D5 (`hdl/README.md`).
+  Test 10c of the whole-board bench, and four deliberate faults that each fail it.
+* **Emulator:** `--audio-in FILE` plays a sound file into the jack; the conversion is
+  modelled with the spec's figures (`emu/audioin.c`).
+* **BIOS and SDK:** `sys_audio_rec`, and `audio_in_start` / `audio_in_count` /
+  `audio_in_stop` in the library, which take the samples from an audio callback.
+* **Measured end to end in the emulator** (`tests/audioin`: a tone into the jack, a
+  program that records two seconds with the SDK routines and writes them to the card, the
+  file measured; 50 Hz to 7.5 kHz, distortion counted as noise): 44 dB at 300 Hz at full
+  level; at 10 dB below it 35 dB at 1 kHz, 33 at 3 kHz, 31 at 5 kHz and 28 at 7 kHz; 17 dB at
+  1 kHz 30 dB down; silence is a steady 128. The levels come back within 0.2 dB of what
+  the input filter should leave. This is the chain with ideal parts.
+* **Not done:** a recording program a person can run and the user's guide's account of the
+  input (the guide waits for the program); a BIOS stream for recording, if the callback
+  turns out not to be enough; the comparator's data sheet read for its delay and input
+  range, which are from memory; the filter listened to; the board (`kicad/`), where the
+  input needs a jack, nine passive parts and the comparator.
+
 
 The brief is `docs/tape-in-brief.md`, kept as written. In short: a 3.5 mm input jack, a
 capacitor and a few resistors bring line-level audio to a summing node on the DUART's spare
@@ -1285,7 +1316,7 @@ the stored bytes are not playback patterns.
   record mode measured on 2026-11-24 (six macrocells) was for the shifter and does not
   carry over.
 
-**A ramp converter timed by CPLD2 (2026-11-29; modeled and test-fitted, not decided).**
+**A ramp converter timed by CPLD2 (2026-11-29; modeled and test-fitted that day, then decided: see the head of this section).**
 Brad asked whether the input could have fidelity "more like 8 kHz", and for a test fit of a
 form inside CPLD2. The tracking converter cannot get there: it takes one bit from each of
 four periods a line, and a one-bit loop at 62.8 kHz is slope-limited well below the top of
@@ -1308,7 +1339,9 @@ time and not direction.
   of 40). Three flip-flops (the mode bit, the comparator synchronised, and "a conversion is
   running", which is also the ramp pin's output enable) and one cell of logic. The fitter
   put the comparator on pin 45 and the ramp on pin 77. In the scratch copy the mode bit is
-  bit 4 of INTEN, a placeholder. The changes to `hdl/cpld2_io.v`, in full:
+  bit 4 of INTEN, a placeholder (in the chip as built it is AUDCTL bit 4, and the bit's
+  place on the data bus turned out to decide whether the chip fits). The changes to
+  `hdl/cpld2_io.v`, in full:
 
   ```verilog
   input  wire cmp_in;                  // comparator: 1 = the ramp has passed the input
@@ -1325,7 +1358,9 @@ time and not direction.
 
   Simulated in a bench of its own: with the mode off the register and the pin behave as
   before; with it on the register advances by the comparator's delay in clocks plus two,
-  once a line, and by 255 when the comparator never trips. The whole-board bench and the
+  once a line, and by 255 when the comparator never trips. (That bench's comparator changed
+  half a clock after the count it was given; stated exactly, the count is the clocks from
+  the release to the comparator's edge, rounded up, plus one.) The whole-board bench and the
   video bench pass with the scratch chip in place of the real one. CPLD1 does not change:
   the count is over 128 CPU clocks after HSYNC, which is where the line handler's access
   to AUDIO already falls.
@@ -1370,8 +1405,7 @@ period cannot follow a full-level tone above about 80 Hz, a larger or adaptive s
 an adder and state, and without the model of the filter node the loop does no better than
 20 dB. The ramp converter does the job that form was wanted for, in four macrocells.
 
-Not done: the emulator model, the SDK routines and test program, resistor values
-(question 3). The board would gain a jack, a capacitor, three or four resistors and
+What is done and what is not is at the head of this section. The board would gain a jack, a capacitor, three or four resistors and
 possibly one 8-pin comparator.
 
 ### Smaller things worth doing while the board is open

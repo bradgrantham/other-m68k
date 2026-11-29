@@ -83,6 +83,7 @@ check: flash emu
 	$(MAKE) -C tests/sdk-ctors check
 	$(MAKE) -C tests/edit check
 	$(MAKE) -C tests/console check
+	$(MAKE) -C tests/audioin check
 
 run: flash emu
 	./emu/build/m68k-emu --rom fw/build/flash.img --rom-save fw/build/flash.img $(EMUFLAGS)

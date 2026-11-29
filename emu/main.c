@@ -34,6 +34,7 @@
 #include "ps2.h"
 #include "sdcard.h"
 #include "joy.h"
+#include "audioin.h"
 #include "audio.h"
 
 struct emu_opts opts = {
@@ -264,6 +265,9 @@ static void usage(FILE *f)
         "  --audio-wav FILE    write the rendered audio (48 kHz, 16-bit mono WAV) to FILE;\n"
         "                      works with --headless and --fast too\n"
         "  --audio-edge-log FILE  log every audio pin edge as 'cycle level' (debugging)\n"
+        "  --audio-in FILE     the sound that plays into the audio input jack: a PCM WAV (8 or 16\n"
+        "                      bits, any rate; full scale is line level); it starts each time a\n"
+        "                      program turns recording on.  Without it the input is silent\n"
         "  --no-stdin          do not read serial RX bytes from stdin\n"
         "Keys: F11 reset button, F12 or Pause NMI button, others -> PS/2 keyboard.\n"
         "Serial (DUART channel A) output goes to stdout; diagnostics go to stderr.\n");
@@ -338,6 +342,7 @@ static void parse_args(int argc, char **argv)
         else if (!strcmp(a, "--no-audio")) opts.no_audio = 1;
         else if (!strcmp(a, "--audio-wav")) opts.audio_wav_path = need_arg(argc, argv, &i);
         else if (!strcmp(a, "--audio-edge-log")) opts.audio_edge_log_path = need_arg(argc, argv, &i);
+        else if (!strcmp(a, "--audio-in")) opts.audio_in_path = need_arg(argc, argv, &i);
         else if (!strcmp(a, "--no-stdin")) opts.no_stdin = 1;
         else if (!strcmp(a, "--help") || !strcmp(a, "-h")) {
             usage(stdout);
@@ -422,6 +427,8 @@ int main(int argc, char **argv)
     if (audio_init(!opts.headless && !opts.fast && !opts.no_audio,
                    opts.audio_wav_path, opts.audio_edge_log_path) != 0)
         return 1;
+    if (audioin_init(opts.audio_in_path) != 0)
+        return 1;
 
     m68k_init();
     m68k_set_cpu_type(M68K_CPU_TYPE_68000);
@@ -489,6 +496,8 @@ int main(int argc, char **argv)
         if (aw && (opts.headless || cpu_halted))
             fprintf(stderr, "m68k-emu: audio: %llu writes, %llu waited for a count to end (%llu clocks in all)\n",
                     (unsigned long long)aw, (unsigned long long)ah, (unsigned long long)ac);
+        if (io_audio_conversions() && (opts.headless || cpu_halted))
+            fprintf(stderr, "m68k-emu: audio in: %llu conversions\n", (unsigned long long)io_audio_conversions());
     }
     if (opts.dump_regs)
         emu_dump_regs(stderr);

@@ -272,8 +272,8 @@ from the slot phase, which is the subcarrier phase only at this clock and line l
 
 Registers are 16-bit at `IO_BASE + 2n`, selected by A1..A3; see the spec for bits.
 Reads: CPLD2 drives D during F5..F7 of a serviced I/O read (IOCS low & R/W high). Writes:
-CPLD2 latches D at E0 when IOCS low & R/W low. INTEN, GPIO and AUDIO are write-only (they
-read as 0): every readable bit is a product term and a fan-in on the data-bus LAB, and the
+CPLD2 latches D at E0 when IOCS low & R/W low. INTEN, GPIO and AUDCTL are write-only (they
+read as 0; AUDIO reads back, for the audio input): every readable bit is a product term and a fan-in on the data-bus LAB, and the
 fitter budget (section 7) does not allow them. SDIO reads back the six card lines (rev 7).
 
 * **Interrupt controller**: flags VBLANK (edge of VSYNC), HSYNC (edge of HSYNC), PS2RDY,
@@ -350,6 +350,18 @@ fitter budget (section 7) does not allow them. SDIO reads back the six card line
   noise in the audio band was about 21 dB below full scale at any signal level, which is
   what it sounded like on the rev C3 board; the pulse gives about 52 dB
   (docs/rev2-plan.md, "Audio: a pulse of variable width").
+* **Audio input** (2026-11-29; spec `audio_in`): the AUDIO register is also a single-slope
+  converter. With AUDCTL.REC set the audio pin stays low and the register counts only
+  during a conversion, one a line, in the count that begins with HSYNC: CPLD2 lets go of
+  AIN_RAMP (open drain), a capacitor charges through a resistor from +5 V, and the
+  register counts fast clocks until AIN_CMP, a comparator with the ramp on one input and
+  the filtered, biased signal from the input jack on the other, is seen high. The register
+  is not cleared, so each line it is further on by that line's count (0 to 255), and the
+  line handler's reader subtracts its last reading. The count is the clocks from the
+  release to the comparator's edge, rounded up, plus one. A table made by `tools/gen.py`
+  from the ramp's parts (`generated/audio_in.h`) turns a count into a sample. The
+  conversion is over 128 CPU clocks after HSYNC begins, before the line handler or an
+  audio callback can reach the register. Nothing in CPLD1 changes.
 * **USERIO**: removed in spec rev 7; its four macrocells and pins went to the SD data lines.
   The expansion header that carried them went in board rev C2; DUART channel B has its own
   FTDI header instead.
@@ -371,8 +383,8 @@ Measured with the Atmel fitter (hdl/README.md has the full ladder):
   on all 60 regular I/O and both input-only pins, plus FCLK on GCLK1 and SYSRESET on GCLR.
   No pin of any kind is spare. 115 of 128 macrocells.
 * CPLD2: 15 inputs, 26 bidirectional (D0..D15, two PS/2 ports, six SD lines), 16 outputs
-  (LUMA0..3, CHROMA0..2, CSYNC, IPL0..2, AUDIO, two LEDs, MA17, MA18) = 57, four I/O spare.
-  121 of 128 macrocells. What made room for the video and the second PS/2 port:
+  (LUMA0..3, CHROMA0..2, CSYNC, IPL0..2, AUDIO, two LEDs, MA17, MA18) = 57, and the audio
+  input's AIN_CMP and AIN_RAMP make 59; two I/O spare. 125 of 128 macrocells. What made room for the video and the second PS/2 port:
   the PS/2 holding register (the keyboard's clock is held instead), the parity check (the
   host does it), and the audio step counter (CPLD1 times the audio and the burst). It was
   126, and full, until the audio became a pulse (2026-11-28), which gave five cells back.

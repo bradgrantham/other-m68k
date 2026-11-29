@@ -46,7 +46,8 @@ uint8_t *audio_start(unsigned bufsize);   /* bios_audio_start */
 int      audio_buf_range_ok(const void *p, uint32_t len);  /* [p, p+len) inside the BIOS buffers while a stream is open */
 uint8_t *audio_next(const uint8_t *filled, int block);
 int      audio_last(const uint8_t *filled, int block);
-void     audio_stop(void);                /* drop everything, idle level (sys_exit, start) */
+void     audio_stop(void);                /* drop everything, recording off, idle level (sys_exit, start) */
+int      audio_rec(int on);               /* bios_audio_rec: the AUDIO register records (1) or plays (0); returns what it was */
 int      audio_active(void);              /* a buffer is playing or queued: INTEN.HSYNC wanted */
 void     audio_update_mode(void);         /* pick the fast or the slow level-4 handler (if vector 28 is the BIOS's) */
 void     audio_reset_vector(void);        /* force vector 28 back to a BIOS handler (program exit) */

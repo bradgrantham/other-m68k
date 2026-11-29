@@ -387,3 +387,11 @@ sys_video_mode:
 	moveq #45,%d0
 	trap #15
 	rts
+
+	.globl sys_audio_rec
+	.type sys_audio_rec, @function
+sys_audio_rec:
+	move.l 4(%sp),%d1
+	moveq #46,%d0
+	trap #15
+	rts

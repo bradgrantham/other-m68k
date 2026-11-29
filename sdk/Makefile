@@ -1,4 +1,4 @@
-# other-m68k SDK: libsys.a (syscall stubs + newlib shim + video rectangle + BMP loader + SSTV encoder + editor), crt0, and example programs.
+# other-m68k SDK: libsys.a (syscall stubs + newlib shim + video rectangle + BMP loader + SSTV encoder + editor + audio input), crt0, and example programs.
 # See README.md. Add a program: put foo.c (or foo.cpp) in examples/ and add it to EXAMPLES.
 
 XTOOLS ?= $(HOME)/x-tools/m68k-unknown-elf/bin
@@ -46,7 +46,7 @@ $(B):
 	mkdir -p $(B)
 
 $(B)/libsys.a: $(B)/syscall_stubs.o $(B)/newlib_shim.o $(B)/video.o $(B)/bmp.o $(B)/sstv_enc.o $(B)/sstv_play.o \
-             $(B)/edit_core.o $(B)/edit_ui.o
+             $(B)/edit_core.o $(B)/edit_ui.o $(B)/audioin.o
 	$(AR) rcs $@ $^
 
 $(B)/syscall_stubs.o: $(GEN)/syscall_stubs.S | $(B)

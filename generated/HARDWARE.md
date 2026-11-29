@@ -102,6 +102,33 @@ Luminance codes 0..15 as a fraction of white: 0.000, 0.067, 0.134, 0.202, 0.260,
 
 What an ideal NTSC set would make of each of the 256 bytes, fed from these values, is `palette.h` (`video_rgb`: red, green and blue for every byte), with a table of the nearest byte to a colour (`video_nearest`). Both are a model, not a measurement; the emulator, `sdk/bmp.c` and `sdk/sstv_enc.c` take their colours from it. A colour's chroma is 0.30 of white at every luminance, so colours are pale, and dark and bright ones are cut off at black and white.
 
+## Audio input
+
+Audio input: a single-slope converter timed by CPLD2 (decided 2026-11-29; by calculation and a model, not built). A 3.5 mm mono jack takes line level (1 V rms). The signal passes a series capacitor and two resistor-capacitor low-pass stages and is biased at bias_v by a divider from +5 V; that is the comparator's inverting input. Its other input is the ramp: a capacitor to ground charged from +5 V through a resistor, and held at ground by CPLD2's AIN_RAMP pin (open drain) except during a conversion. Once a video line, in the audio period that begins with HSYNC and while AUDCTL.REC is set, CPLD2 releases the ramp and the AUDIO register counts fast clocks until the comparator's output (AIN_CMP, pulled up to +5 V; high = the ramp has passed the input) is seen high. The count is the conversion: the later the trip, the higher the input. tools/gen.py works out the voltage each count stands for and from it audio_in_sample[] (generated/audio_in.h), the unsigned sample for each count (128 = no signal, 1 V rms at the jack = full scale), and checks that the ramp covers the signal with the parts at their tolerance and that the signal stays inside the comparator's input range. The emulator converts a sound file with the same figures (--audio-in). The filter is two simple stages with their corners near 10 kHz, a compromise: it takes 4 dB off at 7.8 kHz, the top of the band, and only 10 dB at 15.7 kHz, so what a source has above 7.8 kHz folds back into the band a little reduced. To be listened to before the values are fixed. The audio output is silent while recording (the register is shared).
+
+| part | value |
+|---|---|
+| series capacitor | 1 uF |
+| filter, first stage | 4700 ohm, 3.3 nF (10.3 kHz) |
+| filter, second stage | 22000 ohm, 0.68 nF (10.6 kHz) |
+| bias divider | 330000 ohm to +5 V, 220000 ohm to ground |
+| ramp | 8200 ohm to +5 V, 1 nF to ground. A 1 % resistor and a 5 % C0G capacitor, with a little for the capacitance of the pin and the trace. |
+| comparator | LM311, output pulled up through 1000 ohm |
+
+Computed from those:
+
+| quantity | value |
+|---|---|
+| the comparator's input with no signal | 2.00 V |
+| loss in the divider's load on the filter | 0.83 of the input |
+| line level (1 V rms) at the comparator | 1.18 V peak: 0.82 to 3.18 V (the comparator takes 0.5 to 3.5 V) |
+| the ramp | from 0.15 V with a time constant of 8.2 us; 3.36 V at the last count, 3.24 V with the parts 7 % slow |
+| counts for line level | 42 to 237 of 255 (to 253 with the parts 7 % slow) |
+| one count | 17.8 mV at the bottom of the signal, 7.8 mV at the top |
+| the filter's loss | 3.9 dB at 7.8 kHz (half the sample rate), 10.3 dB at 15.7 kHz |
+
+`audio_in.h` has these figures and `audio_in_sample[]`, the sample for each count.
+
 ## IO registers (base 0xF00000, 16-bit)
 
 CPLD2 peripheral registers. 16-bit word access only; address bits A4..A15 are not decoded, so the 16-byte register block repeats through the region. INTEN, GPIO and AUDIO are write-only (read as 0): the fitter budget does not allow read-back; software keeps shadows. SDIO reads back the six card lines.
@@ -173,13 +200,21 @@ Last PS/2 byte received (bits 7..0) and its parity bit (bit 8). Reading clears I
 | 7..0 | DATA | Received scan code byte. |
 | 8 | PARITY | The parity bit of the frame as received. A good frame has an odd number of ones in bits 8..0; the host checks this (CPLD2 does not, from glue revision 3). |
 
-### AUDIO @ 0xF0000A (W) reset 0x0000
+### AUDIO @ 0xF0000A (RW) reset 0x0000
 
-Audio sample (write-only, reads 0). The low byte sets the width of the pulse on the audio pin: the pin is high for (value + 1) fast clocks (35 ns each) in every period of 456, four periods to a video line (62.8 kHz), so the level after the output filter is (value + 1) / 456 of 5 V, 0.2 % to 56 %, and the byte is an unsigned sample (0x80 = silence). There is no counter beside the register: CPLD1 holds AUDSTEP high for 256 fast clocks (32 bus slots) of each period of 57 slots, and while it is high the register itself counts up, so after the 256 counts it holds the written value again; the pin goes high when the count passes 0xFF and low when AUDSTEP falls. The pulse is therefore at the end of the count and a value keeps playing until the next write. A write must not land while the register counts, so CPLD1 makes one wait: it does not answer a write to AUDIO (no DTACK) until AUDSTEP is low, at most 32 slots (128 CPU clocks) later. In the other 25 slots of each period a write takes the usual time; a count begins in the slot where HSYNC begins (audio.pwm_first_slot), which puts those 25 slots from 128 to 228 CPU clocks after the leading edge of HSYNC, where the BIOS's line handler makes its write. Write once per line from the HSYNC interrupt; the BIOS streams samples with audio_start/audio_next/audio_last. Writing two values alternately at a tone's rate makes a square wave.
+Audio sample when playing, conversion count when recording (AUDCTL.REC). Playing: the low byte sets the width of the pulse on the audio pin: the pin is high for (value + 1) fast clocks (35 ns each) in every period of 456, four periods to a video line (62.8 kHz), so the level after the output filter is (value + 1) / 456 of 5 V, 0.2 % to 56 %, and the byte is an unsigned sample (0x80 = silence). There is no counter beside the register: CPLD1 holds AUDSTEP high for 256 fast clocks (32 bus slots) of each period of 57 slots, and while it is high the register itself counts up, so after the 256 counts it holds the written value again; the pin goes high when the count passes 0xFF and low when AUDSTEP falls. The pulse is therefore at the end of the count and a value keeps playing until the next write. A write must not land while the register counts, so CPLD1 makes one wait: it does not answer a write to AUDIO (no DTACK) until AUDSTEP is low, at most 32 slots (128 CPU clocks) later. In the other 25 slots of each period a write takes the usual time; a count begins in the slot where HSYNC begins (audio.pwm_first_slot), which puts those 25 slots from 128 to 228 CPU clocks after the leading edge of HSYNC, where the BIOS's line handler makes its write. Write once per line from the HSYNC interrupt; the BIOS streams samples with audio_start/audio_next/audio_last. Writing two values alternately at a tone's rate makes a square wave. A read returns the register as it stands: the value written, outside a count. Recording (AUDCTL.REC = 1): the pin stays low, and the register counts only in the audio period that begins with HSYNC, from the clock after CPLD2 releases the ramp capacitor of the audio input (AIN_RAMP) until the comparator (AIN_CMP) reports that the ramp has passed the input, or to the end of the 256 clocks if it never does. So once a line the register advances by the conversion's count, 0 to 255: read it once a line, no sooner than 128 CPU clocks after the leading edge of HSYNC (the BIOS's line handler and an audio callback are later than that), subtract the last reading modulo 256, and look the difference up in audio_in_sample[] (generated/audio_in.h) for the sample. A write while recording sets the register and is otherwise without effect.
 
 | Bit | Name | Description |
 |---|---|---|
 | 7..0 | SAMPLE | Pulse width less one, in fast clocks: an unsigned sample, 0x80 = silence. |
+
+### AUDCTL @ 0xF0000C (W) reset 0x0000
+
+Audio control (write-only, reads 0). One bit, which turns the AUDIO register from playing to recording. It is bit 4 and not bit 0 because of where the data bus reaches inside CPLD2: with the bit taken from D3, D4 or D5 the chip fits with its pins where they are, and from the others it does not (2026-11-29).
+
+| Bit | Name | Description |
+|---|---|---|
+| 4 | REC | 1 = the AUDIO register records (see AUDIO and audio_in): the audio pin stays low and the register counts only during a conversion of the audio input, one a video line. 0 = it plays. The BIOS writes it (sys_audio_rec). |
 
 ### ID @ 0xF0000E (R) reset 0x6804
 
@@ -469,6 +504,7 @@ TRAP #15 with the call number in D0.W. Integer args in D1..D3, pointer args in A
 | 43 | set_video_safe | `int sys_set_video_safe(const struct video_safe * safe)` | Set the part of the page the display shows, in the units of video_safe. The console is laid out again inside it (whole cells, centred), the page is repainted from the console's copy of its text, and lines that no longer fit are cut off at the right and dropped from the top. E_INVAL, with nothing changed, if the rectangle leaves the page or is smaller than video.safe_area's min_width by min_height. This is what the monitor's `margin` command calls; the setting lasts until reset. |
 | 44 | con_layout | `int sys_con_layout(struct con_layout * layout)` | Where the console's cells are on the page: x and y of the top left pixel of cell (0, 0), and the width and height of a cell, in pixels of the video mode in use (6 x 10 in the 320-wide mode). With sys_con_info's columns and rows this is all a program needs to draw text of its own in the console's place, as the editor does. x is even. |
 | 45 | video_mode | `int sys_video_mode(int mode)` | Set the video mode and return the one that was on; a negative mode changes nothing and only asks. A mode is VIDEO_MODE_HIRES (640 pixels a line, four bits each, luminance only) and VIDEO_MODE_MONO (no colour burst and no chroma) added together: VIDEO_MODE_320 is 0, the colour mode the machine starts in, and VIDEO_MODE_640 is both, because 640-wide detail on a colour set turns to false colour. HIRES without MONO is allowed. The BIOS keeps the mode (GPIO is write-only and shared, so a program must not write GPIO.HIRES or GPIO.MONO itself). The console lays itself out for the new mode and repaints its text: 53 x 24 cells of 6 x 10 at 320, 80 x 24 cells of 8 x 10 at 640 (fewer with a margin set). The contents of the pages are not converted: the same bytes mean a different picture, so a program that draws clears or redraws after a change. When a program ends, the mode goes back to the one the monitor's `mode` command last set. E_INVAL for a mode with other bits. |
+| 46 | audio_rec | `int sys_audio_rec(int on)` | Turn the AUDIO register to recording (on = 1) or back to playing (on = 0) and return what it was (0 or 1); a negative argument only asks. While it records, the audio output is silent and the register advances once a video line by the count of one conversion of the audio input (see the AUDIO register and audio_in). The program takes the samples itself, from a callback installed with set_audio_cb before recording is turned on: read IO_AUDIO, subtract the last reading modulo 256, and look the difference up in audio_in_sample[] (the SDK's audio_in.h wraps this). Returns E_INVAL, and changes nothing, if a stream of audio_start is open. The BIOS turns recording off when the program ends. |
 
 ### ABI constants
 
@@ -546,8 +582,8 @@ TRAP #15 with the call number in D0.W. Integer args in D1..D3, pointer args in A
 
 **CPLD2** (ATF1508AS-7JX84): I/O and shifter: video word latch and the video outputs (luminance, chroma and composite sync from a hue/saturation/luminance pixel; the 640-wide mode), interrupt controller (incl. DUART IRQ), one PS/2 receiver serving two ports (keyboard and mouse), 4-bit SD card lines (open drain, read back), GPIO bits, the audio pulse (the AUDIO register is its own counter), registers, upper SRAM address bits MA17..MA18 (CPU A18..A19 in the CPU half of each slot, the framebuffer page bits during the video fetch)
 
-* inputs: FCLK, SYSRESET, A1..A3, A18, A19, IOCS, RW, LATCH, DE, HSYNC, VSYNC, AUDSTEP, BURST, NMIBTN, DUART_IRQ
-* bidir: D0..D15 (SRAM-side bus), PS2_CLK, PS2_DAT, PS2B_CLK, PS2B_DAT, SD_CLK, SD_CMD, SD_DAT0..SD_DAT3
+* inputs: FCLK, SYSRESET, A1..A3, A18, A19, IOCS, RW, LATCH, DE, HSYNC, VSYNC, AUDSTEP, BURST, NMIBTN, DUART_IRQ, AIN_CMP
+* bidir: D0..D15 (SRAM-side bus), AIN_RAMP (open drain), PS2_CLK, PS2_DAT, PS2B_CLK, PS2B_DAT, SD_CLK, SD_CMD, SD_DAT0..SD_DAT3
 * outputs: IPL0, IPL1, IPL2, LUMA0..LUMA3, CHROMA0..CHROMA2, CSYNC, AUDIO, LED0, LED1, MA17, MA18
 
 2x 74AHCT245 between the CPU data bus (CPU, flash, DUART on D0..D7) and the SRAM-side data bus (SRAMs, CPLD2). Enabled only during the CPU half of each slot for RAM and IO cycles; direction from R/W.

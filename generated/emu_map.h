@@ -22,7 +22,7 @@ static const char *const emu_io_reg_names[] = {
     "GPIO",
     "PS2DATA",
     "AUDIO",
-    "?",
+    "AUDCTL",
     "ID",
 };
 #define EMU_IO_REG_COUNT 8
@@ -98,6 +98,7 @@ static const char *const emu_syscall_names[] = {
     "set_video_safe",
     "con_layout",
     "video_mode",
+    "audio_rec",
 };
 
 #endif

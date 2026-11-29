@@ -43,7 +43,9 @@ void host_audio_out(uint8_t sample);
 void host_inten_update(void);
 void host_vector_set(int slow);
 void host_audio_wait(void);
+void host_audctl_out(uint16_t v);
 #define AUDIO_OUT(p)   host_audio_out((uint8_t)(p))
+#define AUDCTL_OUT(v)  host_audctl_out((uint16_t)(v))
 #define INTEN_UPDATE() host_inten_update()
 #define VECTOR_SET(s)  host_vector_set(s)
 #define VECTOR_IS_BIOS() 1
@@ -53,6 +55,7 @@ void host_audio_wait(void);
 #else
 extern void irq_hsync_fast(void), irq_hsync_slow(void);
 #define AUDIO_OUT(p)   (IO_AUDIO = (uint16_t)(p))
+#define AUDCTL_OUT(v)  (IO_AUDCTL = (uint16_t)(v))
 #define INTEN_UPDATE() irq_update_inten()
 #define VECTOR_SET(s)  (*(volatile uint32_t *)IRQ_HSYNC_VECTOR_ADDR = (uint32_t)((s) ? irq_hsync_slow : irq_hsync_fast))
 #define VECTOR_IS_BIOS() (*(volatile uint32_t *)IRQ_HSYNC_VECTOR_ADDR == (uint32_t)irq_hsync_fast || \
@@ -79,11 +82,30 @@ void audio_init(void)
     AUDIO_OUT(AUDIO_IDLE_SAMPLE);
 }
 
+/* The AUDIO register plays or records (AUDCTL.REC, write-only, so the state is kept here). */
+static uint8_t recording;
+
+/* sys_audio_rec: recording on or off, returning what it was; a negative `on` only asks.
+ * Recording is refused while a stream is open: the stream's handler writes AUDIO every
+ * line, which a recording must not have. The program takes the samples itself, from an
+ * audio callback (the callback owns AUDIO, so the BIOS writes nothing while one is set). */
+int audio_rec(int on)
+{
+    int was = recording;
+    if (on < 0) return was;
+    if (audio_state.started) return E_INVAL;
+    recording = on ? 1 : 0;
+    AUDCTL_OUT(recording ? AUDCTL_REC : 0);
+    if (!recording) AUDIO_OUT(AUDIO_IDLE_SAMPLE);       /* the register held a count: back to silence */
+    return was;
+}
+
 void audio_stop(void)
 {
     uint16_t sr = IRQ_OFF();
     reset_state();
     IRQ_ON(sr);
+    if (recording) { recording = 0; AUDCTL_OUT(0); }
     AUDIO_OUT(AUDIO_IDLE_SAMPLE);
     INTEN_UPDATE();
 }

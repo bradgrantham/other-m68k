@@ -339,6 +339,28 @@ assign ps2_dat = ps2_dat_drv ? 1'bz : 1'b0;
 // port B has a device model that follows the protocol's rule about a held clock
 tb_ps2_dev mouse (.clk(ps2b_clk), .dat(ps2b_dat));
 
+// ---- audio input: the ramp and the comparator ------------------------------------------
+// CPLD2 holds AIN_RAMP low except while a conversion runs.  The model's comparator output
+// goes high ain_k - 1/2 fast clocks after the clock edge that releases the pin (it changes
+// on the falling edges of the clock) and low again when the pin is pulled down; ain_rel
+// counts the clocks the pin was released in the last conversion.  CPLD2 takes the comparator
+// on the next rising edge and stops the count on the one after, so the count is the number
+// of whole clocks to the comparator's edge, rounded up, plus one (spec audio_in.count_offset).
+wire       ain_ramp;
+pullup (ain_ramp);
+reg        ain_cmp = 1'b0;
+integer    ain_k = 40, ain_t = 0, ain_rel = 0, ain_convs = 0;
+always @(negedge fclk) begin
+    if (ain_ramp === 1'b0) begin
+        if (ain_t != 0) begin ain_rel = ain_t; ain_convs = ain_convs + 1; end
+        ain_t = 0;
+    end else ain_t = ain_t + 1;
+    ain_cmp <= (ain_ramp !== 1'b0) && (ain_t >= ain_k);
+end
+task ain_line; begin                     // wait out one conversion, to a point after its count
+    @(posedge u2.run); @(negedge audstep_p); #(24 * T_FCLK);
+end endtask
+
 cpld2_io u2 (
     .fclk(fclk), .sysreset_n(sysreset_n),
     .a(a[3:1]), .iocs_n(iocs_p), .rw(rw),
@@ -347,7 +369,7 @@ cpld2_io u2 (
     .sd_dat3(sd_dat3), .sd_clk(sd_clk), .sd_cmd(sd_cmd), .sd_dat0(sd_dat0), .sd_dat1(sd_dat1), .sd_dat2(sd_dat2),
     .ps2_clk(ps2_clk), .ps2_dat(ps2_dat), .ps2b_clk(ps2b_clk), .ps2b_dat(ps2b_dat),
     .duart_irq_n(duart_irq_n),
-    .audio(audio), .led(led), .nmibtn(nmibtn),
+    .audio(audio), .ain_cmp(ain_cmp), .ain_ramp(ain_ramp), .led(led), .nmibtn(nmibtn),
     .a18(a[18]), .a19(a[19]), .ma17(ma17), .ma18(ma18)
 );
 
@@ -752,7 +774,7 @@ task host_send_ps2; input [7:0] b; reg [9:0] bits; integer j; begin
 end endtask
 
 // ---- the tests -------------------------------------------------------------------
-integer i, k, n;
+integer i, j, k, n;
 reg [15:0] w;
 reg [23:0] addr;
 reg [15:0] exp;
@@ -1005,7 +1027,9 @@ initial begin
     aud_pulse(n);
     check_eq(n, 1, "AUDIO resets to 0 (one-clock pulses); GPIO does not reach the audio pin");
     check_eq(u2.gpio, 8'hFF, "GPIO holds eight bits (MONO 2, HIRES 5, PS2SEL 6, PS2INH 7)");
-    cpu.read_word(io_addr(IO_AUDIO_OFF));   check_eq(cpu.last_data, 16'h0000, "AUDIO is write-only (reads 0)");
+    @(negedge audstep_p); #(16 * T_FCLK);
+    cpu.read_word(io_addr(IO_AUDIO_OFF));   check_eq(cpu.last_data, 16'h0000, "AUDIO reads its value between counts (0 after reset)");
+    cpu.read_word(io_addr(IO_AUDCTL_OFF));  check_eq(cpu.last_data, 16'h0000, "AUDCTL is write-only (reads 0)");
     cpu.read_word(io_addr(IO_GPIO_OFF));    check_eq(cpu.last_data, 16'h0000, "GPIO reads 0");
     cpu.write_word(io_addr(IO_GPIO_OFF), 16'h0000);        // pull PS/2 lines low, LEDs off
     #100;                                                  // (the clock drive is registered)
@@ -1415,6 +1439,55 @@ initial begin
     check(aud_checked > 200, "pulses were checked by the monitor");
     check_eq(aud_bad, 0, "every pulse had the width of the value written, and ended with AUDSTEP");
     $display("        audio: %0d pulses checked; writes near a count's start took %0d to %0d CPU clocks", aud_checked, aud_wmin, aud_wmax);
+    aud_write(8'h00);
+    end_test;
+
+    // ------------------------------------------------------------------ 10c
+    begin_test("audio input: with AUDCTL.REC the AUDIO register counts one conversion a line");
+    // playing: the register reads back what was written, and the ramp is never released
+    aud_write(8'h5A); aud_pulse(n); aud_pulse(n);
+    @(negedge audstep_p); #(16 * T_FCLK);
+    cpu.read_word(io_addr(IO_AUDIO_OFF)); check_eq(cpu.last_data, 16'h005A, "AUDIO reads back the sample while playing");
+    check_eq(ain_convs, 0, "the ramp is held while playing");
+    check(ain_ramp === 1'b0, "AIN_RAMP is low");
+    // recording: the pin goes quiet, and each line the register advances by the clocks the ramp ran
+    cpu.write_word(io_addr(IO_AUDCTL_OFF), 16'h0001 << AUDCTL_REC_BIT);
+    ain_line; aud_checked = 0;
+    cpu.read_word(io_addr(IO_AUDIO_OFF)); j = cpu.last_data;
+    for (i = 0; i < 7; i = i + 1) begin
+        ain_k = 3 + 41 * i;                               // 3 .. 249
+        ain_line;
+        cpu.read_word(io_addr(IO_AUDIO_OFF)); k = cpu.last_data;
+        check_eq((k - j) & 255, ain_k + 1, "the register advanced by the clocks to the comparator's edge, rounded up, plus one");
+        check_eq((k - j) & 255, ain_rel, "which is the number of clocks the ramp was released");
+        j = k;
+    end
+    // one conversion a line and no more: three lines without a read
+    ain_k = 60; ain_convs = 0;
+    ain_line; cpu.read_word(io_addr(IO_AUDIO_OFF)); j = cpu.last_data;
+    ain_convs = 0; ain_line; ain_line; ain_line;
+    cpu.read_word(io_addr(IO_AUDIO_OFF));
+    check_eq((cpu.last_data - j) & 255, (3 * 61) & 255, "three lines, three conversions");
+    check_eq(ain_convs, 3, "the ramp was released three times in three lines");
+    // an input above the top of the ramp: the comparator never trips and the count runs out
+    ain_k = 100000; ain_line; cpu.read_word(io_addr(IO_AUDIO_OFF)); j = cpu.last_data;
+    ain_line; cpu.read_word(io_addr(IO_AUDIO_OFF));
+    check_eq((cpu.last_data - j) & 255, 255, "no trip: 255, the whole count less its first clock");
+    check(ain_ramp === 1'b0, "and the ramp is pulled down again when the count ends");
+    // an input at the bottom of the ramp: the comparator goes high half a clock after the release
+    ain_k = 0; ain_line; cpu.read_word(io_addr(IO_AUDIO_OFF)); j = cpu.last_data;
+    ain_line; cpu.read_word(io_addr(IO_AUDIO_OFF));
+    check_eq((cpu.last_data - j) & 255, 2, "tripped at once: one clock to see it and one to stop");
+    check_eq(aud_checked, 0, "the audio pin did not move while recording");
+    // a write while recording sets the register; back to playing, the pulses return
+    @(negedge audstep_p); #(16 * T_FCLK);
+    cpu.write_word(io_addr(IO_AUDIO_OFF), 16'h0077);
+    cpu.read_word(io_addr(IO_AUDIO_OFF)); check_eq(cpu.last_data, 16'h0077, "a write while recording sets the register");
+    ain_k = 40; ain_convs = 0;
+    cpu.write_word(io_addr(IO_AUDCTL_OFF), 16'h0000);
+    aud_write(8'h21); aud_pulse(n); aud_pulse(n); check_eq(n, 16'h0022, "playing again: pulses of the written width");
+    repeat (NTSC_H_TOTAL * 8) @(posedge fclk);
+    check_eq(ain_convs, 0, "and no conversion in a line");
     aud_write(8'h00);
     end_test;
 

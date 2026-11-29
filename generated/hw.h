@@ -212,6 +212,12 @@
 #define AUDIO_SAMPLE_SHIFT 0
 #define AUDIO_SAMPLE_WIDTH 8
 #define AUDIO_SAMPLE_MASK 0x00FF
+#define IO_AUDCTL_OFFSET 12
+#define IO_AUDCTL_ADDR (IO_BASE + 12)
+#define IO_AUDCTL (*(volatile uint16_t *)IO_AUDCTL_ADDR)
+#define IO_AUDCTL_RESET 0x0000
+#define AUDCTL_REC_BIT 4
+#define AUDCTL_REC (1u << 4)
 #define IO_ID_OFFSET 14
 #define IO_ID_ADDR (IO_BASE + 14)
 #define IO_ID (*(volatile uint16_t *)IO_ID_ADDR)

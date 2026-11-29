@@ -63,7 +63,8 @@ bits wide.
 | `f00004` | SDIO | The six wires of the SD card |
 | `f00006` | GPIO | The two green lights, the keyboard's two wires, and the switches for color and for the wide screen |
 | `f00008` | PS2DATA | The last byte the keyboard sent |
-| `f0000a` | AUDIO | The sound sample for the current line |
+| `f0000a` | AUDIO | The sound sample for the current line. When the machine is recording, the measure of the sound coming in |
+| `f0000c` | AUDCTL | Switches the AUDIO register between playing and recording |
 | `f0000e` | ID | Always reads `6804` on this board |
 | `f10000` | PAGE0 | Write anything here to show page 0 |
 | `f10002` | PAGE1 | Write anything here to show page 1 |
@@ -105,7 +106,7 @@ Type `mw f10002 0`. The screen switches to page 1. Typing blind, enter `mw f1000
 come back. This is what the `page` command does, and what BASIC's `PAGE` statement does.
 :::
 
-[]{.ix t="AUDIO register"}Three of these registers, INTEN, GPIO and AUDIO, can be written but not read back. There
+[]{.ix t="AUDIO register"}[]{.ix t="AUDCTL register"}Three of these registers, INTEN, GPIO and AUDCTL, can be written but not read back. There
 was not enough room in CPLD 2 for the extra logic. The BIOS keeps its own note of what it
 last wrote to each of them, and the `info hw` command prints its notes for INTEN and GPIO.
 

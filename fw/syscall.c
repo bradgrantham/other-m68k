@@ -403,3 +403,9 @@ int bios_audio_last(const uint8_t *filled, int block)
 {
     return audio_last(filled, block);
 }
+
+/* Board revision 2: the audio input. The AUDIO register counts conversions while recording. */
+int bios_audio_rec(int on)
+{
+    return audio_rec(on);
+}

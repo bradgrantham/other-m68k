@@ -4,6 +4,8 @@
  "A19": 2,
  "A2": 11,
  "A3": 12,
+ "AIN_CMP": 45,
+ "AIN_RAMP": 77,
  "AUDIO": 70,
  "AUDSTEP": 18,
  "BURST": 73,

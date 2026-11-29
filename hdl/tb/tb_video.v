@@ -61,7 +61,7 @@ cpld2_io dut (
     .luma(luma), .chroma(chroma), .csync_n(csync_n),
     .sd_dat3(sd3), .sd_clk(sdc), .sd_cmd(sdm), .sd_dat0(sd0), .sd_dat1(sd1), .sd_dat2(sd2),
     .ps2_clk(ps2_clk), .ps2_dat(ps2_dat), .ps2b_clk(ps2b_clk), .ps2b_dat(ps2b_dat), .duart_irq_n(1'b1),
-    .audio(audio), .led(led), .nmibtn(1'b0),
+    .audio(audio), .ain_cmp(1'b0), .ain_ramp(), .led(led), .nmibtn(1'b0),
     .a18(1'b0), .a19(1'b0), .ma17(ma17), .ma18(ma18));
 
 integer errors = 0;

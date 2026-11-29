@@ -144,6 +144,11 @@
 	.equ IO_AUDIO_RESET, 0x0000
 	.equ AUDIO_SAMPLE_BIT, 0
 	.equ AUDIO_SAMPLE_MASK, 0x00FF
+	.equ IO_AUDCTL_ADDR, 0xF0000C
+	.equ IO_AUDCTL_OFFSET, 12
+	.equ IO_AUDCTL_RESET, 0x0000
+	.equ AUDCTL_REC_BIT, 4
+	.equ AUDCTL_REC_MASK, 0x0010
 	.equ IO_ID_ADDR, 0xF0000E
 	.equ IO_ID_OFFSET, 14
 	.equ IO_ID_RESET, 0x6804
@@ -389,3 +394,4 @@
 	.equ SYS_set_video_safe, 43
 	.equ SYS_con_layout, 44
 	.equ SYS_video_mode, 45
+	.equ SYS_audio_rec, 46

@@ -15,7 +15,7 @@ from `generated/board_params.vh` (generated from `spec/board.json`), which both 
 | `cpld2_io.v` | CPLD2 "I/O + shifter": pixel path, luminance, chroma, burst and composite sync, the 640-wide mode, registers, interrupt controller, one PS/2 receiver for two ports, DUART IRQ routing, the audio pulse, upper SRAM address bits MA18..MA17 |
 | `tb/tb_m68k_bus.v` | behavioural 68000 bus master with two sets of delays (slow, and about a 16 MHz part's) |
 | `tb/tb_sram.v` | 512Kx8 55 ns SRAM model (AS6C4008-55 class) with read timing and write-timing checks |
-| `tb/tb_system.v` | whole-board testbench: both CPLDs, 2 SRAM, 2 74AHCT245, 2 flash, bus master, frame monitor, video-pin, burst and sync monitors, contention checker, MA18..17 edge checker, a PS/2 device model, 19 tests |
+| `tb/tb_system.v` | whole-board testbench: both CPLDs, 2 SRAM, 2 74AHCT245, 2 flash, bus master, frame monitor, video-pin, burst and sync monitors, contention checker, MA18..17 edge checker, a PS/2 device model, a model of the audio input's ramp and comparator, 20 tests |
 | `tb/tb_video.v` | CPLD2 by itself on a ten-line frame: every fast clock of the luminance and chroma pins against a model, hue against the burst, the chroma mean, the audio pulse for every value, the PS/2 clock hold |
 | `Makefile` | `sim`, `wave`, `lint`, `synth`, `fit`, `clean` |
 | `fit.sh` | yosys -> EDIF -> Atmel fitter (wine); see "Synthesis and fitting" |
@@ -377,12 +377,13 @@ what costs what on this part.
 
 Current design (spec rev 13, board revision 2: 28.636 MHz, video without an encoder, no
 PAL), `-preassign keep` with the pin blocks in the sources, JTAG on, power_reset on, TDI/TMS
-pull-ups on (CPLD1 also xor_synthesis), fitted 2026-11-28:
+pull-ups on (CPLD1 also xor_synthesis), fitted 2026-11-28 (CPLD2 again 2026-11-29, with the audio input):
 
 | chip | pass | macrocells | flops | foldbacks | nodes+FB | PTs | worst LAB fan-in | I/O pins |
 |---|---|---|---|---|---|---|---|---|
 | `cpld1_mmu` | 2 | **115 / 128** | 74 | 17 | 131 | 415 | 36 / 40 | 64 / 64 (incl. 4 JTAG), and all four dedicated pins |
-| `cpld2_io` | 2 | **121 / 128** | 83 | 21 | 142 | 357 | 37 / 40 | 60 / 64 (incl. 4 JTAG) |
+| `cpld2_io` | 2 | **125 / 128** | 86 | 27 | 152 | 380 | 39 / 40 | 62 / 64 (incl. 4 JTAG) |
+| `cpld2_io` before the audio input (until 2026-11-29) | 2 | 121 / 128 | 83 | 21 | 142 | 357 | 37 / 40 | 60 / 64 |
 | `cpld1_mmu` with eight audio step pulses a line and no hold (until 2026-11-28) | 1 | 113 / 128 | 74 | 15 | 108 | 385 | 36 / 40 | 64 / 64 |
 | `cpld2_io` with the pulse-density audio shifter (until 2026-11-28) | 2 | 126 / 128 | 82 | 7 | 133 | 433 | 36 / 40 | 60 / 64 |
 | `cpld1_mmu` before it timed the audio steps and burst and spaced the DUART selects | 2 | 106 / 128 | 69 | 10 | 115 | 369 | 34 / 40 | 64 / 64 |
@@ -396,7 +397,18 @@ pull-ups on (CPLD1 also xor_synthesis), fitted 2026-11-28:
 **Both chips have pin blocks from a free placement (2026-11-27); nothing is where it is on
 rev C3.** CPLD1 gained two outputs (AUDSTEP, BURST) and has no spare pin of any kind: two
 address inputs (A3, A14) are on its input-only pins. CPLD2 gained four pins (the two from
-CPLD1 and port B's clock and data) and has four spare (45, 75, 76, 77).
+CPLD1 and port B's clock and data) and had four spare (45, 75, 76, 77).
+
+**The audio input (2026-11-29) took two of them and four macrocells.** AIN_CMP, the
+comparator's output, is on pin 45 and AIN_RAMP, the ramp capacitor's open-drain pin, on 77;
+75 and 76 are spare. The rest of the pin block did not move. The logic is three flip-flops
+(AUDCTL.REC, the comparator synchronised, and `run`, which is also the ramp pin's output
+enable) and a read path for the AUDIO register. **Where the record bit is taken from the
+data bus decides whether the chip fits with its pins kept:** from D3, D4 or D5 it does, and
+from D0, D1, D2, D6, D7 or any of D8 to D15 it does not (tried as a bit of GPIO, of INTEN
+and of a register of its own; it is AUDCTL bit 4). This is the same kind of hazard as the
+ID constant (`docs/atf15xx.md`): the bit's product term has to reach a block whose inputs
+are nearly all in use (worst fan-in is now 39 of 40).
 
 **CPLD2 is at 121 of 128** since the audio became a pulse (2026-11-28), with the pin block
 of 2026-11-27 kept. Before that it was at 126 and full: it fitted repeatably (pass 1 free,

@@ -34,6 +34,7 @@ struct emu_opts {
     int no_audio;
     const char *audio_wav_path;      /* --audio-wav: rendered 48 kHz stream */
     const char *audio_edge_log_path; /* --audio-edge-log: every audio pin edge */
+    const char *audio_in_path;       /* --audio-in: the sound file that plays into the audio input */
     int no_stdin;
     struct { uint32_t addr, len; } dump_mem[8];
     int dump_mem_count;

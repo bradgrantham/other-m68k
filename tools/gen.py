@@ -321,6 +321,78 @@ def check_dac(d):
     assert r["high_ire"] < 135, "white with colour is %.0f IRE" % r["high_ire"]
     return r
 
+# ---------------------------------------------------------------- audio input
+# The single-slope converter of spec audio_in: what voltage each count of the AUDIO register
+# stands for, and the sample that goes with it.  The emulator makes its counts from the same
+# figures (generated/audio_in.h), so the two agree by construction; the hardware will not.
+def audio_in(d):
+    import math
+    k = d["audio_in"]; vcc = k["vcc_v"]
+    fclk = d["board"]["osc_hz"]
+    tau = k["ramp_r_ohm"] * k["ramp_c_nf"] * 1e-9
+    bias = vcc * k["bias_down_ohm"] / (k["bias_up_ohm"] + k["bias_down_ohm"])
+    rth = k["bias_up_ohm"] * k["bias_down_ohm"] / (k["bias_up_ohm"] + k["bias_down_ohm"])
+    gain = rth / (rth + k["filter_r1_ohm"] + k["filter_r2_ohm"])       # the divider loads the filter
+    full = k["line_level_peak_v"] * gain                               # line level, peak, at the comparator
+    window = d["audio"]["pwm_count_slots"] * d["board"]["slot_fast_clocks"]
+    delay = k["comparator_delay_ns"] * 1e-9 * fclk                     # in fast clocks
+    def ramp(t, tau_=tau):                                             # volts, t seconds after the release
+        return vcc - (vcc - k["ramp_low_v"]) * math.exp(-max(t, 0.0) / tau_)
+    def when(v, tau_=tau):                                             # seconds after the release at which the ramp is at v
+        return -tau_ * math.log((vcc - v) / (vcc - k["ramp_low_v"]))
+    # count n: the comparator's output was first seen high n - count_offset clocks after the release
+    volts = [ramp((n - k["count_offset"] - 0.5 - delay) / fclk) for n in range(256)]
+    sample = [min(255, max(0, int(round(128 + (v - bias) / full * 127)))) for v in volts]
+    f1 = 1 / (2 * math.pi * k["filter_r1_ohm"] * k["filter_c1_nf"] * 1e-9)
+    f2 = 1 / (2 * math.pi * k["filter_r2_ohm"] * k["filter_c2_nf"] * 1e-9)
+    loss = lambda f: 10 * math.log10((1 + (f / f1) ** 2) * (1 + (f / f2) ** 2))
+    line_hz = fclk / (d["video"]["timing"]["ntsc"]["line_clocks"] * d["board"]["osc_hz"] // d["board"]["cpu_clock_hz"])
+    count = lambda v, tau_=tau: when(v, tau_) * fclk + delay + k["count_offset"] + 0.5
+    tol = k["ramp_tolerance"]
+    r = dict(tau=tau, bias=bias, gain=gain, full=full, window=window, delay=delay, volts=volts, sample=sample,
+             f1=f1, f2=f2, loss_nyq=loss(line_hz / 2), loss_fs=loss(line_hz), line_hz=line_hz,
+             lo_v=bias - full, hi_v=bias + full, count_lo=count(bias - full), count_hi=count(bias + full),
+             count_hi_slow=count(bias + full, tau * (1 + tol)), count_lo_fast=count(bias - full, tau * (1 - tol)),
+             mv_lo=(vcc - (bias - full)) / tau / fclk * 1e3, mv_hi=(vcc - (bias + full)) / tau / fclk * 1e3,
+             end_v=ramp((window - 1) / fclk), end_v_slow=ramp((window - 1) / fclk, tau * (1 + tol)))
+    return r
+
+def check_audio_in(d):
+    k = d["audio_in"]; r = audio_in(d)
+    assert r["count_hi_slow"] < r["window"] - 1, "the ramp at its slowest does not reach the top of a line-level signal inside the count"
+    assert r["count_lo_fast"] > k["count_offset"] + r["delay"] + 4, "the bottom of the signal is too close to the start of the ramp"
+    assert r["lo_v"] >= k["comparator_low_v"] and r["hi_v"] <= k["comparator_high_v"], "the signal leaves the comparator's input range"
+    assert r["lo_v"] > k["ramp_low_v"] + 0.2, "the signal's bottom must be above where the ramp starts"
+    return r
+
+def gen_audio_in_h(d):
+    k = d["audio_in"]; r = check_audio_in(d)
+    o = ["/* %s */" % HDR, "#ifndef AUDIO_IN_H_GENERATED", "#define AUDIO_IN_H_GENERATED", "#include <stdint.h>", ""]
+    A = o.append
+    A("/* The audio input (spec audio_in): a ramp, a comparator and the AUDIO register's count.  The")
+    A(" * figures are the spec's parts at their nominal values; the emulator converts with them and")
+    A(" * audio_in_sample[] undoes them, so in the emulator the two agree exactly.  A board will not. */")
+    for name, val, what in (
+            ("AUDIO_IN_VCC_MV", k["vcc_v"] * 1e3, "the ramp charges toward this"),
+            ("AUDIO_IN_RAMP_LOW_MV", k["ramp_low_v"] * 1e3, "where the ramp starts"),
+            ("AUDIO_IN_RAMP_TAU_NS", r["tau"] * 1e9, "ramp_r_ohm x ramp_c_nf"),
+            ("AUDIO_IN_BIAS_MV", r["bias"] * 1e3, "the comparator's input with no signal"),
+            ("AUDIO_IN_FULL_MV", r["full"] * 1e3, "line level (1 V rms) at the jack, peak, at the comparator"),
+            ("AUDIO_IN_LINE_PEAK_MV", k["line_level_peak_v"] * 1e3, "the same at the jack"),
+            ("AUDIO_IN_DELAY_NS", k["comparator_delay_ns"], "comparator, from crossing to output"),
+            ("AUDIO_IN_COUNT_OFFSET", k["count_offset"], "fast clocks CPLD2 adds"),
+            ("AUDIO_IN_COUNT_MAX", r["window"] - 1, "the count when the comparator never trips"),
+            ("AUDIO_IN_FILTER1_HZ", r["f1"], "corner of the first filter stage"),
+            ("AUDIO_IN_FILTER2_HZ", r["f2"], "and of the second")):
+        A("#define %-24s %-8d /* %s */" % (name, int(round(val)), what))
+    A("")
+    A("/* count -> unsigned sample: 128 is no signal, 1 V rms at the jack is full scale */")
+    A("static const uint8_t audio_in_sample[256] = {")
+    for i in range(0, 256, 16):
+        A("    " + ", ".join("%3d" % v for v in r["sample"][i:i + 16]) + ",")
+    A("};"); A(""); A("#endif"); A("")
+    return "\n".join(o)
+
 # ---------------------------------------------------------------- palette
 # What a television makes of a framebuffer byte.  This is a MODEL of an ideal NTSC receiver,
 # not a measurement: no revision 2 board exists yet.  It is stated here and nowhere else;
@@ -730,6 +802,27 @@ def gen_doc(d):
       "take their colours from it. A colour's chroma is %.2f of white at every luminance, so colours are "
       "pale, and dark and bright ones are cut off at black and white." % (r["chroma_over_burst"] * BURST_AMPLITUDE)); A("")
 
+    k = d["audio_in"]; r = check_audio_in(d)
+    A("## Audio input"); A("")
+    A(k["desc"]); A("")
+    A("| part | value |"); A("|---|---|")
+    A("| series capacitor | %g uF |" % k["series_c_uf"])
+    A("| filter, first stage | %d ohm, %g nF (%.1f kHz) |" % (k["filter_r1_ohm"], k["filter_c1_nf"], r["f1"] / 1e3))
+    A("| filter, second stage | %d ohm, %g nF (%.1f kHz) |" % (k["filter_r2_ohm"], k["filter_c2_nf"], r["f2"] / 1e3))
+    A("| bias divider | %d ohm to +5 V, %d ohm to ground |" % (k["bias_up_ohm"], k["bias_down_ohm"]))
+    A("| ramp | %d ohm to +5 V, %g nF to ground. %s |" % (k["ramp_r_ohm"], k["ramp_c_nf"], k["ramp_tolerance_desc"]))
+    A("| comparator | %s, output pulled up through %d ohm |" % (k["comparator"], k["pullup_ohm"])); A("")
+    A("Computed from those:"); A("")
+    A("| quantity | value |"); A("|---|---|")
+    A("| the comparator's input with no signal | %.2f V |" % r["bias"])
+    A("| loss in the divider's load on the filter | %.2f of the input |" % r["gain"])
+    A("| line level (1 V rms) at the comparator | %.2f V peak: %.2f to %.2f V (the comparator takes %.1f to %.1f V) |" % (r["full"], r["lo_v"], r["hi_v"], k["comparator_low_v"], k["comparator_high_v"]))
+    A("| the ramp | from %.2f V with a time constant of %.1f us; %.2f V at the last count, %.2f V with the parts %d %% slow |" % (k["ramp_low_v"], r["tau"] * 1e6, r["end_v"], r["end_v_slow"], round(k["ramp_tolerance"] * 100)))
+    A("| counts for line level | %.0f to %.0f of %d (to %.0f with the parts %d %% slow) |" % (r["count_lo"], r["count_hi"], r["window"] - 1, r["count_hi_slow"], round(k["ramp_tolerance"] * 100)))
+    A("| one count | %.1f mV at the bottom of the signal, %.1f mV at the top |" % (r["mv_lo"], r["mv_hi"]))
+    A("| the filter's loss | %.1f dB at %.1f kHz (half the sample rate), %.1f dB at %.1f kHz |" % (r["loss_nyq"], r["line_hz"] / 2e3, r["loss_fs"], r["line_hz"] / 1e3)); A("")
+    A("`audio_in.h` has these figures and `audio_in_sample[]`, the sample for each count."); A("")
+
     for blk_name, blk in d["registers"].items():
         A("## %s registers (base %s, %d-bit%s)" % (blk_name.upper(), hx(blk["base"]), blk["width"], ", byte access at odd addresses" if blk["width"] == 8 else "")); A("")
         if "desc" in blk:
@@ -803,6 +896,7 @@ def main():
         "bios_syscalls.h": gen_bios_protos(d),
         "emu_map.h": gen_emu_map(d),
         "palette.h": gen_palette_h(d),
+        "audio_in.h": gen_audio_in_h(d),
         "HARDWARE.md": gen_doc(d),
     }
     os.makedirs(a.out, exist_ok=True)

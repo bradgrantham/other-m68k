@@ -43,6 +43,7 @@ m68k-emu --rom fw/build/flash.img [options]      # or --rom fw/build/rom.bin: BI
   --no-audio          disable audio                                  --no-stdin       do not read serial RX from stdin
   --audio-wav FILE    write the rendered audio to a 48 kHz 16-bit mono WAV (also with --headless / --fast)
   --audio-edge-log FILE  log every audio pin edge as 'time level', the time in fast clocks, two to a CPU clock (timing checks)
+  --audio-in FILE     the sound that plays into the audio input jack: a PCM WAV, 8 or 16 bits, any rate, full scale = line level; it starts when a program turns recording on
 ```
 
 Numbers accept `0x` prefixes. Exit status: 0 normal (frame count reached, window closed,
@@ -254,6 +255,16 @@ function code comes from the zero-cost `M68K_SET_FC_CALLBACK` macro in `m68kconf
   a 1 kHz tone (50 Hz to 7.5 kHz, after the RC): noise 52 dB below full scale at full level
   and 58 dB below at a hundredth of it, harmonics 39 dB below full scale at full level;
   silence is a steady pulse train with nothing in the band.
+* **Audio input** (`audioin.c`; spec `audio_in`). `--audio-in FILE` is what is plugged into the jack. The file is
+  filtered and scaled once into the voltage at the comparator (two low-pass stages, the bias divider's load and resting
+  level). While AUDCTL.REC is set the audio pin gives no pulses, and at each HSYNC the model solves for the moment the
+  ramp passes the input (the input moves while the ramp rises), adds the comparator's delay and counts as CPLD2 does;
+  a read of AUDIO returns the register with what the conversion in hand has counted so far, so a program that reads
+  too early gets a wrong sample here as it would on the board. Every figure comes from `generated/audio_in.h`, the
+  same ones the sample table is made from, so the emulator is the chain with ideal parts: part tolerance, noise and
+  the comparator's real behaviour are not modelled. `tests/audioin` records tones through it with the SDK's
+  `audio_in_start` and measures them: 35 dB at 1 kHz and 28 dB at 7 kHz, 10 dB below full level; 44 dB at 300 Hz at
+  full level; silence is a steady 128.
 
 * **Joystick port** (spec rev 11): `joy.c` models the Atari port on the DUART's IP/OP pins.
   `--joy` holds switches (active low on IP0..IP4); a game controller, if SDL finds one when a
@@ -308,6 +319,7 @@ makes one after another some wait for a count to end; the `--audio-wav` file has
 | `ps2.c/h` | scan code set 2 keyboard, `--type` |
 | `sdcard.c/h` | native-bus SD card (1- and 4-bit data, CRC7/CRC16, state machine) |
 | `audio.c/h` | audio pin renderer: edges -> 48 kHz, SDL queue, `--audio-wav`, `--audio-edge-log` |
+| `audioin.c/h` | the audio input: the `--audio-in` file through the input filter, and one conversion (ramp, comparator, count) a line while AUDCTL.REC is set |
 | `m68kconf.h` | Musashi configuration (68000 only, INT_ACK, FC macro) |
 | `musashi/` | vendored Musashi core (+ `musashi-berr-frame.patch`) |
 | `test/` | self-test ROM, linker script, `check.sh` |
