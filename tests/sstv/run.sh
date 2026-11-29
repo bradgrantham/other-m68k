@@ -51,5 +51,44 @@ step "$EMU" --rom $FLASH --sd $B/sd.img --headless --fast --no-stdin --frames 50
     --type 'sstv --no-ui --wav C:OUT.WAV\n' --type-delay 350 --no-audio --text-dump $B/emu-cwav.txt
 grep -q "too small" $B/emu-cwav.txt && pass "C: refused for --wav" || { cat $B/emu-cwav.txt; fail "C: refused for --wav"; }
 
+
+echo "== page 1's mode (sys_video_page_mode) and sstv --page 1"
+# p1test.c is built here as the SDK builds its examples. One session: the checks (which end with
+# a 640-wide picture on show), the note read after the BIOS has put the monitor's mode back, a
+# 320-wide picture, the 640-wide one again ended by a fault, and sstv sending what is left.
+XTOOLS=${XTOOLS:-$HOME/x-tools/m68k-unknown-elf/bin}
+( cd $TOP/sdk && $XTOOLS/m68k-unknown-elf-gcc -m68000 -Os -Wall -Wextra -Werror -ffunction-sections -fdata-sections \
+      -I../generated -I. -c -o ../tests/sstv/$B/p1test.o ../tests/sstv/p1test.c &&
+  $XTOOLS/m68k-unknown-elf-gcc -m68000 -nostartfiles -T user.ld -Wl,--gc-sections -Wl,-n -Wl,--no-warn-rwx-segments -Lbuild \
+      -o ../tests/sstv/$B/P1TEST.ELF build/crt0.o ../tests/sstv/$B/p1test.o -Wl,--start-group -lc -lsys -Wl,--end-group -lgcc ) \
+    > $B/p1build.log 2>&1 && pass "p1test builds against the SDK" || { cat $B/p1build.log; fail "p1test builds"; }
+sh $TOP/fw/test/mkimage.sh $B/sd.img 64 $B/SSTV.ELF $B/P1TEST.ELF > /dev/null 2>&1 || fail "sd image"
+step "$EMU" --rom $FLASH --sd $B/sd.img --headless --fast --no-stdin --frames 4200 --no-audio --type-delay 350 \
+    --type 'D:\np1test\n\pp1test -q\n\pp1test -c\n\pp1test -q\n\pp1test -f\n\pp1test -q\n\psstv --page 1 --no-ui --wav D:P1.WAV\n' --text-dump $B/emu-p1.txt
+rm -f $B/p1.log $B/p1.wav
+MTOOLS_SKIP_CHECK=1 mcopy -i $B/sd.img ::/P1.LOG $B/p1.log 2>/dev/null || fail "P1.LOG on the card"
+MTOOLS_SKIP_CHECK=1 mcopy -i $B/sd.img ::/P1.WAV $B/p1.wav 2>/dev/null || fail "P1.WAV on the card"
+want="checks 15 wrong 0, shell 0 start 0
+note 3
+bars shown, note 0
+note 0
+bands shown, note 3, now a fault
+note 3"
+if [ "$(tr -d '\r' < $B/p1.log 2>/dev/null)" = "$want" ]; then
+    pass "the note: 15 checks in the program; kept when a program ends (3) and when one faults (3) with page 1 on show at 640 and the monitor at 320"
+else cat $B/p1.log $B/emu-p1.txt 2>/dev/null; fail "the note of page 1's mode (P1.LOG)"; fi
+grep -q "Exception 4" $B/emu-p1.txt && pass "the fault was a fault" || fail "no fault report on the screen"
+if [ -f $B/p1.wav ] && python3 decode.py $B/p1.wav $B/p1.png --rate $BOARD_RATE > $B/decode-p1.log 2>&1 && python3 check_page.py gray $B/p1.png > $B/check-p1.log 2>&1
+then pass "a 640-wide page 1 is sent as grays ($(grep -c '^PASS' $B/check-p1.log) bands)"
+else cat $B/decode-p1.log $B/check-p1.log 2>/dev/null; fail "a 640-wide page 1 sent as grays"; fi
+# and a 320-wide one still goes out in color
+step "$EMU" --rom $FLASH --sd $B/sd.img --headless --fast --no-stdin --frames 3600 --no-audio --type-delay 350 \
+    --type 'D:\np1test -c\n\psstv --page 1 --no-ui --wav D:P1C.WAV\n' --text-dump $B/emu-p1c.txt
+rm -f $B/p1c.wav
+MTOOLS_SKIP_CHECK=1 mcopy -i $B/sd.img ::/P1C.WAV $B/p1c.wav 2>/dev/null || fail "P1C.WAV on the card"
+if [ -f $B/p1c.wav ] && python3 decode.py $B/p1c.wav $B/p1c.png --rate $BOARD_RATE > $B/decode-p1c.log 2>&1 && python3 check_page.py color $B/p1c.png > $B/check-p1c.log 2>&1
+then pass "a 320-wide page 1 is sent in color ($(sed -n 's/.*(\(.*\))/\1/p' $B/check-p1c.log))"
+else cat $B/decode-p1c.log $B/check-p1c.log 2>/dev/null; fail "a 320-wide page 1 sent in color"; fi
+
 [ $fails = 0 ] && echo "ALL TESTS PASSED" || echo "$fails FAILED"
 exit $((fails != 0))

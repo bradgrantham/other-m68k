@@ -8,8 +8,17 @@
  * black borders), shown on page 1 and sent from there. --loop repeats until ESC. --wav PATH
  * writes the 8-bit mono PCM as a WAV file (D: only, the flash volume is too small) instead of
  * playing. ESC on the keyboard or on serial port A aborts. The audio rate is the board's
- * line rate (15699.8 Hz), see sstv.h. The picture is sent in the colours the screen shows
- * with colour on at 320 pixels a line, whatever the video mode is.
+ * line rate (15699.8 Hz), see sstv.h.
+ *
+ * What the bytes of the page mean depends on the video mode its picture was made for. Page 0
+ * is the console, which this program first lays out 320 wide (video_use_320), so it is a
+ * byte a pixel. Page 1 is whatever a program left there, and the BIOS remembers the mode it
+ * was shown in (sys_video_page_mode): a 320-wide page is sent a byte a pixel, in the colors
+ * its bytes show with color on (so a page shown in monochrome goes out in color); a 640-wide
+ * page is two pixels of luminance to the byte, which are averaged to one and sent as grays.
+ * A program that drew on page 1 without ever showing it left no note, and its page is taken
+ * for what the last shown one was.
+ *
  * Exit status: 0 sent, 1 bad arguments or file, 2 aborted. Receive with the Robot36 app or
  * any SSTV decoder; a smeared picture means the CPU stalled (an interrupt storm or a flash
  * write), a slanted one means the receiver assumes the wrong sample rate. */
@@ -97,6 +106,16 @@ static int write_wav(const char *path, const uint8_t *img, sstv_mode_t mode, uin
     return rc;
 }
 
+/* A page of the 640-wide mode as 320 pixels a line: each byte's two luminances averaged
+ * to one gray. */
+static void halve_640(uint8_t *dst, const uint8_t *page)
+{
+    for (uint32_t i = 0; i < FB_SIZE; i++) {
+        unsigned b = page[i];
+        dst[i] = HSL(0, 0, ((b >> 4) + (b & 15) + 1) >> 1);
+    }
+}
+
 static int usage(void)
 {
     printf("usage: sstv [--page 0|1] [--mode r36|r72|m1] [--loop] [--wav PATH] [--no-ui] [FILE.BMP]\n");
@@ -131,7 +150,7 @@ int main(int argc, char **argv)
     uint32_t num = CPU_CLOCK_HZ, den = VIDEO_NTSC_LINE_CLOCKS;
     uint8_t *page1 = (uint8_t *)vi.page_addr[1];
     struct ui u = { !noui, NULL, 0, 0, sstv_mode_name(mode) };
-    const uint8_t *src;
+    const uint8_t *src, *wide = NULL;         /* wide: a 640-wide page, sent by way of pic[] */
     int shown = -1;                           /* display page we switched to */
 
     if (file) {
@@ -149,6 +168,9 @@ int main(int argc, char **argv)
         if (!noui) { memcpy(page1, pic, FB_SIZE); sys_video_set_page(1); shown = 1; }   /* show what is sent */
     } else {
         src = (const uint8_t *)vi.page_addr[page];
+        /* asked before this program shows page 1 itself; a BIOS without the call says 320 */
+        int made = sys_video_page_mode(page);
+        if (page == 1 && made > 0 && (made & VIDEO_MODE_HIRES)) { wide = src; src = pic; }
         if (!noui) {
             if (page == 0) {                  /* the console is the picture: progress bar on page 1 */
                 memset(page1, HSL(0, 0, 0), FB_SIZE);
@@ -166,6 +188,7 @@ int main(int argc, char **argv)
     int rc, passes = 0;
     do {
         uint32_t t0 = sys_ticks();
+        if (wide) halve_640(pic, wide);       /* each pass, as sstv_send takes its snapshot each pass */
         if (wav) rc = write_wav(wav, src, mode, num, den, &u);
         else {
             rc = sstv_send(src, snap, mode, progress, &u);

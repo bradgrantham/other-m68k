@@ -582,6 +582,14 @@ keyboard (ASCII); `sys_key_event` reads raw PS/2 events. `sys_con_info` gives a 
 columns and rows in force and `sys_con_layout` where the cells are. When a program ends the
 BIOS puts back the mode the `mode` command last set (`video_mode_shell`).
 
+Page 1 keeps whatever a program left on it, and `video_page1_mode` says which mode that
+picture was made for (`sys_video_page_mode`): the system calls `bios_video_set_page(1)` and
+`bios_video_mode` (while page 1 is on show) store the mode in use there. The BIOS's own
+changes go through `video_show_page` and `video_set_mode`, which do not: the return to page
+0 and the monitor's mode in `user_cleanup` (a program's end, and a fault, which comes the
+same way), and the monitor's `page` and `mode` commands. `tests/sstv` checks this with a
+program of its own, through an exit and a fault.
+
 Keyboard: US layout, shift/caps/ctrl. Arrows -> `ESC [ A/B/C/D`, Home/End -> `ESC [ H/F`,
 Ins/Del/PgUp/PgDn -> `ESC [ 2~/3~/5~/6~`, F1-F4 -> `ESC O P..S`, F5-F12 -> `ESC [ 15~ 17~
 18~ 19~ 20~ 21~ 23~ 24~`.

@@ -1675,6 +1675,18 @@
       "ret": "uint32_t",
       "args": [],
       "desc": "The number of samples audio_rec_start's recording has stored since it began (it goes on counting past size when the buffer is a ring); 0 when there has been none. The count stays readable after the recording ends, until the next one begins."
+    },
+    {
+      "num": 49,
+      "name": "video_page_mode",
+      "ret": "int",
+      "args": [
+        [
+          "int",
+          "page"
+        ]
+      ],
+      "desc": "The video mode (VIDEO_MODE_* as in sys_video_mode) that the picture on a page was made for, so that a program which reads a page another program left knows whether its bytes are 320 pixels of hue, saturation and luminance or 640 of luminance. Page 0 is the console's, so its answer is the mode in use. For page 1 the BIOS remembers the mode in use at the last moment a program had page 1 on show: it is noted when sys_video_set_page(1) is called and when sys_video_mode is called while page 1 is on show. The BIOS's own return to the monitor's mode and to page 0, when a program ends or faults, does not change the note, and neither do the monitor's `mode` and `page` commands; it is VIDEO_MODE_320 from start-up until a program shows page 1. A program that draws on page 1 and never shows it leaves no note. E_INVAL for a page other than 0 or 1; E_NOSYS from a BIOS older than this call, which a caller takes as VIDEO_MODE_320."
     }
   ],
   "abi": {

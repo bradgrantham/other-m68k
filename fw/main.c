@@ -36,6 +36,7 @@ void bios_main(void)
     fs_init();                          /* C: (flash) and D: (card), mounted on first use */
     SW_PAGE0_SET();
     video_page = 0;
+    video_page1_mode = VIDEO_MODE_320;
     con_init((uint8_t *)FB_PAGE0_ADDR);
     audio_init();                           /* idle level into the AUDIO register, no stream */
     irq_init();

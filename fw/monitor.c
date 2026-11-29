@@ -223,7 +223,7 @@ static void cmd_page(int argc, char **argv)
 {
     uint32_t v;
     if (!need_hex(argc, argv, 1, &v)) return;
-    if (bios_video_set_page((int)v) < 0) kprintf("page 0 or 1\n");
+    if (video_show_page((int)v) < 0) kprintf("page 0 or 1\n");     /* looking at page 1 is not making its picture */
 }
 
 static void cmd_ramtest(void)

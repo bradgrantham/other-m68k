@@ -18,7 +18,8 @@ What revision 2 changes for a program written for rev C3:
   CPLD2 and a few resistors turn into composite video without an encoder chip. Nothing is
   RGB332 ([1.5](#15-graphics-the-easy-way), [2.4](#24-the-framebuffer)). A second video mode
   shows 640 x 240 pixels in 16 grays from the same memory (`sys_video_mode`, call 45), and the
-  console has a width for each: 53 or 80 columns.
+  console has a width for each: 53 or 80 columns. The BIOS remembers which mode the picture
+  left on page 1 was made for (`sys_video_page_mode`, call 49).
 * **The edges of the screen.** How much of the page the display in use shows is a setting
   (the monitor's `margin`; `sys_video_safe`, `sys_set_video_safe`, `sys_con_layout`, calls
   42 to 44), and the console keeps inside it.
@@ -859,6 +860,28 @@ repaints its own text ([1.4](#14-the-console)). When the program ends the BIOS p
 mode the monitor's `mode` command last set. Do not write `GPIO_HIRES` or `GPIO_MONO`
 yourself: the register is write-only and shared, and the BIOS keeps the mode.
 
+**What another program left on page 1.** When a program ends, the bytes it put on page 1
+stay there, and the mode goes back to the monitor's, so the mode in use says nothing about
+them. `sys_video_page_mode(1)` returns the mode that picture was made for, as a
+`VIDEO_MODE_*` value: with `VIDEO_MODE_HIRES` in it the page is 640 pixels of luminance a
+line, without it 320 bytes of hue, saturation and luminance.
+
+```c
+int made = sys_video_page_mode(1);
+int wide = made > 0 && (made & VIDEO_MODE_HIRES);   /* a negative answer is an older BIOS: take it as 320 */
+```
+
+The BIOS notes the mode in use at the last moment a program had page 1 on show: when
+`sys_video_set_page(1)` is called, and when `sys_video_mode` is called while page 1 is on
+show. Its own return to page 0 and to the monitor's mode when a program ends or faults does
+not touch the note, and neither do the monitor's `page` and `mode` commands, so looking at
+page 1 from the prompt does not relabel it. The note is `VIDEO_MODE_320` from start-up
+until a program shows page 1. A program that draws on page 1 and never shows it leaves no
+note, and the page is then taken for what the last shown picture was.
+`sys_video_page_mode(0)` is the mode in use, because page 0 is the console's and the
+console repaints it for every mode. The `sstv` program uses the call to send a 640-wide
+page 1 as grays.
+
 ### The part of the screen that shows
 
 A display hides some of the picture at its edges, and only the person in front of it can see
@@ -1312,7 +1335,9 @@ stream with 512-byte buffers, and blocks until the picture has played: a 500 ms 
 lead-in, the VIS header, the lines, 500 ms of silence. `progress(line, total, ctx)` is called
 as each line starts and may return nonzero to abort. A framebuffer byte is sent as the red,
 green and blue that `palette.h` says it shows in the 320-wide color mode, whatever the video
-mode is. The pure part of the encoder,
+mode is, so a page made in the 640-wide mode has to be turned into a byte a pixel first: the
+`sstv` program asks `sys_video_page_mode` and averages each byte's two luminances into one
+gray. The pure part of the encoder,
 `sstv_encoder_init` and `sstv_encoder_next_pcm`, produces 8-bit PCM at any rate and has no
 BIOS dependencies (the `sstv` program's `--wav` option and `tests/sstv` use it). Two details
 matter for a clean picture. The sample rate is passed as a fraction, `CPU_CLOCK_HZ` over
@@ -1532,6 +1557,7 @@ so a file of samples can stream straight into it (`sdk/examples/sdplay.c` does t
 | 46 | `int sys_audio_rec(int on)` | Turn the `AUDIO` register to recording (1) or back to playing (0) and return what it was; a negative argument only asks. While it records the audio output is silent and the register advances once a video line by the count of one conversion of the audio input ([2.8](#the-audio-input)); with this call alone the program takes the samples itself, from an audio callback; `sys_audio_rec_start` has the BIOS take them. Turning it off also ends a recording begun with `sys_audio_rec_start`. `E_INVAL`, with nothing changed, while an audio stream is open. Opening a stream and the end of the program turn recording off. |
 | 47 | `int sys_audio_rec_start(uint8_t *buf, uint32_t size, int loop)` | Record from the audio input into `buf`: recording is turned on and the line interrupt stores one sample a video line, an unsigned byte with 128 for silence, as the stream plays them. `loop` 0: it stops by itself when `size` bytes are stored. `loop` not 0: `buf` is a ring, and the program must take the samples out before they are overwritten. It returns when the first sample is due, a few lines later. End it with `sys_audio_rec(0)`. `E_INVAL` for a size of 0, while an audio stream is open or while an audio callback is installed; `E_FAULT` if the buffer is not in the program's memory. The SDK's `audio_in_start` and `audio_in_stream` wrap it ([1.8](#recording)) |
 | 48 | `uint32_t sys_audio_rec_count(void)` | Samples stored since `sys_audio_rec_start` (it goes on past `size` for a ring: the newest is at (count - 1) modulo `size`). It stays readable after the recording is ended, until the next begins or the program ends |
+| 49 | `int sys_video_page_mode(int page)` | The video mode (`VIDEO_MODE_*`) the picture on a page was made for. Page 0, the console's: the mode in use. Page 1: the mode in use when a program last had it on show (noted by `sys_video_set_page(1)`, and by `sys_video_mode` while page 1 is on show; not by the BIOS's return to the monitor when a program ends or faults, nor by the monitor's `page` and `mode`); `VIDEO_MODE_320` until then. `E_INVAL` for another page |
 
 Any other number returns `E_NOSYS`. The constants and structures (`O_*`, `SEEK_*`, `ATTR_*`,
 `VIDEO_STD_NTSC`, `VIDEO_MODE_*`, `KEY_*`, `AUDIO_BUF_MAX`, `AUDIO_NBUF`, `JOY_*`, `PADDLE_FULL`, `PADDLE_A_VALID`,

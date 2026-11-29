@@ -414,3 +414,11 @@ sys_audio_rec_count:
 	moveq #48,%d0
 	trap #15
 	rts
+
+	.globl sys_video_page_mode
+	.type sys_video_page_mode, @function
+sys_video_page_mode:
+	move.l 4(%sp),%d1
+	moveq #49,%d0
+	trap #15
+	rts

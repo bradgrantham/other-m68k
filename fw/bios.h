@@ -190,7 +190,9 @@ extern uint32_t video_standard;         /* VIDEO_STD_NTSC, the only one */
 extern uint32_t video_page;             /* displayed page */
 extern uint32_t video_mode;             /* VIDEO_MODE_HIRES | VIDEO_MODE_MONO in use */
 extern uint32_t video_mode_shell;       /* the mode the monitor's `mode` set: put back when a program ends */
+extern uint32_t video_page1_mode;       /* the mode in use when a program last had page 1 on show (sys_video_page_mode) */
 int video_set_mode(int mode);           /* GPIO and the console; 0 or E_INVAL */
+int video_show_page(int page);          /* the page on show; 0 or E_INVAL. Leaves video_page1_mode alone */
 
 /* ---- monitor.c ---- */
 void monitor_main(void) __attribute__((noreturn));

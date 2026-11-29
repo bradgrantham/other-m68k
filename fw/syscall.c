@@ -17,6 +17,7 @@ uint32_t video_standard = VIDEO_STD_NTSC;
 uint32_t video_page;
 uint32_t video_mode;
 uint32_t video_mode_shell;
+uint32_t video_page1_mode;                  /* the mode in use when a program last had page 1 on show */
 
 void syscall_dispatch(struct trap_frame *f)
 {
@@ -50,8 +51,11 @@ void user_cleanup(void)
     joy_paddles_set(0);                     /* counter/timer and ACR back to the serial defaults */
     audio_stop();                           /* before irq_reset_user: nothing playing lets INTEN.HSYNC drop */
     irq_reset_user();
-    bios_video_set_page(0);
-    if (video_mode != video_mode_shell) video_set_mode((int)video_mode_shell);    /* the monitor's mode back */
+    /* page 0 and the monitor's mode back, by the calls that leave video_page1_mode alone: page 1
+     * keeps the picture the program made, and the note of the mode it was made in must outlive
+     * the program for the next one to read (sys_video_page_mode) */
+    video_show_page(0);
+    if (video_mode != video_mode_shell) video_set_mode((int)video_mode_shell);
     gpio_write((uint16_t)(gpio_shadow & ~(GPIO_LED0 | GPIO_LED1)));
     con_cursor_show(0);
 }
@@ -112,7 +116,12 @@ int bios_video_info(struct video_info *info)
 
 /* The video mode lives here and nowhere else: GPIO is write-only and holds the LEDs and the
  * PS/2 lines too, so programs change HIRES and MONO through this. The pages are not
- * converted; the console repaints its own. */
+ * converted; the console repaints its own.
+ *
+ * video_set_mode and video_show_page are what the BIOS itself uses (the monitor's `mode` and
+ * `page`, the return from a program). The system calls bios_video_mode and
+ * bios_video_set_page do the same and also keep video_page1_mode: the mode in use whenever a
+ * program has page 1 on show, which is the mode page 1's picture was made for. */
 int video_set_mode(int mode)
 {
     if (mode & ~(VIDEO_MODE_HIRES | VIDEO_MODE_MONO)) return E_INVAL;
@@ -130,7 +139,16 @@ int bios_video_mode(int mode)
     int old = (int)video_mode;
     if (mode < 0) return old;
     int rc = video_set_mode(mode);
-    return rc ? rc : old;
+    if (rc) return rc;
+    if (video_page == 1) video_page1_mode = video_mode;
+    return old;
+}
+
+int bios_video_page_mode(int page)
+{
+    if (page == 0) return (int)video_mode;          /* the console's page */
+    if (page == 1) return (int)video_page1_mode;
+    return E_INVAL;
 }
 
 /* The part of the page the display shows. The console keeps the rectangle (it is the one
@@ -148,13 +166,20 @@ int bios_set_video_safe(const struct video_safe *r)
     return con_set_safe(r) ? E_INVAL : 0;
 }
 
-int bios_video_set_page(int page)
+int video_show_page(int page)
 {
     if (page == 0) SW_PAGE0_SET();
     else if (page == 1) SW_PAGE1_SET();
     else return E_INVAL;
     video_page = (uint32_t)page;
     return 0;
+}
+
+int bios_video_set_page(int page)
+{
+    int rc = video_show_page(page);
+    if (rc == 0 && page == 1) video_page1_mode = video_mode;
+    return rc;
 }
 
 int bios_open(int flags, const char *path)

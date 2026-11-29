@@ -226,8 +226,11 @@ line; `--no-ui` leaves the display alone. A BMP is fitted into 320x240 (letterbo
 borders), shown on page 1 and sent. `--loop` repeats until ESC; ESC on the keyboard or on
 serial port A aborts (exit status 2). `--wav D:NAME.WAV` writes the 8-bit mono PCM at the
 line rate (15,700 Hz) to the card instead of playing it (Robot 36 is 566 KB, so the
-flash volume is refused). It prints the time taken when done. The picture is sent in the
-colors the screen shows in the 320-wide color mode, whatever the video mode is. The encoder's
+flash volume is refused). It prints the time taken when done. Page 0 is the console, which
+`sstv` first lays out 320 wide, and it is sent in the colors its bytes show in the 320-wide
+color mode. Page 1 is what a program left there: `sstv` asks the BIOS which mode that
+picture was made for (`sys_video_page_mode`), sends a 320-wide page the same way, and
+sends a 640-wide one as grays, each byte's two pixels averaged to one. The encoder's
 work for each sample comes on top of the line interrupt's 242 clocks of 912.
 
 The encoder (`sstv.h`) is a library: `sstv_send(page, scratch, SSTV_ROBOT36, progress, ctx)`
@@ -241,7 +244,10 @@ received picture is smeared, the CPU stalled (an interrupt storm or a flash writ
 audio skipped; if it is slanted, the receiver's idea of the rate is off. `make -C tests/sstv
 check` encodes a test card on the host at the board's rate, at 15,625 Hz and at 48 kHz, decodes it with
 `tests/sstv/decode.py` (numpy), then runs `sstv` in the emulator (through the board's RC
-filter model) and decodes that too.
+filter model) and decodes that too. Its last part is about page 1: a program of the test's
+own (`p1test.c`) leaves a 640-wide picture and a 320-wide one there, through an ordinary
+end and through a fault, and `sstv --page 1` has to send the first as grays and the second
+in color.
 
 ## Running
 

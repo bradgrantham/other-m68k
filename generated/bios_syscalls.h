@@ -56,6 +56,7 @@ int bios_video_mode(int mode);
 int bios_audio_rec(int on);
 int bios_audio_rec_start(uint8_t * buf, uint32_t size, int loop);
 uint32_t bios_audio_rec_count(void);
+int bios_video_page_mode(int page);
 
 #ifdef __cplusplus
 }
