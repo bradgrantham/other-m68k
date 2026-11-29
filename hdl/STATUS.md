@@ -29,7 +29,7 @@ board goes on the branch `rev-c3-bringup`.
   playing is as before and after. Four deliberate faults (the count not stopped by the
   comparator, a conversion restarted inside HSYNC, the pin not silenced, the count running
   through HSYNC) each fail it. The analog parts are in the spec (`audio_in`) by calculation
-  only.
+  only, and on the schematic (`kicad/board.py`, sheet "audio").
 * **Audio as a pulse of variable width (2026-11-28).** The AUDIO register was a rotating
   pulse-density shifter, eight bits a line; on the rev C3 board that gave noise through the
   whole range of levels, and a model puts it about 21 dB below full scale on this clock.

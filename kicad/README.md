@@ -7,8 +7,25 @@ PCB with `gen_pcb.py` (KiCad's `pcbnew` Python module), placed from `placement.j
 autorouted with freerouting and checked with DRC. Everything is Python 3 standard library
 plus `pcbnew`.
 
+**State (2026-11-29): the schematic is board revision 2, the board is still rev C3.**
+`board.py` describes revision 2's circuit as far as it is decided: the 28.636 MHz oscillator
+and the 68HC000, composite video from eight CPLD2 pins and a resistor network (no AD724, no
+S-video jack), the audio output's divider, the second PS/2 port, and the audio input (jack
+J14, nine passive parts and the LM311 U15). It takes every value of the video network, the
+audio output's filter and the audio input from `spec/board.json`. `make sch-board` builds
+it: 9 pages, ERC clean, the netlist equal to the description. Nothing after the schematic
+has been done for revision 2. `placement.json`, `release/`, `ORDER.md` and
+`parts-to-gather.csv` are rev C3's, and so are the sections below from "Assembly package"
+on, except where they say otherwise; `make board` and `make route` would place and route
+revision 2's parts on rev C3's plan, which is not a board anyone should order. Connectors
+that `docs/rev2-plan.md` leaves open (the JTAG header J7, the analyzer header J9, the
+serial headers J2 and J11) are drawn as rev C3 had them, and the footprint faults of its
+section 1 (J5's pads, J3 unverified) are not fixed here. The part numbers added for
+revision 2 are marked `verify` in `parts.json`: none has been checked against a distributor.
+
 ```
-make board    # schematic (7 sheets), ERC, netlist check, PDF, PCB from placement.json, DRC, DSN
+make sch-board # schematic (8 sheets), ERC, netlist check, PDF: all that is revision 2 so far
+make board    # the same, then the PCB from placement.json, DRC, DSN
 make route    # freerouting (ROUTE_PASSES=40) under route_watch.py, SES import, DRC, unrouted count
 make fab      # Gerbers (+zip), drill files, BOM, JLCPCB/PCBWay assembly files into build/fab/ (routed board if present)
 make test     # the small spike board (test_small.py): regression for the generators
@@ -26,7 +43,7 @@ Outputs land in `build/other-m68k/`:
 | file | what |
 |---|---|
 | `other-m68k.kicad_pro`, `other-m68k.kicad_sch`, `other-m68k-<sheet>.kicad_sch` | the project; open `other-m68k.kicad_pro` in KiCad |
-| `other-m68k.pdf` | the schematic, 8 pages (root + 7 sheets) |
+| `other-m68k.pdf` | the schematic, 9 pages (root + 8 sheets) |
 | `other-m68k.kicad_pcb` | placed board with GND/VCC fanout vias, signals unrouted (DRC 0, 4 layers, GND/VCC planes filled) |
 | `other-m68k-placement.svg` | top view of the placement |
 | `other-m68k.dsn`, `other-m68k.ses`, `other-m68k-routed.kicad_pcb`, `other-m68k-routed.svg` | routing |
@@ -37,27 +54,41 @@ Outputs land in `build/other-m68k/`:
 
 The generator draws each part once with a short wire stub and a **global label** on every
 connected pin; nets are joined by name, not by drawn wires, so read it like a netlist with
-pictures. Page 1 is the root with the seven sheet symbols; the power-net anchors
-(power symbol + PWR_FLAG per rail) are at the top of the first sheet with parts (cpu).
+pictures. Page 1 is the root with the eight sheet symbols; the power-net anchors
+(power symbol + PWR_FLAG per rail) are at the top of the first sheet with parts (cpu). A
+part whose pins point up and down is given room for its labels, so a column of resistors on
+one node reads without its labels running together.
 
 | page | sheet | contents |
 |---|---|---|
-| 2 | cpu | U1 MC68000P12, DTACK/BR/BGACK/RESET/HALT pull-ups, the two reset diodes, decoupling |
+| 2 | cpu | U1 MC68HC000P16, DTACK/BR/BGACK/RESET/HALT pull-ups, the two reset diodes, decoupling, J9 analyzer header and its resistor arrays |
 | 3 | memory | U2/U3 SRAM (hi/lo byte), U4/U5 SST39SF040 flash (even/odd), U8/U9 74AHCT245 (hi/lo) |
-| 4 | cpld1 | U6 ATF1508AS "MMU" with every pin labelled from `hdl/pins_cpld1_mmu.json`, X1 24 MHz oscillator, J7 JTAG, JTAG pull-ups, 8+1 decoupling capacitors |
-| 5 | cpld2 | U7 ATF1508AS "I/O", J3 PS/2, J4 microSD with its six 10 k pull-ups (native 4-bit SD bus, CPLD2 open-drain), SW2 NMI, D3/D4 LEDs, J6 audio and its filter, decoupling |
-| 6 | video | U11 AD724 (AD725 symbol), the three resistor DACs and terminations, Y2 subcarrier crystal, STND pull-up (NTSC), FB1, J5 RCA and J10 S-video (rev C2), 220 uF/75 ohm on each of the three outputs |
-| 7 | io | U10 MC68681 DUART, Y1 3.6864 MHz, J2 FTDI (channel A), J11 FTDI (channel B, rev C2), U13 MCP130 + SW1 reset, DUART pull-ups, J12 Atari joystick/paddle port with U14 74HC14, Q1 dual NPN, D6/D7, F2 (rev C3) |
-| 8 | power | J1 USB-C, F1 polyfuse, CC pull-downs, bulk capacitors, D5 power LED, U12 AP2112K-3.3, H1..H4 |
+| 4 | cpld1 | U6 ATF1508AS "MMU" with every pin labelled from `hdl/pins_cpld1_mmu.json`, X1 28.636 MHz oscillator, J7 JTAG, JTAG pull-ups, 8+1 decoupling capacitors |
+| 5 | cpld2 | U7 ATF1508AS "I/O", J3 PS/2 and J13 the second PS/2 port, J4 microSD with its six 10 k pull-ups (native 4-bit SD bus, CPLD2 open-drain), SW2 NMI, D3/D4 LEDs, decoupling |
+| 6 | video | the eight resistors from CPLD2's video pins into `VID_NODE`, its two bias resistors, Q2 BC847C follower, 75 ohm, 220 uF, J5 RCA |
+| 7 | audio | out: the 1 k / 33 nF filter, the 10 k : 4.7 k divider, 10 uF, J6. In: J14, the series capacitor, the two filter stages, the bias divider, the ramp's resistor and capacitor, U15 LM311 and its pull-up |
+| 8 | io | U10 MC68681 DUART, Y1 3.6864 MHz, J2 FTDI (channel A), J11 FTDI (channel B), U13 MCP130 + SW1 reset, DUART pull-ups, J12 Atari joystick/paddle port with U14 74HC14, Q1 dual NPN, D6/D7, F2 |
+| 9 | power | J1 USB-C, F1 polyfuse, CC pull-downs, bulk capacitors, D5 power LED, U12 AP2112K-3.3, H1..H4, test pads |
 
 Net names follow the spec (`A1..A23`, `D0..D15` CPU data bus, `MD0..MD15` SRAM-side bus,
 `MA0..MA16` SRAM address, `AS`, `UDS`, `LDS`, `RW`, `DTACK`, `BERR`, `VPA`, `ROMOE`, `ROMWE`,
-`RAMOE`, `WEU`, `WEL`, `BUFEN`, `IOCS`, `LATCH`, `DE`, `HSYNC`, `VSYNC`, `DUARTCS`,
-`SYSRESET`, `CLK24`, `CPUCLK`, `IPL0..2`, `PS2_CLK/DAT`, `SD_CLK SD_CMD SD_DAT0..3`, `LED0/1`,
-`AUDIO`, `R0..R2 G0..G2 B0..B1`, `PALJMP`, `NMIBTN`, `DUART_IRQ`). Active-low signals keep
-their plain spec names; the polarity is in `spec/board.json`. Rails: `VCC` (+5 V), `GND`,
-`+3V3` (SD card only), `VBUS` (USB side of the polyfuse), `+5VA` (AD724 analog supply
-behind FB1).
+`RAMOE`, `WEU`, `WEL`, `BUFEN`, `IOCS`, `LATCH`, `DE`, `HSYNC`, `VSYNC`, `AUDSTEP`, `BURST`,
+`DUARTCS`, `SYSRESET`, `FCLK`, `CPUCLK`, `IPL0..2`, `PS2_CLK/DAT`, `PS2B_CLK/DAT`,
+`SD_CLK SD_CMD SD_DAT0..3`, `LED0/1`, `AUDIO`, `LUMA0..3`, `CHROMA0..2`, `CSYNC`, `AIN_CMP`,
+`AIN_RAMP`, `NMIBTN`, `DUART_IRQ`). Active-low signals keep their plain spec names; the
+polarity is in `spec/board.json`. Rails: `VCC` (+5 V), `GND`, `+3V3` (SD card only), `VBUS`
+(USB side of the polyfuse). The nets inside the two analog circuits:
+
+| net | what it is |
+|---|---|
+| `VID_NODE` | where the eight video resistors and the two bias resistors meet; the base of Q2 |
+| `VID_E`, `VIDEO_DC`, `VIDEO` | Q2's emitter; after the 75 ohm resistor; after the 220 uF capacitor, at the jack |
+| `AUDIO_LP`, `AUDIO_DIV`, `AUDIO_OUT` | the audio pulse after its filter; after the divider; at the output jack |
+| `AIN_JACK`, `AIN_AC` | the input jack's tip; the far side of the series capacitor |
+| `AIN_F1` | between the two filter stages |
+| `AIN_SIG` | the comparator's inverting input (pin 3): the filtered signal on its bias, 1.67 V at rest |
+| `AIN_RAMP` | the comparator's non-inverting input (pin 2), the ramp's capacitor, and CPLD2 pin 77, which holds it at ground between conversions |
+| `AIN_CMP` | the comparator's output (pin 7) with its pull-up, to CPLD2 pin 45: high when the ramp has passed the signal |
 
 ## Decisions taken here (not spelled out in the spec/docs)
 
@@ -70,23 +101,31 @@ behind FB1).
   (`ROMWE`, pin 50) so the firmware can reprogram the SST39SF040 pair in place (spec rev 3).
   Data appears 35 ns after OE instead of 70 ns after CE; the flash symbol's pin 31 is
   named PGM and is /WE.
-* **AD724 ENCD** tied directly to +5 V as in the data sheet's typical circuit
-  (`docs/video-encoder.md` says "through 10 k"; the AD725 stand-in symbol types that pin
-  power_in, which ERC would flag behind a resistor). SELECT: 10 k to GND. STND: 10 k to
-  VCC + jumper.
-* **RGB terminations** (75 ohm) sit on the DAC side of the 0.1 uF coupling capacitors: they
-  are the load the resistor values in `docs/video-encoder.md` were computed for, and the
-  data sheet terminates at the source too. Coupling caps and terminations are anchored next
-  to U11 on the board.
-* **PALJMP / STND.** NTSC only (decision 2026-10-20): STND is pulled up through 10 k and
-  CPLD2's PALJMP input pulled down through 10 k, so INTSTAT.PALJMP reads 0. A PAL board
-  would move both resistors and swap Y2 for 4.433619 MHz; there is no jumper.
+* **Video output stage** (revision 2). The spec (`video.dac`) gives the ten resistors of the
+  network and the 75 ohm series resistor; the rest follows the drawing in
+  `docs/rev2-plan.md` ("The resistors and the output stage"): Q2 is a BC847C emitter
+  follower with its collector on +5 V and a 100 nF beside it, 470 ohm from its emitter to
+  ground, then 75 ohm, then 220 uF with its positive end toward the transistor, then J5's
+  center. The eight resistors and the two bias resistors are anchored next to Q2, and Q2
+  next to J5.
+* **Audio input** (revision 2; spec `audio_in`). J14 is the same three-contact 3.5 mm jack
+  as J6. Its tip is the signal and its ring is left open, so a stereo cable records the left
+  channel and a mono plug, whose sleeve reaches the ring contact, shorts nothing. The LM311
+  (U15, SOIC-8) has V- and its emitter output (pin 1) on ground, V+ on +5 V with a 100 nF,
+  and pins 5 and 6 (BALANCE, BAL/STRB) open, which its data sheet asks for when balancing
+  is not used (TI SLCS007K, figure 17's note). The filter's two capacitors and the ramp's
+  are C0G, the ramp's because the conversion times it. Nothing protects the input beyond
+  the 26.7 k in series with the comparator's pin.
+* **Second PS/2 port** J13 (revision 2): wired as J3 is (1 data, 3 ground, 4 +5 V, 5 clock)
+  with its own two 4.7 k pull-ups, to CPLD2's `PS2B_CLK` and `PS2B_DAT`. It has J3's
+  footprint, which is itself unverified.
 * **68681 unused inputs** IP0..IP5: 10 k to VCC each (data sheet: "operation is enhanced if
   unused inputs are tied to an appropriate logic level"). OP0..OP7 open. IACK: 4.7 k to
   VCC. Crystal per section 2.2/2.3: 15 pF from X1/CLK to GND, 0-5 pF from X2 to GND as a
   DNP 0603 footprint (C43, marked DNP in the BOM and left out of the position file).
-* **ATF1508 dedicated inputs** OE1 (pin 84) and OE2/GCLK2 (pin 2) are unused and tied to
-  GND on both chips; unused I/O pins are left open (no-connect) - the fitter configures
+* **ATF1508 dedicated inputs** OE1 (pin 84) and OE2/GCLK2 (pin 2) carry signals where the
+  pin map uses them (revision 2: CPLD1 takes A3 on 84 and A14 on 2, CPLD2 takes A19 on 2)
+  and are tied to GND where it does not (CPLD2's pin 84); unused I/O pins are left open (no-connect) - the fitter configures
   them and the parts have pin-keepers. Every VCC pin (3, 43 VCCINT; 13, 26, 38, 53, 66,
   78 VCCIO) has its own 100 nF, plus 10 uF per chip.
 * **JTAG header** J7 (ByteBlaster pinout): 1 TCK, 2 GND, 3 TDO, 4 VCC, 5 TMS, 6 GND,
@@ -105,10 +144,6 @@ behind FB1).
   (A) or down (B) line low through a BAT54W when it passes the threshold; Q1 (MMDT3904) shorts
   both capacitors from OP0 through 4.7 k (pin high = shorted, the reset state). U14's four spare
   inputs are grounded.
-* **S-video** J10 (rev C2): the AD724's LUMA (pin 11) and CRMA (pin 9) outputs, each through
-  220 uF and 75 ohm like the composite output, to a CUI MD-40SM mini-DIN 4 (1 GND, 2 GND,
-  3 Y, 4 C; footprint `other-m68k:MiniDIN-4_CUI_MD-40SM_Horizontal`, the pre-03/2022 layout
-  of the MD-SM series datasheet, same convention as the PS/2 jack).
 * **SD card** (rev C1, spec rev 7): native 4-bit SD bus. CLK, CMD and DAT0..3 run straight
   from CPLD2 to J4, each with a 10 k pull-up to +3V3; CPLD2 drives them open-drain (low or
   released) and reads them back, so the 3.3 V pull-ups set the high level and no 5 V -> 3.3 V
@@ -132,7 +167,8 @@ All symbols and footprints are KiCad 9 system libraries except:
 | part | symbol used | footprint | note |
 |---|---|---|---|
 | MC68681 (U10) | `Interface:68681` | `Package_DIP:DIP-40_W15.24mm_Socket` | pin numbers checked against MC68681 Table 2-1 |
-| AD724 (U11) | `Video:AD725` stand-in, value AD724JR | `Package_SO:SOIC-16W_7.5x10.3mm_P1.27mm` | same pinout; pin 3 shows "4FSC_CLK" (= FIN) and pin 12 "TRAP" (= SELECT) |
+| LM311 (U15) | `Comparator:LM311` | `Package_SO:SOIC-8_3.9x4.9mm_P1.27mm` | pins checked against TI SLCS007K, D package: 1 EMIT OUT, 2 IN+, 3 IN-, 4 VCC-, 5 BALANCE, 6 BAL/STRB, 7 COL OUT, 8 VCC+ |
+| BC847C (Q2) | `Transistor_BJT:BC847` | `Package_TO_SOT_SMD:SOT-23` | 1 base, 2 emitter, 3 collector |
 | AS6C4008-55PCN (U2/U3) | `Memory_RAM:AS6C4008-55PCN` | `Package_DIP:DIP-32_W15.24mm_Socket` | 512Kx8; A0..A16 from CPLD1 (MA0..MA16), A17/A18 from CPLD2 (MA17/MA18); same dual-wipe socket as the flash |
 | SST39SF040 (U4/U5) | `Memory_Flash:SST39SF040` | `Package_DIP:DIP-32_W15.24mm_Socket` | plain dual-wipe socket (Assmann A 32-LC-TT); the TL866 programs the first image, later ones go in from the SD card |
 | 74AHCT245 (U8/U9) | `74xx:74HC245` | `Package_SO:SOIC-20W_7.5x12.8mm_P1.27mm` | no AHCT symbol, pins identical; SN74AHCT245DW |
@@ -413,7 +449,6 @@ and then in `kicad/lib/`.
   drawings and have not been checked against physical parts; compare with the jack you buy
   (the MD-60SM changed its PCB layout in March 2022, the footprint follows the older,
   larger-hole drawing which also fits most generic PS/2 jacks).
-* The AD724 is drawn with the AD725 symbol (same package and pinout, two pin names differ).
 * Placement is a first proposal: decoupling capacitors and pull-ups are auto-placed next to
   their anchors, not hand-optimised, and every SMD part is on the top side.
 * Autorouting results depend on freerouting's run; see the numbers in the final report

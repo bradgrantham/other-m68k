@@ -111,21 +111,25 @@ Audio input: a single-slope converter timed by CPLD2 (decided 2026-11-29; by cal
 | series capacitor | 1 uF |
 | filter, first stage | 4700 ohm, 3.3 nF (10.3 kHz) |
 | filter, second stage | 22000 ohm, 0.68 nF (10.6 kHz) |
-| bias divider | 330000 ohm to +5 V, 220000 ohm to ground |
-| ramp | 8200 ohm to +5 V, 1 nF to ground. A 1 % resistor and a 5 % C0G capacitor, with a little for the capacitance of the pin and the trace. |
+| bias divider | 220000 ohm to +5 V, 110000 ohm to ground |
+| ramp | 10000 ohm to +5 V, 1 nF to ground. A 1 % resistor and a 5 % C0G capacitor, with a little for the capacitance of the pin and the trace. |
 | comparator | LM311, output pulled up through 1000 ohm |
 
 Computed from those:
 
 | quantity | value |
 |---|---|
-| the comparator's input with no signal | 2.00 V |
-| loss in the divider's load on the filter | 0.83 of the input |
-| line level (1 V rms) at the comparator | 1.18 V peak: 0.82 to 3.18 V (the comparator takes 0.5 to 3.5 V) |
-| the ramp | from 0.15 V with a time constant of 8.2 us; 3.36 V at the last count, 3.24 V with the parts 7 % slow |
-| counts for line level | 42 to 237 of 255 (to 253 with the parts 7 % slow) |
-| one count | 17.8 mV at the bottom of the signal, 7.8 mV at the top |
+| the comparator's input with no signal | 1.67 V |
+| loss in the divider's load on the filter | 0.73 of the input |
+| line level (1 V rms) at the comparator | 1.04 V peak: 0.63 to 2.70 V (the comparator takes 0.5 to 3.0 V) |
+| the same with the supply at 4.75 V | 0.55 to 2.62 V (the comparator takes 0.5 to 2.75 V); counts 33 to 228, to 243 with the parts slow |
+| the same with the supply at 5.25 V | 0.71 to 2.79 V (the comparator takes 0.5 to 3.25 V); counts 41 to 216, to 230 with the parts slow |
+| the ramp | from 0.15 V with a time constant of 10.0 us; 3.01 V at the last count, 2.89 V with the parts 7 % slow |
+| counts for line level | 37 to 221 of 255 (to 236 with the parts 7 % slow) |
+| one count | 15.3 mV at the bottom of the signal, 8.0 mV at the top |
 | the filter's loss | 3.9 dB at 7.8 kHz (half the sample rate), 10.3 dB at 15.7 kHz |
+
+How close to ground and to the supply the comparator's inputs may come and the comparison still be promised: the common-mode input range of the LM311 data sheet's electrical characteristics, -14.5 to 13 V with supplies of -15 and +15 V (typically -14.7 to 13.8), taken here as 0.5 V above ground to 2.0 V below +5 V. The data sheet says the output is still right when one input is above the range and the other inside it, which is the ramp after it has passed the input. It does not say the same of an input below the range, which is the ramp for its first microsecond (it starts at ramp_low_v): the input stage suggests it holds, and it is to be tried on a real part before the board is ordered, because a comparator that read high there would end every conversion at once. The bias divider and the ramp's resistor were first 330 k, 220 k and 8.2 k (a signal of 0.82 to 3.18 V, from a remembered range of 0.5 to 3.5 V); they were changed on 2026-11-29 when the data sheet was read.
 
 `audio_in.h` has these figures and `audio_in_sample[]`, the sample for each count.
 

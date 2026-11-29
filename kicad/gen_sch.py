@@ -29,7 +29,9 @@ LIB_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib")
 GRID = 1.27           # schematic grid; every pin end and wire end must sit on it
 STUB = 3.81           # length of the wire from pin end to label (multiple of GRID)
 LABEL_MARGIN_H = 30.0  # space reserved left/right of a symbol for labels
-LABEL_MARGIN_V = 10.0  # space reserved above/below
+LABEL_MARGIN_V = 10.0  # space reserved above/below, at least
+LABEL_CHAR = 1.15      # length a character adds to a global label at the 1.27 mm font
+LABEL_ENDS = 4.0       # a label's pointed ends, and a gap to the next one
 POWER_STRIP = 20.0     # height of the strip holding power anchors on the first sheet
 SHEET_BORDER = 15.0
 PAPERS = [("A4", 297.0, 210.0), ("A3", 420.0, 297.0), ("A2", 594.0, 420.0),
@@ -558,11 +560,12 @@ class Instance:
         self.x = self.y = 0.0
         self.uuid = None
         self.sheet = None
+        self.margin_v = LABEL_MARGIN_V   # room above and below for labels; _make_sheets widens it
 
     def cell(self):
         x0, y0, x1, y1 = self.libsym.bbox
         w = (x1 - x0) + 2 * LABEL_MARGIN_H
-        h = (y1 - y0) + 2 * LABEL_MARGIN_V
+        h = (y1 - y0) + 2 * self.margin_v
         return w, h
 
     def to_sheet(self, lx, ly):
@@ -611,6 +614,20 @@ class Generator:
                 sh = by_name[part.sheet]
                 inst.sheet = sh
                 sh.instances.append(inst)
+        # A label on a pin that points up or down is written along the stub, away from the
+        # symbol.  Give each instance room for its longest one, so that the labels of two
+        # parts stacked in a column (a row of resistors on one node) do not run into each other.
+        pin_net = b.pin_net()
+        for sh in self.sheets:
+            for inst in sh.instances:
+                longest = 0
+                for pin in inst.libsym.pins:
+                    if pin.unit not in (0, inst.unit) or pin.hidden or _dir(pin.angle)[1] == 0:
+                        continue
+                    net = pin_net.get((inst.part.ref, pin.number))
+                    if net is not None:
+                        longest = max(longest, len(net.name))
+                inst.margin_v = max(LABEL_MARGIN_V, STUB + LABEL_CHAR * longest + LABEL_ENDS)
 
     def _layout_sheet(self, sh, reserve_top):
         """Deterministic row packing: biggest cells first, rows filled left to right."""
@@ -637,7 +654,7 @@ class Generator:
                 x0, y0, x1, y1 = inst.libsym.bbox
                 # symbol origin so that its bbox (plus margins) sits inside the cell
                 inst.x = grid(x + LABEL_MARGIN_H - x0)
-                inst.y = grid(y + LABEL_MARGIN_V + y1)
+                inst.y = grid(y + inst.margin_v + y1)
                 x += w
             max_w = max(max_w, x)
             y += row_h

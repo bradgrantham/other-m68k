@@ -26,7 +26,7 @@ The conversion goes down the layers in order, and `main` is part-way:
 | `hdl/` | **rev 2** (2026-11-27): PAL out of CPLD1; the experiment's CPLD2 is `hdl/cpld2_io.v`; the clock net is FCLK; PS/2 parity left to the host; **CPLD1 times the audio periods and the burst, holds a write to AUDIO while the register counts, and spaces the DUART selects (115 of 128, no pin left); CPLD2 has a second PS/2 port on its one receiver and makes the audio pulse (121 of 128)**; both pin blocks from a free placement (2026-11-27) and unchanged since. The whole-board testbench (19 tests, two sets of CPU delays taken from the manual) checks the luminance and chroma pins, the burst, composite sync, the 640-wide mode, MONO, the PS/2 clock hold, bytes from the host to either port, two ports at once, DUART cycles in a row, and every audio pulse. Lint, the three simulations, both fits and the pin check pass. Open items in `hdl/STATUS.md` **The audio input is in CPLD2 (2026-11-29): 125 of 128 macrocells, two pins spare, test 10c.** |
 | BASIC (`../polybasic`) | **revision 2 build on C:** (done in that tree, 2026-11-28): a colour number is the screen's byte, `HSL()`, sound as samples. It draws only in the 320-wide mode: started from `mode 640`, a drawing statement gives NOT AVAILABLE ERROR (it does not call `sys_video_mode`); 640 in BASIC is to come in that tree |
 | documents | `README.md`, `emu/README.md`, `hdl/README.md`, `hdl/STATUS.md`, `docs/architecture.md` and this file are current. **`docs/users-guide/` describes revision 2 (2026-11-28):** colours, sound, the two console widths, margins, BASIC's `HSL`, every screen captured again through the emulator's `--screenshot`; 116 pages. Its board drawing, socket tables and pinouts, the case, and the chapter on changing the ROM chips still show the rev C3 board, because revision 2's board is not drawn (the imprint and a note under the drawing say so). `docs/programmers-guide.md`, `fw/README.md`, `sdk/README.md` and `docs/atf15xx.md` (its examples and counts) still describe rev C3: their sound sections describe the pattern stream and `pdm_encode`, their colours RGB332, and they know nothing of `margin`, `mode` or system calls 42 to 45 |
-| `kicad/`, `enclosure/` | rev C3 (and the audio input's parts are not in it). `kicad/board.py` reads `hdl/pins_*.json`, which are now revision 2's (net FCLK, no PALJMP or RGB pins, CPLD2's pins moved), so it does not run until it is converted |
+| `kicad/`, `enclosure/` | **the schematic is revision 2 (2026-11-29); the board and the case are rev C3.** `kicad/board.py` describes revision 2's circuit as far as it is decided (clock, CPU part, the video network and follower, the audio divider, the second PS/2 port, the audio input) with its values read from the spec, and `make -C kicad sch-board` passes ERC and the netlist check. Not done: placement, routing, the footprint faults of section 1, the connectors still open below (JTAG, analyzer header, serial), BOM and order files, `enclosure/` |
 
 The SD card's slow mode needs no change after all: it clocks identification at about
 25 kHz, so 16% faster is still far under 400 kHz.
@@ -583,7 +583,7 @@ arithmetic on the slot edges; none of this is built.
 | BASIC (`../polybasic`) | colour numbers and any statement that takes one |
 | the user's guide | every captured screen (the colours change), the colour chapter, timings and rates quoted, the board tour and pinouts, the quick-reference card |
 | other documents | `docs/architecture.md` (clock, margins, video, emulator model), `docs/programmers-guide.md`, `fw/README.md`, `sdk/README.md`, `emu/README.md`, `hdl/README.md` |
-| `kicad/`, `enclosure/` | the audio divider's lower resistor, 2.2 k to 4.7 k; the oscillator; the CPU part; the AD724, its crystal and its RGB resistors out; the luminance, chroma and sync resistors and the output transistor in; the S-video jack J10 and its parts out ("One video output"); the items of section 1; the audio input if it is taken; BOM and order files |
+| `kicad/`, `enclosure/` | the audio divider's lower resistor, 2.2 k to 4.7 k; the oscillator; the CPU part; the AD724, its crystal and its RGB resistors out; the luminance, chroma and sync resistors and the output transistor in; the S-video jack J10 and its parts out ("One video output"); the items of section 1; the audio input if it is taken; BOM and order files. (The schematic has all of these but the items of section 1 as of 2026-11-29; the board has none.) |
 
 The order that keeps every step testable: spec and generator, then the emulator (so there
 is a screen to look at), then the BIOS console, then the SDK and the programs, then the
@@ -1140,7 +1140,7 @@ that followed it; those parts of this section are kept as the record of how it g
 What exists:
 
 * **Spec:** `audio_in` (the jack, the series capacitor, two low-pass stages near 10 kHz, the
-  bias divider, the ramp's 8.2 k and 1 nF, an LM311 and its pull-up, all by calculation),
+  bias divider, the ramp's 10 k and 1 nF, an LM311 and its pull-up, all by calculation),
   the register bit AUDCTL.REC, AUDIO readable, and `sys_audio_rec`. `tools/gen.py` works
   out what voltage each count stands for and writes `generated/audio_in.h`.
 * **CPLD2:** in `hdl/cpld2_io.v`, fitted with the pin block kept: 125 of 128 macrocells,
@@ -1154,14 +1154,47 @@ What exists:
 * **Measured end to end in the emulator** (`tests/audioin`: a tone into the jack, a
   program that records two seconds with the SDK routines and writes them to the card, the
   file measured; 50 Hz to 7.5 kHz, distortion counted as noise): 44 dB at 300 Hz at full
-  level; at 10 dB below it 35 dB at 1 kHz, 33 at 3 kHz, 31 at 5 kHz and 28 at 7 kHz; 17 dB at
-  1 kHz 30 dB down; silence is a steady 128. The levels come back within 0.2 dB of what
-  the input filter should leave. This is the chain with ideal parts.
+  level; at 10 dB below it 35 dB at 1 kHz, 33 at 3 kHz, 30 at 5 kHz and 29 at 7 kHz; 15 dB at
+  1 kHz 30 dB down; silence is a steady 128. The levels come back within 0.1 dB of what
+  the input filter should leave, 0.5 dB at 30 dB down. This is the chain with ideal parts.
+  (With the first values, below: 44; 35, 33, 31, 28; 17.)
+* **The comparator's data sheet read, and two values changed for it (2026-11-29).** The
+  LM311's range and delay had been written from memory: inputs good from 0.5 to 3.5 V on a
+  5 V supply. The data sheet (TI SLCS007K) has two rows. The recommended input voltage does
+  reach 1.5 V below the supply, but the common-mode range in which the comparison is
+  promised is -14.5 to 13 V on supplies of -15 and +15 V, which is 0.5 V above the lower
+  supply and 2.0 V below the upper one (typically 0.3 and 1.2): 0.5 to 3.0 V here. The
+  signal was 0.82 to 3.18 V. With the supply at 4.75 V, which USB allows, the limit is 2.75 V
+  and the ramp at its slowest no longer reached the top of the signal inside the count (261
+  of 255). So the bias divider went from 330 k : 220 k to **220 k : 110 k** (1.67 V at rest,
+  the signal 0.63 to 2.70 V, a little smaller: 1.04 V peak where it was 1.18) and the
+  ramp's resistor from 8.2 k to **10 k** (counts 37 to 221 for line level, to 236 with the
+  parts slow). `tools/gen.py` now checks the range and the count at 4.75 and 5.25 V as
+  well as at 5 V. The cost is about half a decibel; the figures above are the new ones.
+  The delay stays an allowance of 200 ns: the data sheet gives a typical 115 ns for the
+  output going high, on those larger supplies with 500 ohms to 5 V, and nothing for a 5 V
+  supply alone. *One thing the data sheet does not settle:* the ramp starts at about
+  0.15 V, below the comparator's range, and stays below it for the first microsecond. The
+  data sheet says the output is still right when one input is above the range and the
+  other inside it; it does not say so for an input below the range. The input stage (PNP
+  followers into a pair that follows the higher input) suggests it holds, and I think it
+  does, but if a part read high there every conversion would end at once. **Try it with a
+  real LM311, a resistor, a capacitor and a square wave before the board is ordered.**
+  Other figures from the data sheet: input bias current 100 nA typically and 250 nA at
+  most, which through the divider's 73 k moves the resting level by 7 to 18 mV (one or two
+  counts, a steady offset); the output low is under 0.4 V at 8 mA on a 4.5 V supply, and
+  the 1 k pull-up asks 5 mA; pins 5 and 6 are left open.
+* **On the schematic (2026-11-29).** `kicad/board.py` was converted to revision 2's
+  circuit so that the input could be drawn: the oscillator, the CPU part, the video
+  network and its follower, the audio output's divider, the second PS/2 port, and the
+  input (J14, nine passive parts, U15). It reads the values from the spec. ERC and the
+  netlist check pass; `kicad/README.md` has what was decided there (the ring of the jack
+  left open, the LM311's unused pins) and what is still rev C3 (placement, routing, the
+  order files, the connectors this plan leaves open).
 * **Not done:** a recording program a person can run and the user's guide's account of the
   input (the guide waits for the program); a BIOS stream for recording, if the callback
-  turns out not to be enough; the comparator's data sheet read for its delay and input
-  range, which are from memory; the filter listened to; the board (`kicad/`), where the
-  input needs a jack, nine passive parts and the comparator.
+  turns out not to be enough; the comparator tried below its range (above) and its delay
+  measured; the filter listened to; the board itself (placement, routing, footprints).
 
 
 The brief is `docs/tape-in-brief.md`, kept as written. In short: a 3.5 mm input jack, a
@@ -1368,7 +1401,9 @@ time and not direction.
   of the ramp, a resistor and a capacitor for the ramp (8.2 k and 1 nF in the model), a
   comparator and its pull-up, and a filter ahead of it (below). The comparator has to be
   quicker than an LM393: an LM311 is the old part of that kind, and its inputs want to stay
-  between 0.5 and 3.5 V on a 5 V supply, which is where the model puts the signal.
+  between 0.5 and 3.5 V on a 5 V supply, which is where the model puts the signal. (That
+  range was from memory and is 0.5 to 3.0 V by the data sheet; the bias and the ramp's
+  resistor were changed for it: "The comparator's data sheet read", above.)
 * **Quality, from a model** (the ramp and the input exact; a comparator delay of 200 ns
   with 5 ns of jitter and 1 mV of noise at its input, which are assumptions; one flip-flop
   of synchronising; full level 1.30 V peak; the script is not in the repo).

@@ -3,14 +3,25 @@
 
     python3 board.py [outdir]      writes outdir/other-m68k*.kicad_sch, .kicad_pro, lib tables
 
+This is board revision 2 as far as its circuit is decided (2026-11-29): the clock, the CPU
+part, video from resistors, the audio pulse's divider, the second PS/2 port and the audio
+input.  It makes a schematic that passes ERC and the netlist check.  It does not make a board:
+placement.json, the routed board in release/ and the order files are still rev C3's, and the
+connectors that docs/rev2-plan.md leaves open (JTAG J7, the analyzer header J9, the serial
+headers J2 and J11) are drawn as rev C3 had them.
+
 Sources of truth (read these before changing anything here):
-  spec/board.json, generated/HARDWARE.md       what the board does
+  spec/board.json, generated/HARDWARE.md       what the board does; every resistor and
+                                                capacitor of the video network (video.dac),
+                                                the audio output (audio) and the audio input
+                                                (audio_in) is read from the spec below
   docs/architecture.md                          buses, DTACK sharing, reset (section 6)
-  docs/video-encoder.md                         AD724 wiring and DAC resistor values
+  docs/rev2-plan.md                             the video output stage, the audio input
   hdl/pins_cpld1_mmu.json, hdl/pins_cpld2_io.json  CPLD signal -> PLCC84 pin (loaded below)
   data sheets                                   every pin number below was checked against
                                                 MC68000UM (DIP-64), MC68681 Table 2-1,
-                                                AD724 Rev B, ATF1508AS pinout tables, SN74AHCT245
+                                                ATF1508AS pinout tables, SN74AHCT245,
+                                                LM311 (TI SLCS007K, D and P packages)
 
 Net naming: active-low signals keep the plain spec name (AS, DTACK, ROMOE, SYSRESET ...);
 the polarity is documented in the spec.  D0..D15 is the CPU data bus, MD0..MD15 the SRAM-side
@@ -23,15 +34,21 @@ Decisions taken here that the documents leave open (also listed in kicad/README.
     models dir = ~rw with A = CPU, which is the same thing.
   * Flash CE tied to GND; CPLD1 drives OE (ROMOE, reads) and WE (ROMWE, writes: in-system
     programming, spec rev 3).  Data 35 ns after OE instead of 70 ns after CE.
-  * AD724 ENCD tied straight to +5 V (as in the data sheet's typical circuit; the doc says
-    "through 10 k" but the KiCad AD725 stand-in types that pin power_in).
-  * RGB 75 ohm terminations sit on the DAC side of the 0.1 uF coupling capacitors (they are
-    the DAC load the resistor values in docs/video-encoder.md were computed for; the data
-    sheet terminates at the source too).
-  * PALJMP: tied low through 10k (NTSC only; the board has no PAL jumper), STND pulled high.
+  * Video output stage: a BC847C follower (collector on +5 V with its own 100 nF, 470 ohm
+    from the emitter to ground), then the 75 ohm series resistor, then 220 uF with its
+    positive end toward the transistor, then the jack.  The plan draws it so; the spec gives
+    only the 75 ohms.
+  * Audio input jack J14: the same three-contact 3.5 mm jack as the output.  The tip is the
+    signal and the ring is left open, so a stereo cable records its left channel and a mono
+    plug (whose sleeve reaches the ring contact) shorts nothing.
+  * LM311 (U15): V- and the emitter output (pin 1) on ground, V+ on +5 V with 100 nF; pins 5
+    and 6 (BALANCE, BAL/STRB) left open, which the data sheet asks for when balancing is
+    not used ("must be unconnected"; shorting them together is also allowed).
+  * Second PS/2 port J13: wired as J3 is, with its own two 4.7 k pull-ups.
   * 68681 inputs IP0..IP5: 10 k to VCC each; IP0..IP4 carry the joystick port switches (rev C3), IP5 is spare.
     Crystal: 15 pF on X1 to GND, 0-5 pF on X2 marked DNP (data sheet section 2.2/2.3).
-  * ATF1508 dedicated inputs OE1 (84) and OE2/GCLK2 (2) are unused: tied to GND.
+  * ATF1508 dedicated inputs OE1 (84) and OE2/GCLK2 (2): signal inputs where the pin map
+    uses them (CPLD1 takes A3 and A14 there, CPLD2 A19 on pin 2), tied to GND where it does not.
   * JTAG header: 1 TCK, 2 GND, 3 TDO, 4 VCC, 5 TMS, 6 GND, 7 n/c, 8 GND, 9 TDI, 10 GND.
   * Expansion header (2x8, odd row = signals): 1 +5V, 3 +3V3, 5/7/9/11 no connect (the
     UIO bits went in spec rev 7 to make room in CPLD2 for the 4-bit SD bus), 13 TXDB,
@@ -54,6 +71,23 @@ LED0805 = "LED_SMD:LED_0805_2012Metric"
 SOD123 = "Diode_SMD:D_SOD-123"
 
 
+def spec():
+    with open(os.path.join(HERE, "..", "spec", "board.json"), encoding="utf-8") as f:
+        return json.load(f)
+
+
+def ohms(v):
+    """A resistance in ohms as a value string: 75, 470, 3k, 4.7k, 220k."""
+    if v >= 1000:
+        return f"{v / 1000:g}k"
+    return f"{v:g}"
+
+
+def farads_nf(v):
+    """A capacitance in nanofarads as a value string: 680pF, 1nF, 3.3nF."""
+    return f"{v * 1000:g}pF" if v < 1 else f"{v:g}nF"
+
+
 def cpld_pins(name):
     with open(os.path.join(HERE, "..", "hdl", f"pins_{name}.json"), encoding="utf-8") as f:
         return {k: str(v) for k, v in json.load(f).items()}
@@ -69,12 +103,13 @@ class Counter:
 
 
 def build():
-    b = Board("other-m68k", title="other-m68k: 68000 SBC with 68681 DUART, framebuffer, PS/2, SD, audio",
-              rev="C1")
-    for name, title in (("cpu", "68000 CPU"), ("memory", "SRAM, EPROM, bus transceivers"),
-                        ("cpld1", "CPLD1 MMU, clock, JTAG"), ("cpld2", "CPLD2 I/O, PS/2, SD, audio, LEDs"),
-                        ("video", "AD724 composite encoder"), ("io", "DUART, serial, headers, reset"),
-                        ("power", "USB-C power, 3.3 V LDO")):
+    sp = spec()
+    b = Board("other-m68k", title="Griffin Jr.: 68000 SBC with 68681 DUART, framebuffer, PS/2, SD, audio",
+              rev="2 (draft, spec rev %d)" % sp["board"]["revision"])
+    for name, title in (("cpu", "68000 CPU"), ("memory", "SRAM, flash, bus transceivers"),
+                        ("cpld1", "CPLD1 MMU, clock, JTAG"), ("cpld2", "CPLD2 I/O, PS/2, SD, LEDs"),
+                        ("video", "Composite video from resistors"), ("audio", "Audio out and in"),
+                        ("io", "DUART, serial, headers, reset"), ("power", "USB-C power, 3.3 V LDO")):
         b.sheet(name, title)
 
     newR, newC, newD = Counter("R"), Counter("C"), Counter("D")
@@ -102,7 +137,7 @@ def build():
         return caps
 
     # ------------------------------------------------------------------ parts
-    u1 = b.part("U1", "CPU_NXP_68000", "MC68000P", "Package_DIP:DIP-64_W22.86mm_Socket", "MC68000P12", sheet="cpu")
+    u1 = b.part("U1", "CPU_NXP_68000", "MC68000P", "Package_DIP:DIP-64_W22.86mm_Socket", sp["board"]["cpu"], sheet="cpu")
     u2 = b.part("U2", "Memory_RAM", "AS6C4008-55PCN", "Package_DIP:DIP-32_W15.24mm_Socket", "AS6C4008-55PCN (upper, D15..D8)", sheet="memory")
     u3 = b.part("U3", "Memory_RAM", "AS6C4008-55PCN", "Package_DIP:DIP-32_W15.24mm_Socket", "AS6C4008-55PCN (lower, D7..D0)", sheet="memory")
     u4 = b.part("U4", "Memory_Flash", "SST39SF040", "Package_DIP:DIP-32_W15.24mm_Socket", "SST39SF040-70 (even, D15..D8)", sheet="memory")
@@ -112,12 +147,12 @@ def build():
     u8 = b.part("U8", "74xx", "74HC245", "Package_SO:SOIC-20W_7.5x12.8mm_P1.27mm", "74AHCT245 (hi)", sheet="memory")
     u9 = b.part("U9", "74xx", "74HC245", "Package_SO:SOIC-20W_7.5x12.8mm_P1.27mm", "74AHCT245 (lo)", sheet="memory")
     u10 = b.part("U10", "Interface", "68681", "Package_DIP:DIP-40_W15.24mm_Socket", "MC68681P", sheet="io")
-    u11 = b.part("U11", "Video", "AD725", "Package_SO:SOIC-16W_7.5x10.3mm_P1.27mm", "AD724JR", sheet="video")
+    # U11 (AD724), Y2 (its crystal), FB1 and J10 (S-video) were rev C3's and are not on revision 2;
+    # their references are not used again
     u12 = b.part("U12", "Regulator_Linear", "AP2112K-3.3", "Package_TO_SOT_SMD:SOT-23-5", "AP2112K-3.3", sheet="power")
     u13 = b.part("U13", "Power_Supervisor", "MCP130-xxxxTT", "Package_TO_SOT_SMD:SOT-23", "MCP130T-450I/TT", sheet="io")
-    x1 = b.part("X1", "Oscillator", "CXO_DIP8", "Oscillator:Oscillator_DIP-8", "24MHz", sheet="cpld1")
+    x1 = b.part("X1", "Oscillator", "CXO_DIP8", "Oscillator:Oscillator_DIP-8", "%.5gMHz" % (sp["board"]["osc_hz"] / 1e6), sheet="cpld1")
     y1 = b.part("Y1", "Device", "Crystal", "Crystal:Crystal_HC49-U_Vertical", "3.6864MHz", sheet="io")
-    y2 = b.part("Y2", "Device", "Crystal", "Crystal:Crystal_HC49-U_Vertical", "3.579545MHz", sheet="video")
     j1 = b.part("J1", "Connector", "USB_C_Receptacle_PowerOnly_6P",
                 "Connector_USB:USB_C_Receptacle_GCT_USB4125-xx-x_6P_TopMnt_Horizontal", "USB-C power", sheet="power")
     j2 = b.part("J2", "Connector_Generic", "Conn_01x06", "Connector_PinHeader_2.54mm:PinHeader_1x06_P2.54mm_Vertical",
@@ -127,10 +162,14 @@ def build():
                 "microSD DM3AT-SF-PEJM5", sheet="cpld2")
     j5 = b.part("J5", "Connector", "Conn_Coaxial", "other-m68k:RCA_CUI_RCJ-041_Horizontal", "RCA composite", sheet="video")
     j6 = b.part("J6", "Connector_Audio", "AudioJack3", "Connector_Audio:Jack_3.5mm_CUI_SJ1-3523N_Horizontal",
-                "3.5mm audio", sheet="cpld2")
+                "3.5mm audio", sheet="audio")
+    j14 = b.part("J14", "Connector_Audio", "AudioJack3", "Connector_Audio:Jack_3.5mm_CUI_SJ1-3523N_Horizontal",
+                 "3.5mm audio in", sheet="audio")
+    u15 = b.part("U15", "Comparator", "LM311", "Package_SO:SOIC-8_3.9x4.9mm_P1.27mm", sp["audio_in"]["comparator"], sheet="audio")
+    j13 = b.part("J13", "other-m68k", "Mini-DIN-6_Shield", "other-m68k:MiniDIN-6_CUI_MD-60SM_Horizontal", "PS/2 B", sheet="cpld2")
+    q2 = b.part("Q2", "Transistor_BJT", "BC847", "Package_TO_SOT_SMD:SOT-23", "BC847C", sheet="video", PcbNear="J5")
     j7 = b.part("J7", "Connector_Generic", "Conn_02x05_Odd_Even", "Connector_PinHeader_2.54mm:PinHeader_2x05_P2.54mm_Vertical",
                 "JTAG (ByteBlaster)", sheet="cpld1")
-    j10 = b.part("J10", "other-m68k", "Mini-DIN-4_Shield", "other-m68k:MiniDIN-4_CUI_MD-40SM_Horizontal", "S-video", sheet="video")
     j11 = b.part("J11", "Connector_Generic", "Conn_01x06", "Connector_PinHeader_2.54mm:PinHeader_1x06_P2.54mm_Vertical",
                  "FTDI B (GND CTS VCC TXD RXD RTS)", sheet="io")
     j12 = b.part("J12", "Connector", "DE9_Pins_MountingHoles",
@@ -144,7 +183,6 @@ def build():
     sw1 = b.part("SW1", "Switch", "SW_Push", "Button_Switch_THT:SW_PUSH_6mm", "RESET", sheet="io")
     sw2 = b.part("SW2", "Switch", "SW_Push", "Button_Switch_THT:SW_PUSH_6mm", "NMI", sheet="cpld2")
     f1 = b.part("F1", "Device", "Polyfuse", "Fuse:Fuse_1206_3216Metric", "2A", sheet="power")
-    fb1 = b.part("FB1", "Device", "FerriteBead", "Inductor_SMD:L_0603_1608Metric", "600R@100MHz", sheet="video")
     holes = [b.part(f"H{i}", "Mechanical", "MountingHole_Pad", "MountingHole:MountingHole_3.2mm_M3_Pad", "M3", sheet="power")
              for i in range(1, 5)]
 
@@ -236,19 +274,21 @@ def build():
 
     # ------------------------------------------------------------------ CPLD1
     b.net("SYSRESET", u6.pin(p1["SYSRESET"]), u7.pin(p2["SYSRESET"]))          # GCLR, pin 1
-    b.net("CLK24", x1.pin("OUT"), u6.pin(p1["CLK24"]), u7.pin(p2["CLK24"]))    # GCLK1, pin 83
+    b.net("FCLK", x1.pin("OUT"), u6.pin(p1["FCLK"]), u7.pin(p2["FCLK"]))       # GCLK1, pin 83
     b.power("VCC", x1.pin("Vcc"), x1.pin("EN"))
     b.power("GND", x1.pin("GND"))
     decouple(x1, ["8"], "cpld1")
-    for name in ("IOCS", "LATCH", "DE", "HSYNC", "VSYNC"):
+    # CPLD1 -> CPLD2: the I/O select, the video word latch, display enable, the two syncs, and
+    # (revision 2) the audio count window and the color burst window, which CPLD1's slot counter times
+    for name in ("IOCS", "LATCH", "DE", "HSYNC", "VSYNC", "AUDSTEP", "BURST"):
         b.net(name, u6.pin(p1[name]), u7.pin(p2[name]))
-    b.net("HSYNC", u11.pin("16"))              # AD724 HSYNC
-    b.net("VSYNC", u11.pin("15"))              # AD724 VSYNC
     b.net("DUARTCS", u6.pin(p1["DUARTCS"]), u10.pin("CS"))
-    for u, sheet in ((u6, "cpld1"), (u7, "cpld2")):
+    for u, sheet, pmap in ((u6, "cpld1", p1), (u7, "cpld2", p2)):
         b.power("VCC", u.pins("VCCINT"), u.pins("VCCIO"))   # 3,43 + 13,26,38,53,66,78 (stacked hidden)
         b.power("GND", u.pins("GND"))                        # 7,19,32,42,47,59,72,82
-        b.power("GND", u.pin("84"), u.pin("2"))              # unused dedicated inputs OE1, OE2/GCLK2
+        for ded in ("84", "2"):                              # dedicated inputs OE1, OE2/GCLK2: to GND unless the pin map uses them
+            if ded not in pmap.values():
+                b.power("GND", u.pin(ded))
         decouple(u, ["3", "43", "13", "26", "38", "53", "66", "78"], sheet, bulk="10uF")
         u.nc_unused = True
     # JTAG chain: header -> U6 -> U7 -> header.  TDI 14, TMS 23, TCK 62, TDO 71 on both.
@@ -271,6 +311,14 @@ def build():
     b.power("VCC", j3.pin(4))
     b.power("GND", j3.pin(3), j3.pin("SH"))
     j3.nc(2, 6)
+    # second PS/2 port (revision 2; CPLD2 serves both with one receiver): the same wiring
+    for name, pin in (("PS2B_DAT", 1), ("PS2B_CLK", 5)):
+        r = R("4.7k", "cpld2", near="J13")
+        b.net(name, u7.pin(p2[name]), j13.pin(pin), r.pin(2))
+        b.power("VCC", r.pin(1))
+    b.power("VCC", j13.pin(4))
+    b.power("GND", j13.pin(3), j13.pin("SH"))
+    j13.nc(2, 6)
     # NMI button: active high, 10k pull-down, 100 nF debounce
     r = R("10k", "cpld2", near="SW2")
     c = C("100nF", "cpld2", near="SW2")
@@ -303,76 +351,73 @@ def build():
     c = C("100nF", "cpld2", near="J4")
     b.power("+3V3", c.pin(1))
     b.power("GND", c.pin(2))
-    # audio: 1k / 33nF low-pass (4.8 kHz corner; rev B4 had 10nF = 16 kHz, which passed the
-    # PDM sigma-delta hiss above 8 kHz) -> 10k:2.2k divider -> 10uF -> jack (both channels)
-    r_lp, c_lp = R("1k", "cpld2", near="J6"), C("33nF", "cpld2", near="J6")
-    r_div1, r_div2 = R("10k", "cpld2", near="J6"), R("2.2k", "cpld2", near="J6")
-    c_out = C("10uF", "cpld2", near="J6", fp=C0805)
+    # audio out (spec "audio"): the pulse from CPLD2 -> 1 k / 33 nF low-pass (4.8 kHz) -> 10 k : 4.7 k
+    # divider (revision 2; 2.2 k on rev C3, whose pulse density gave a smaller swing) -> 10 uF ->
+    # jack, both channels
+    au = sp["audio"]
+    r_lp, c_lp = R(ohms(au["lowpass_r_ohm"]), "audio", near="J6"), C(farads_nf(au["lowpass_c_nf"]), "audio", near="J6")
+    r_div1, r_div2 = R("10k", "audio", near="J6"), R("4.7k", "audio", near="J6")
+    c_out = C("10uF", "audio", near="J6", fp=C0805)
     b.net("AUDIO", u7.pin(p2["AUDIO"]), r_lp.pin(1))
     b.net("AUDIO_LP", r_lp.pin(2), c_lp.pin(1), r_div1.pin(1))
     b.net("AUDIO_DIV", r_div1.pin(2), r_div2.pin(1), c_out.pin(1))
     b.net("AUDIO_OUT", c_out.pin(2), j6.pin("T"), j6.pin("R"))
     b.power("GND", c_lp.pin(2), r_div2.pin(2), j6.pin("S"))
+    # audio in (spec "audio_in", revision 2): a converter that measures time.
+    #   jack tip -> series capacitor -> two low-pass stages -> AIN_SIG, held at about a third of
+    #   +5 V by a divider -> the LM311's inverting input (pin 3).
+    #   AIN_RAMP: a capacitor to ground charged from +5 V through a resistor, on the LM311's
+    #   non-inverting input (pin 2) and on a CPLD2 pin that holds it at ground (open drain)
+    #   except while it converts.
+    #   AIN_CMP: the LM311's open collector (pin 7) with a pull-up; high = the ramp has passed
+    #   the signal.  CPLD2 counts fast clocks from the release until it sees that.
+    ai = sp["audio_in"]
+    c_ser = C("%guF" % ai["series_c_uf"], "audio", near="J14")
+    r_f1, c_f1 = R(ohms(ai["filter_r1_ohm"]), "audio", near="U15"), C(farads_nf(ai["filter_c1_nf"]) + " C0G", "audio", near="U15")
+    r_f2, c_f2 = R(ohms(ai["filter_r2_ohm"]), "audio", near="U15"), C(farads_nf(ai["filter_c2_nf"]) + " C0G", "audio", near="U15")
+    r_bup, r_bdn = R(ohms(ai["bias_up_ohm"]), "audio", near="U15"), R(ohms(ai["bias_down_ohm"]), "audio", near="U15")
+    r_ramp, c_ramp = R(ohms(ai["ramp_r_ohm"]), "audio", near="U15"), C(farads_nf(ai["ramp_c_nf"]) + " C0G", "audio", near="U15")
+    r_cmp = R(ohms(ai["pullup_ohm"]), "audio", near="U15")
+    b.net("AIN_JACK", j14.pin("T"), c_ser.pin(1))
+    b.net("AIN_AC", c_ser.pin(2), r_f1.pin(1))
+    b.net("AIN_F1", r_f1.pin(2), c_f1.pin(1), r_f2.pin(1))
+    b.net("AIN_SIG", r_f2.pin(2), c_f2.pin(1), r_bup.pin(2), r_bdn.pin(1), u15.pin("3"))
+    b.net("AIN_RAMP", r_ramp.pin(2), c_ramp.pin(1), u15.pin("2"), u7.pin(p2["AIN_RAMP"]))
+    b.net("AIN_CMP", u15.pin("7"), r_cmp.pin(2), u7.pin(p2["AIN_CMP"]))
+    b.power("VCC", r_bup.pin(1), r_ramp.pin(1), r_cmp.pin(1), u15.pin("8"))
+    b.power("GND", c_f1.pin(2), c_f2.pin(2), r_bdn.pin(2), c_ramp.pin(2), u15.pin("1"), u15.pin("4"), j14.pin("S"))
+    j14.nc("R")                                # the ring: a stereo cable's right channel, not used
+    u15.nc("5", "6")                           # BALANCE and BAL/STRB: open when balancing is not used
+    decouple(u15, ["8"], "audio")
 
-    # ------------------------------------------------------------------ video (docs/video-encoder.md)
-    # AD724 (AD725 symbol stand-in): 1 STND, 2 AGND, 3 FIN, 4 APOS, 5 ENCD, 6 RIN, 7 GIN, 8 BIN,
-    # 9 CRMA, 10 COMP, 11 LUMA, 12 SELECT, 13 DGND, 14 DPOS, 15 VSYNC, 16 HSYNC
-    dacs = (("R", ["R2", "R1", "R0"], ["787", "1.58k", "3.16k"], "6"),
-            ("G", ["G2", "G1", "G0"], ["787", "1.58k", "3.16k"], "7"),
-            ("B", ["B1", "B0"], ["681", "1.37k"], "8"))
-    for colour, bits, values, adpin in dacs:
-        node = f"{colour}_DAC"
-        for bit, val in zip(bits, values):
-            r = R(val + " 1%", "video", near="U11")
-            b.net(bit, u7.pin(p2[bit]), r.pin(1))
-            b.net(node, r.pin(2))
-        term = R("75", "video", near="U11")
-        cc = C("100nF", "video", near="U11")
-        b.net(node, term.pin(1), cc.pin(1))
-        b.power("GND", term.pin(2))
-        b.net(f"{colour}IN", cc.pin(2), u11.pin(adpin))
-    # NTSC only (decision 2026-10-20): STND pulled up through 10k, PALJMP (CPLD2 input) pulled
-    # down through 10k; both resistors stay so a PAL board is a two-resistor mod, not a new layout
-    r_stnd, r_pal = R("10k", "video", near="U11"), R("10k", "cpld2", near="U7")
-    b.net("STND", u11.pin("1"), r_stnd.pin(2))
-    b.power("VCC", r_stnd.pin(1))
-    b.net("PALJMP", u7.pin(p2["PALJMP"]), r_pal.pin(1))
-    b.power("GND", r_pal.pin(2))
-    # subcarrier crystal on FIN with ~10 pF shunt; FSC mode (SELECT low via 10k); encode enabled
-    c_fin = C("10pF", "video", near="Y2")
-    b.net("FIN", u11.pin("3"), y2.pin(1), c_fin.pin(1))
-    b.power("GND", y2.pin(2), c_fin.pin(2))
-    r_sel = R("10k", "video", near="U11")
-    b.net("SELECT", u11.pin("12"), r_sel.pin(1))
-    b.power("GND", r_sel.pin(2))
-    b.power("VCC", u11.pin("5"))                                   # ENCD
-    # composite out: 220 uF (+ at the chip) then 75 ohm series to the RCA centre
+    # ------------------------------------------------------------------ video (spec video.dac; docs/rev2-plan.md)
+    # No encoder.  CPLD2's eight video pins each drive a resistor into one node, which a resistor
+    # to +5 V and one to ground size and bias; an emitter follower and 75 ohms take it to the jack.
+    #   LUMA0..3  the four bits of luminance      CSYNC  composite sync (low = sync)
+    #   CHROMA0..2  a square wave at the subcarrier, its inverse or a level (the burst is CHROMA0)
+    dac = sp["video"]["dac"]
+    drives = [(f"LUMA{i}", dac["luma_ohm"][i]) for i in range(4)] + [
+        ("CSYNC", dac["sync_ohm"]), ("CHROMA0", dac["chroma_a_ohm"]), ("CHROMA1", dac["chroma_b_ohm"]),
+        ("CHROMA2", dac["chroma_c_ohm"])]
+    for name, val in drives:
+        r = R(ohms(val), "video", near="Q2")
+        b.net(name, u7.pin(p2[name]), r.pin(1))
+        b.net("VID_NODE", r.pin(2))
+    r_vup, r_vdn = R(ohms(dac["pullup_ohm"]), "video", near="Q2"), R(ohms(dac["ground_ohm"]), "video", near="Q2")
+    b.net("VID_NODE", r_vup.pin(2), r_vdn.pin(1), q2.pin("B"))
+    b.power("VCC", r_vup.pin(1), q2.pin("C"))
+    b.power("GND", r_vdn.pin(2))
+    c = C("100nF", "video", near="Q2")          # at the follower's collector
+    b.power("VCC", c.pin(1))
+    b.power("GND", c.pin(2))
+    # follower -> 75 ohm -> 220 uF (+ toward the transistor) -> RCA center
+    r_emit, r_ser = R("470", "video", near="Q2"), R(ohms(dac["series_ohm"]), "video", near="J5")
     c_comp = C("220uF", "video", near="J5", fp=CP_RADIAL, symbol="C_Polarized")
-    r_ser = R("75", "video", near="J5")
-    b.net("COMP", u11.pin("10"), c_comp.pin(1))
-    b.net("COMP_AC", c_comp.pin(2), r_ser.pin(1))
-    b.net("VIDEO", r_ser.pin(2), j5.pin(1))
+    b.net("VID_E", q2.pin("E"), r_emit.pin(1), r_ser.pin(1))
+    b.power("GND", r_emit.pin(2))
+    b.net("VIDEO_DC", r_ser.pin(2), c_comp.pin(1))
+    b.net("VIDEO", c_comp.pin(2), j5.pin(1))
     b.power("GND", j5.pin(2))
-    # S-video (rev C2): LUMA and CRMA the same way, each 220 uF then 75 ohm, to the mini-DIN 4
-    # (1 GND-Y, 2 GND-C, 3 Y, 4 C); the AD724 drives all three outputs at once
-    c_y, c_c = C("220uF", "video", near="J10", fp=CP_RADIAL, symbol="C_Polarized"), C("220uF", "video", near="J10", fp=CP_RADIAL, symbol="C_Polarized")
-    r_y, r_c = R("75", "video", near="J10"), R("75", "video", near="J10")
-    b.net("LUMA", u11.pin("11"), c_y.pin(1))
-    b.net("LUMA_AC", c_y.pin(2), r_y.pin(1))
-    b.net("SVIDEO_Y", r_y.pin(2), j10.pin(3))
-    b.net("CRMA", u11.pin("9"), c_c.pin(1))
-    b.net("CRMA_AC", c_c.pin(2), r_c.pin(1))
-    b.net("SVIDEO_C", r_c.pin(2), j10.pin(4))
-    b.power("GND", j10.pin(1), j10.pin(2), j10.pin("SH"))
-    # supplies: APOS through a ferrite bead (+5VA), DPOS from VCC, 100 nF + 10 uF each
-    b.power("VCC", fb1.pin(1), u11.pin("14"))
-    b.power("+5VA", fb1.pin(2), u11.pin("4"))
-    for v, fp in (("100nF", C0603), ("10uF", C0805)):
-        c = C(v, "video", near="U11", fp=fp)
-        b.power("+5VA", c.pin(1))
-        b.power("GND", c.pin(2))
-    decouple(u11, ["14"], "video", bulk="10uF")
-    b.power("GND", u11.pin("2"), u11.pin("13"))
 
     # ------------------------------------------------------------------ DUART, serial, reset
     b.net("SYSRESET", u10.pin("RESET"))

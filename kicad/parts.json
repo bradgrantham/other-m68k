@@ -108,13 +108,6 @@
       "desc": "1 k 1% 0603",
       "assembly": "pcba"
     },
-    "2.2k|Resistor_SMD:R_0603_1608Metric": {
-      "mfr": "Yageo",
-      "mpn": "RC0603FR-072K2L",
-      "lcsc": "C4190",
-      "desc": "2.2 k 1% 0603",
-      "assembly": "pcba"
-    },
     "5.1k|Resistor_SMD:R_0603_1608Metric": {
       "mfr": "Yageo",
       "mpn": "RC0603FR-075K1L",
@@ -126,36 +119,6 @@
       "mfr": "Yageo",
       "mpn": "RC0603FR-0775RL",
       "desc": "75 ohm 1% 0603",
-      "assembly": "pcba"
-    },
-    "787 1%|Resistor_SMD:R_0603_1608Metric": {
-      "mfr": "Yageo",
-      "mpn": "RC0603FR-07787RL",
-      "desc": "787 ohm 1% 0603 (DAC)",
-      "assembly": "pcba"
-    },
-    "1.58k 1%|Resistor_SMD:R_0603_1608Metric": {
-      "mfr": "Yageo",
-      "mpn": "RC0603FR-071K58L",
-      "desc": "1.58 k 1% 0603 (DAC)",
-      "assembly": "pcba"
-    },
-    "3.16k 1%|Resistor_SMD:R_0603_1608Metric": {
-      "mfr": "Yageo",
-      "mpn": "RC0603FR-073K16L",
-      "desc": "3.16 k 1% 0603 (DAC)",
-      "assembly": "pcba"
-    },
-    "681 1%|Resistor_SMD:R_0603_1608Metric": {
-      "mfr": "Yageo",
-      "mpn": "RC0603FR-07681RL",
-      "desc": "681 ohm 1% 0603 (DAC)",
-      "assembly": "pcba"
-    },
-    "1.37k 1%|Resistor_SMD:R_0603_1608Metric": {
-      "mfr": "Yageo",
-      "mpn": "RC0603FR-071K37L",
-      "desc": "1.37 k 1% 0603 (DAC)",
       "assembly": "pcba"
     },
     "1N4148W|Diode_SMD:D_SOD-123": {
@@ -176,13 +139,6 @@
       "mpn": "LTST-C171KRKT",
       "desc": "red LED 0805, 2.0 V",
       "assembly": "pcba"
-    },
-    "600R@100MHz|Inductor_SMD:L_0603_1608Metric": {
-      "mfr": "Murata",
-      "mpn": "BLM18AG601SN1D",
-      "desc": "ferrite bead 600 ohm @ 100 MHz 0603",
-      "assembly": "pcba",
-      "note": "PCBWay substituted this for the BLM18PG601SN1D we listed (2026-10-28 quote review); no distributor lists a PG 601 value, so the original number was probably wrong. 600 ohm, 500 mA, 0.38 ohm max. FB1 only feeds the AD724 analog supply (+5VA, about 30 mA), so any 0603 600 ohm bead does"
     },
     "USB-C power|*": {
       "mfr": "GCT",
@@ -245,26 +201,12 @@
       "desc": "mounting hole",
       "assembly": "dnp"
     },
-    "AD724JR|*": {
-      "mfr": "Analog Devices",
-      "mpn": "AD724JRZ",
-      "desc": "RGB to NTSC/PAL encoder, SOIC-16W",
-      "assembly": "customer",
-      "note": "Not in the assembly BOM: we buy and hand-solder it. LAST TIME BUY, DigiKey LTB 2027-07-29, about $25 there against $77 quoted by PCBWay (2026-10); buy spares for the bare boards"
-    },
     "AP2112K-3.3|*": {
       "mfr": "Diodes Inc",
       "mpn": "AP2112K-3.3TRG1",
       "lcsc": "C51118",
       "desc": "3.3 V 600 mA LDO SOT-23-5",
       "assembly": "pcba"
-    },
-    "24MHz|*": {
-      "mfr": "ECS",
-      "mpn": "ECS-2200B-240",
-      "desc": "24 MHz 5 V HCMOS oscillator, half-size DIP-8; any 24 MHz 5 V half-size DIP-8 oscillator is acceptable",
-      "assembly": "pcba",
-      "note": "Pin 1 is tied to VCC, so any part with pin 1 NC or an active-high enable fits; the ECS-2200B-240 has a tri-state pin 1 with internal pull-up. DigiKey in stock 2026-10; the ECS-2100A-240 of the B4 BOM was 18 weeks"
     },
     "3.6864MHz|*": {
       "mfr": "ECS",
@@ -285,12 +227,6 @@
       "desc": "4.50 V reset supervisor, open drain, SOT-23",
       "assembly": "pcba"
     },
-    "3.579545MHz|*": {
-      "mfr": "ECS",
-      "mpn": "ECS-35-17-4X",
-      "desc": "3.579545 MHz crystal HC-49/US (NTSC subcarrier)",
-      "assembly": "pcba"
-    },
     "Logic analyzer (gusmanb 2x15)|*": {
       "mfr": "Sullins",
       "mpn": "PRPC015DAAN-RC",
@@ -301,12 +237,6 @@
       "mfr": "Yageo",
       "mpn": "YC164-JR-07100RL",
       "desc": "4 x 100 ohm resistor array, 4x0603 convex (1206 size); alt Panasonic EXB-38V101JV",
-      "assembly": "pcba"
-    },
-    "S-video|*": {
-      "mfr": "CUI Devices",
-      "mpn": "MD-40SM",
-      "desc": "mini-DIN 4 jack (S-video), right angle",
       "assembly": "pcba"
     },
     "FTDI B (GND CTS VCC TXD RXD RTS)|*": {
@@ -357,13 +287,161 @@
       "desc": "PTC resettable fuse 0.2 A hold / 0.42 A trip, 24 V, 1206",
       "assembly": "pcba",
       "note": "DigiKey/Element14"
+    },
+    "24k|Resistor_SMD:R_0603_1608Metric": {
+      "mfr": "Yageo",
+      "mpn": "RC0603FR-0724KL",
+      "desc": "24 k 1% 0603 (video network)",
+      "assembly": "pcba",
+      "verify": true
+    },
+    "12k|Resistor_SMD:R_0603_1608Metric": {
+      "mfr": "Yageo",
+      "mpn": "RC0603FR-0712KL",
+      "desc": "12 k 1% 0603 (video network)",
+      "assembly": "pcba",
+      "verify": true
+    },
+    "6.2k|Resistor_SMD:R_0603_1608Metric": {
+      "mfr": "Yageo",
+      "mpn": "RC0603FR-076K2L",
+      "desc": "6.2 k 1% 0603 (video network)",
+      "assembly": "pcba",
+      "verify": true
+    },
+    "3k|Resistor_SMD:R_0603_1608Metric": {
+      "mfr": "Yageo",
+      "mpn": "RC0603FR-073KL",
+      "desc": "3 k 1% 0603 (video network)",
+      "assembly": "pcba",
+      "verify": true
+    },
+    "3.9k|Resistor_SMD:R_0603_1608Metric": {
+      "mfr": "Yageo",
+      "mpn": "RC0603FR-073K9L",
+      "desc": "3.9 k 1% 0603 (video network)",
+      "assembly": "pcba",
+      "verify": true
+    },
+    "20k|Resistor_SMD:R_0603_1608Metric": {
+      "mfr": "Yageo",
+      "mpn": "RC0603FR-0720KL",
+      "desc": "20 k 1% 0603 (video network)",
+      "assembly": "pcba",
+      "verify": true
+    },
+    "6.8k|Resistor_SMD:R_0603_1608Metric": {
+      "mfr": "Yageo",
+      "mpn": "RC0603FR-076K8L",
+      "desc": "6.8 k 1% 0603 (video network)",
+      "assembly": "pcba",
+      "verify": true
+    },
+    "4.3k|Resistor_SMD:R_0603_1608Metric": {
+      "mfr": "Yageo",
+      "mpn": "RC0603FR-074K3L",
+      "desc": "4.3 k 1% 0603 (video network, bias; to be trimmed when the CPLD's output-high level is measured)",
+      "assembly": "pcba",
+      "verify": true
+    },
+    "3.6k|Resistor_SMD:R_0603_1608Metric": {
+      "mfr": "Yageo",
+      "mpn": "RC0603FR-073K6L",
+      "desc": "3.6 k 1% 0603 (video network, bias; to be trimmed with the 4.3 k)",
+      "assembly": "pcba",
+      "verify": true
+    },
+    "470|Resistor_SMD:R_0603_1608Metric": {
+      "mfr": "Yageo",
+      "mpn": "RC0603FR-07470RL",
+      "desc": "470 ohm 1% 0603 (video follower's emitter)",
+      "assembly": "pcba",
+      "verify": true
+    },
+    "22k|Resistor_SMD:R_0603_1608Metric": {
+      "mfr": "Yageo",
+      "mpn": "RC0603FR-0722KL",
+      "desc": "22 k 1% 0603 (audio input filter)",
+      "assembly": "pcba",
+      "verify": true
+    },
+    "220k|Resistor_SMD:R_0603_1608Metric": {
+      "mfr": "Yageo",
+      "mpn": "RC0603FR-07220KL",
+      "desc": "220 k 1% 0603 (audio input bias)",
+      "assembly": "pcba",
+      "verify": true
+    },
+    "110k|Resistor_SMD:R_0603_1608Metric": {
+      "mfr": "Yageo",
+      "mpn": "RC0603FR-07110KL",
+      "desc": "110 k 1% 0603 (audio input bias)",
+      "assembly": "pcba",
+      "verify": true
+    },
+    "3.3nF C0G|Capacitor_SMD:C_0603_1608Metric": {
+      "mfr": "Samsung",
+      "mpn": "CL10C332JB8NNNC",
+      "desc": "3.3 nF 50 V C0G 5% 0603 (audio input filter); any 0603 C0G 3.3 nF 5% is acceptable",
+      "assembly": "pcba",
+      "verify": true
+    },
+    "680pF C0G|Capacitor_SMD:C_0603_1608Metric": {
+      "mfr": "Samsung",
+      "mpn": "CL10C681JB8NNNC",
+      "desc": "680 pF 50 V C0G 5% 0603 (audio input filter); any 0603 C0G 680 pF 5% is acceptable",
+      "assembly": "pcba",
+      "verify": true
+    },
+    "1nF C0G|Capacitor_SMD:C_0603_1608Metric": {
+      "mfr": "Samsung",
+      "mpn": "CL10C102JB8NNNC",
+      "desc": "1 nF 50 V C0G 5% 0603 (audio input ramp: the capacitor the conversion times, so C0G and 5%)",
+      "assembly": "pcba",
+      "verify": true
+    },
+    "BC847C|*": {
+      "mfr": "Nexperia",
+      "mpn": "BC847C,215",
+      "desc": "NPN transistor, gain 420 to 800, SOT-23 (video output follower); the C gain group matters",
+      "assembly": "pcba",
+      "verify": true,
+      "note": "docs/rev2-plan.md: with a gain of 100 white is compressed about 5%, with 400 about 1%"
+    },
+    "LM311|*": {
+      "mfr": "Texas Instruments",
+      "mpn": "LM311DR",
+      "desc": "voltage comparator, open collector output, SOIC-8 (audio input)",
+      "assembly": "pcba",
+      "verify": true,
+      "note": "Data sheet TI SLCS007K. Its common-mode range (0.5 V above V- to 2.0 V below V+) sets the audio input's bias: spec audio_in"
+    },
+    "3.5mm audio in|*": {
+      "mfr": "CUI Devices",
+      "mpn": "SJ1-3523N",
+      "desc": "3.5 mm stereo jack, right angle (audio input; tip used, ring open)",
+      "assembly": "pcba"
+    },
+    "PS/2 B|*": {
+      "mfr": "CUI Devices",
+      "mpn": "MD-60SM",
+      "desc": "mini-DIN 6 jack, right angle (second PS/2 port)",
+      "assembly": "pcba"
+    },
+    "28.636MHz|*": {
+      "mfr": "ECS",
+      "mpn": "ECS-2200B-286",
+      "desc": "28.63636 MHz 5 V HCMOS oscillator, half-size DIP-8; any 28.63636 MHz (8 x the NTSC subcarrier) 5 V half-size DIP-8 oscillator is acceptable",
+      "assembly": "pcba",
+      "verify": true,
+      "note": "Part number formed by analogy with the ECS-2200B-240 of rev C3 and not checked against a distributor. Pin 1 is tied to VCC, so any part with pin 1 NC or an active-high enable fits"
     }
   },
   "by_ref": {
     "U1": {
       "mfr": "Motorola",
-      "mpn": "MC68000P12",
-      "desc": "68000 CPU 12 MHz DIP-64",
+      "mpn": "MC68HC000P16",
+      "desc": "68HC000 CPU 16 MHz DIP-64 (run at 14.318 MHz)",
       "assembly": "socket",
       "chip_supply": "customer",
       "socket": {
