@@ -263,7 +263,7 @@ function code comes from the zero-cost `M68K_SET_FC_CALLBACK` macro in `m68kconf
   too early gets a wrong sample here as it would on the board. Every figure comes from `generated/audio_in.h`, the
   same ones the sample table is made from, so the emulator is the chain with ideal parts: part tolerance, noise and
   the comparator's real behaviour are not modelled. `tests/audioin` records tones through it with the SDK's
-  `audio_in_start` and measures them: 35 dB at 1 kHz and 29 dB at 7 kHz, 10 dB below full level; 44 dB at 300 Hz at
+  `audio_in_start` and with the program `record`, and measures them: 35 dB at 1 kHz and 29 dB at 7 kHz, 10 dB below full level; 44 dB at 300 Hz at
   full level; silence is a steady 128.
 
 * **Joystick port** (spec rev 11): `joy.c` models the Atari port on the DUART's IP/OP pins.

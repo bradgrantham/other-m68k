@@ -20,6 +20,8 @@ Session fields:
            (--screenshot), so its colors are the emulator's (generated/palette.h), whichever
            page and mode are on
   joy, paddle   passed to the emulator's --joy / --paddle
+  audio_in true: a sound plays into the audio input jack (the emulator's --audio-in), three
+           notes made here, for a session that records
   serial   text sent into serial port A (\\n = CR), 100 frames after the typing starts
 
 The card also gets two files made here, so that no binary sits in the repository:
@@ -70,6 +72,21 @@ def make_media(dirname):
     open(os.path.join(dirname, "CHIME.PCM"), "wb").write(pcm)
 
 
+def make_input(path):
+    """What plays into the audio input jack while a session records: three notes over and
+    over, a little under line level, as a 16-bit WAV (full scale is line level)."""
+    import math, struct, wave
+    rate = 48000
+    w = wave.open(path, "wb"); w.setnchannels(1); w.setsampwidth(2); w.setframerate(rate)
+    out = bytearray()
+    for i in range(30):                                 # 15 seconds
+        hz = (392.0, 493.88, 587.33)[i % 3]             # G B D, half a second each
+        for n in range(rate // 2):
+            env = min(1.0, n / 200.0) * math.exp(-3.0 * n / rate)
+            out += struct.pack("<h", int(23000 * env * math.sin(2 * math.pi * hz * n / rate)))
+    w.writeframes(bytes(out)); w.close()
+
+
 def make_card(path):
     """A small FAT32 card: the card package (`make card` at the top level: the optional
     programs, the guide's listings, its README), the other files in card/, and the picture
@@ -118,6 +135,11 @@ def run(name, s, card):
         cmd += ["--joy", s["joy"]]
     if s.get("paddle"):
         cmd += ["--paddle", s["paddle"]]
+    if s.get("audio_in"):
+        sound = os.path.join(BUILD, "input.wav")
+        if not os.path.exists(sound):
+            make_input(sound)
+        cmd += ["--audio-in", sound]
     if s.get("serial"):
         cmd += ["--serial-type", s["serial"].replace("\n", "\\n"),
                 "--serial-type-delay", str(s.get("delay", 350) + 100)]

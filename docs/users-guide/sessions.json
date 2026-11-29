@@ -134,6 +134,22 @@
   "frames": 1200,
   "start": "C:/> sdplay"
  },
+ "recording": {
+  "keys": "record D:MEMO.WAV\n",
+  "sd": true,
+  "audio_in": true,
+  "frames": 640,
+  "start": "C:/> record",
+  "note": "Caught while it records, about four seconds in: the level line must be on the screen, with part of its bar lit."
+ },
+ "record": {
+  "keys": "record D:MEMO.WAV\n\\p\\p\\p\\p\\p\\p\\p\\p\\p\\p \\psdplay D:MEMO.WAV\n",
+  "sd": true,
+  "audio_in": true,
+  "frames": 1500,
+  "start": "C:/> record",
+  "expect": "seconds in D:MEMO.WAV"
+ },
  "joystick": {
   "keys": "joytest -j\n",
   "joy": "left,fire",

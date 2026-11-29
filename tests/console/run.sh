@@ -92,6 +92,7 @@ has "Margins   0 0 0 0" "info: the margins"
 narrow "info fits 50 columns"
 run "info hw\ninfo x\n"
 has "ID        6804" "info hw: the glue's ID"
+has "Audio in  128" "info hw: the audio input at rest reads 128"
 has "usage: info [hw]" "info with a wrong word"
 
 # a listing longer than the screen stops and asks; a key goes on, ESC ends it

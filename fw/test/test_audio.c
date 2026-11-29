@@ -4,6 +4,7 @@
  * blocking wait inside audio.c runs lines through host_audio_wait(). */
 #include "test.h"
 #include "audio.h"
+#include "audio_in.h"
 
 /* BIOS globals audio.c refers to */
 uint16_t inten_shadow;
@@ -17,10 +18,15 @@ void host_audio_out(uint8_t p) { if (out_n < sizeof out) out[out_n] = p; out_n++
 void host_inten_update(void)
 {
     inten_updates++;
+    audio_update_mode();                                    /* as irq_update_inten does */
     if (audio_cb || irq_user_hook[IRQ_HSYNC_LEVEL] || audio_active()) inten_shadow |= INTEN_HSYNC;
     else inten_shadow &= (uint16_t)~INTEN_HSYNC;
 }
-void host_vector_set(int slow) { vector_slow = (unsigned)slow; }
+void host_vector_set(int mode) { vector_slow = (unsigned)mode; }       /* 0 playing, 1 slow, 2 recording */
+/* the AUDIO register while it records: each reading is further on by the next count */
+static uint8_t in_reg, in_counts[8192];
+static unsigned in_n;
+uint8_t host_audio_in(void) { in_reg = (uint8_t)(in_reg + in_counts[in_n++ % sizeof in_counts]); return in_reg; }
 void host_audio_wait(void) { waits++; audio_isr_service(); }
 static uint16_t audctl = 0xFFFF; static unsigned audctl_n;
 void host_audctl_out(uint16_t v) { audctl = v; audctl_n++; }
@@ -192,4 +198,84 @@ void test_audio(void)
     audio_stop();
     CHECK_EQ(audio_rec(1), 0);
     audio_stop(); CHECK_EQ(audctl, 0); CHECK_EQ(audio_rec(-1), 0);
+
+    /* a recording into the program's buffer (audio_rec_start): one sample a line, the count
+     * since the last reading looked up in audio_in_sample[] */
+    static uint8_t rb[64];
+    for (unsigned i = 0; i < sizeof in_counts; i++) in_counts[i] = (uint8_t)(40 + i % 180);
+    CHECK_EQ(audio_rec_count(), 0);
+    CHECK_EQ(audio_rec_start(0, 16, 0), E_INVAL);
+    CHECK_EQ(audio_rec_start(rb, 0, 0), E_INVAL);
+    audio_cb = (irq_hook_fn)1;
+    CHECK_EQ(audio_rec_start(rb, 16, 0), E_INVAL);                       /* a callback owns the register */
+    audio_cb = 0;
+    CHECK(audio_start(256) != 0);
+    CHECK_EQ(audio_rec_start(rb, 16, 0), E_INVAL);                       /* and so does a stream */
+    audio_stop();
+    CHECK_EQ(audio_rec(-1), 0); CHECK(!audio_active());
+
+    /* not a ring: it fills and stops. The first two readings are thrown away (two waits). */
+    in_n = 0; in_reg = 77; waits = 0; inten_shadow = 0;
+    memset(rb, 0xEE, sizeof rb);
+    CHECK_EQ(audio_rec_start(rb + 8, 16, 0), 0);
+    CHECK_EQ(waits, 2); CHECK_EQ(in_n, 2);
+    CHECK_EQ(audio_rec(-1), 1); CHECK_EQ(audctl, AUDCTL_REC);
+    CHECK(audio_active()); CHECK(inten_shadow & INTEN_HSYNC); CHECK_EQ(vector_slow, 2);
+    CHECK_EQ(audio_rec_count(), 0);
+    for (int i = 0; i < 15; i++) audio_isr_service();
+    CHECK_EQ(audio_rec_count(), 15); CHECK(audio_active());
+    audio_isr_service();
+    CHECK_EQ(audio_rec_count(), 16);
+    CHECK(!audio_active()); CHECK(!(inten_shadow & INTEN_HSYNC)); CHECK_EQ(vector_slow, 0);
+    audio_isr_service(); audio_isr_service();                            /* a stray line stores nothing */
+    CHECK_EQ(in_n, 18);
+    { int ok = 1; for (int i = 0; i < 16; i++) ok &= rb[8 + i] == audio_in_sample[in_counts[2 + i]]; CHECK(ok); }
+    CHECK_EQ(rb[7], 0xEE); CHECK_EQ(rb[24], 0xEE);                       /* nothing outside the buffer */
+    CHECK_EQ(audio_rec(-1), 1);                                          /* the input stays on until it is turned off */
+    out_n = 0;
+    CHECK_EQ(audio_rec(0), 1); CHECK_EQ(audctl, 0); CHECK_EQ(out[0], AUDIO_IDLE_SAMPLE);
+    CHECK_EQ(audio_rec_count(), 16);                                     /* still readable */
+
+    /* a ring: it goes round, and the count goes on */
+    in_n = 0; in_reg = 3;
+    memset(rb, 0xEE, sizeof rb);
+    CHECK_EQ(audio_rec_start(rb + 8, 16, 1), 0);
+    CHECK_EQ(audio_rec_count(), 0);
+    for (int i = 0; i < 40; i++) audio_isr_service();
+    CHECK_EQ(audio_rec_count(), 40); CHECK(audio_active());
+    { int ok = 1; for (int i = 24; i < 40; i++) ok &= rb[8 + i % 16] == audio_in_sample[in_counts[2 + i]]; CHECK(ok); }
+    CHECK_EQ(rb[7], 0xEE); CHECK_EQ(rb[24], 0xEE);
+    /* a second start replaces the first */
+    CHECK_EQ(audio_rec_start(rb + 32, 8, 1), 0);
+    CHECK_EQ(audio_rec_count(), 0);
+    audio_isr_service();
+    CHECK_EQ(audio_rec_count(), 1); CHECK(rb[32] != 0xEE);
+    /* a hook on the line interrupt: the slow handler, which does the same work */
+    irq_user_hook[IRQ_HSYNC_LEVEL] = (irq_hook_fn)1; host_inten_update(); audio_update_mode();
+    CHECK_EQ(vector_slow, 1);
+    audio_isr_service(); CHECK_EQ(audio_rec_count(), 2);
+    irq_user_hook[IRQ_HSYNC_LEVEL] = 0; audio_update_mode();
+    CHECK_EQ(vector_slow, 2);
+    /* the program's end stops it and forgets the count; a stream's start stops it too */
+    audio_stop();
+    CHECK(!audio_active()); CHECK_EQ(audio_rec(-1), 0); CHECK_EQ(audio_rec_count(), 0); CHECK_EQ(vector_slow, 0);
+    CHECK_EQ(audio_rec_start(rb, 16, 1), 0);
+    CHECK(audio_start(256) != 0);
+    CHECK(!audio_rec_state.ptr); CHECK_EQ(audio_rec(-1), 0);
+    audio_stop();
+
+    /* the probe of `info hw`: the lowest and highest of 32 samples; refused while recording */
+    uint8_t lo = 1, hi = 1;
+    for (unsigned i = 0; i < sizeof in_counts; i++) in_counts[i] = (uint8_t)(100 + i % 3);
+    in_n = 0;
+    CHECK_EQ(audio_in_probe(&lo, &hi), 0);
+    CHECK_EQ(lo, audio_in_sample[100]); CHECK_EQ(hi, audio_in_sample[102]);
+    /* a buffer of one byte: the two readings before it do not fill it */
+    CHECK_EQ(audio_rec_start(rb, 1, 0), 0); CHECK_EQ(audio_rec_count(), 0); CHECK(audio_active());
+    audio_isr_service(); CHECK_EQ(audio_rec_count(), 1); CHECK(!audio_active());
+    audio_stop();
+    CHECK_EQ(audio_rec(-1), 0); CHECK(!audio_active()); CHECK_EQ(audctl, 0);
+    CHECK_EQ(audio_rec(1), 0);
+    CHECK_EQ(audio_in_probe(&lo, &hi), E_INVAL);
+    audio_stop();
 }

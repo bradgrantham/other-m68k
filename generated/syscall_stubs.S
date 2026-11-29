@@ -395,3 +395,22 @@ sys_audio_rec:
 	moveq #46,%d0
 	trap #15
 	rts
+
+	.globl sys_audio_rec_start
+	.type sys_audio_rec_start, @function
+sys_audio_rec_start:
+	movem.l %d2,-(%sp)
+	move.l 8(%sp),%a0
+	move.l 12(%sp),%d1
+	move.l 16(%sp),%d2
+	moveq #47,%d0
+	trap #15
+	movem.l (%sp)+,%d2
+	rts
+
+	.globl sys_audio_rec_count
+	.type sys_audio_rec_count, @function
+sys_audio_rec_count:
+	moveq #48,%d0
+	trap #15
+	rts

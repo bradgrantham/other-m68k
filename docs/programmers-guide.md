@@ -27,7 +27,8 @@ What revision 2 changes for a program written for rev C3:
   the SDK's pattern encoder (`pdm.h`) is gone ([1.8](#18-sound-the-easy-way),
   [2.8](#28-audio)).
 * **An audio input.** A line-level jack, converted once a video line by the same register:
-  `AUDCTL`, `sys_audio_rec` (call 46) and the SDK's `audio_in_start`
+  `AUDCTL`, `sys_audio_rec`, `sys_audio_rec_start` and `sys_audio_rec_count` (calls 46 to 48),
+  the SDK's `audio_in_start` and `audio_in_stream`, and the program `record`
   ([1.8](#recording), [2.8](#the-audio-input)).
 * **A second PS/2 port** on the one receiver, for a mouse; the BIOS queues its bytes and
   does nothing more with them yet ([2.9](#the-second-port)).
@@ -269,7 +270,8 @@ hides at each edge ([1.5](#the-part-of-the-screen-that-shows)); `info` lists the
 version, the ROM and its checksum, RAM, both drives with their free space, the screen mode,
 the margins, the clock, the serial port and the keyboard, and `info hw` the registers and
 counters instead (the ID register, the BIOS's INTEN and GPIO shadows, serial overruns, PS/2
-errors, how many erase sectors of C: have been written since reset). `help` lists the commands
+errors, how many erase sectors of C: have been written since reset, and what the audio input
+reads: [2.8](#the-audio-input)). `help` lists the commands
 in six groups, `help GROUP` and `help NAME` say more. A command that lists things (`dir`,
 `cat`, `help`, `info`, `history`, `md`, `regs`, `sd`) pauses when it has filled the screen: a
 key goes on, ESC stops it. The pause is for a person at the prompt only; there is none in a
@@ -1182,7 +1184,8 @@ latency), so no buffer arrived late. In a window (without `--headless`) you hear
 a square-wave melody with a decaying envelope over a triangle bass, synthesized at the line
 rate straight into 512-byte buffers while it prints the notes. `sdplay FILE.PCM` plays a file
 of samples from a drive (`sdplay -half` one recorded at half the rate, 7,850 Hz, each sample
-for two lines).
+for two lines), and `sdplay FILE.WAV` a WAV of 8-bit mono samples at either rate, which is
+what `record` writes: the file's header says which.
 
 What to expect: tones, chip music, speech and sampled sound, band-limited to about 7.8 kHz,
 with 8-bit resolution. By a model of the pulse and the output filter, the noise is about
@@ -1201,14 +1204,21 @@ own: make it the callback's first act and work out the next sample afterwards; s
 
 The board has an audio input: a 3.5 mm jack for line level (1 V rms), converted once a video
 line to a sample of the same kind the stream plays: unsigned 8 bits, 128 for silence, line
-level full scale, 15,700 a second. The SDK's `audioin.h` (in `libsys.a`) records into a
-buffer of yours from the line interrupt, so the program is free meanwhile:
+level full scale, 15,700 a second. The BIOS takes the samples in its line interrupt and
+stores them in a buffer of yours (`sys_audio_rec_start`), so the program is free meanwhile.
+The SDK's `audioin.h` (in `libsys.a`) wraps that:
 
 | call | what it does |
 |---|---|
-| `audio_in_start(buf, n)` | begin recording `n` samples into `buf`. 0, or a negative `E_*` code from the BIOS (`E_INVAL` while the audio stream is open). The first sample arrives two video lines later |
+| `audio_in_start(buf, n)` | begin recording `n` samples into `buf`. 0, or a negative `E_*` code from the BIOS (`E_INVAL` while the audio stream is open or an audio callback is installed, `E_FAULT` for a buffer outside the program's memory). It returns when the first sample is due, a few video lines later |
 | `audio_in_count()` | samples recorded so far. Recording stops by itself when the buffer is full, but the input stays switched on until `audio_in_stop` |
 | `audio_in_stop()` | end the recording and return the number of samples recorded |
+| `audio_in_stream(ring, size)` | begin recording into `ring` as a ring of `size` bytes, for as long as you like: the program takes the samples out as they come |
+| `audio_in_avail()` | samples waiting in the ring |
+| `audio_in_take(dst, max)` | copy up to `max` waiting samples to `dst`, the oldest first, and return how many |
+| `audio_in_lost()` | samples that were overwritten before they were taken. When that happens everything waiting is dropped and the taking begins again with the newest |
+
+The first three record a fixed length into memory:
 
 ```c
 /* parrot.c: record a second from the audio input, then play it back. */
@@ -1243,13 +1253,38 @@ int main(void)
 }
 ```
 
+The other four are for a recording of no fixed length, which has to leave memory as it
+arrives. The ring only has to hold what comes in while the program is busy elsewhere, at
+15,700 bytes a second:
+
+```c
+static uint8_t ring[32768], block[512];         /* the ring holds two seconds */
+
+if (audio_in_stream(ring, sizeof ring) < 0) return 1;
+while (sys_pollchar() < 0) {                    /* until a key */
+    uint32_t n = audio_in_take(block, sizeof block);
+    if (n) sys_write(fd, n, block);             /* n samples, the oldest first */
+    else sys_wait_vblank();
+}
+audio_in_stop();
+if (audio_in_lost()) printf("the card was too slow\n");
+```
+
+`sdk/examples/record.c` (`record` on C:) is the whole of such a program: it writes a WAV
+file to the card a block at a time, at 15,700 samples a second or at half that after a
+seven-tap half-band filter, shows a level bar, and stops at a key or after a given time.
+In the emulator it writes two seconds at the full rate to the card and loses nothing
+(*measured*, `tests/audioin`).
+
 The audio output is silent while the input is on (one register serves both, [2.8](#the-audio-input)),
-and a recording cannot run beside the audio stream or another audio callback: `audio_in_start`
-uses `sys_audio_rec` and `sys_set_audio_cb` itself. While it records, the line interrupt
-takes 565 of the 912 clocks in a line, 62 % of the CPU (*measured*: its callback is plain C
-called through the BIOS's slow handler). A flash write to C:
-masks interrupts for 0.13 s and the recording loses those lines, so write a recording to D:,
-or to C: after `audio_in_stop`. A recording written to a file as it is plays with `sdplay`.
+and a recording cannot run beside the audio stream or an audio callback. While it records,
+the line interrupt takes 314 of the 912 clocks in a line, 34 % of the CPU (*measured* 315:
+[2.7](#what-an-interrupt-costs)). The handler has to read the register between one line's
+conversion and the next, so **nothing may keep interrupts masked for most of a line while a
+recording runs**, or a sample comes out as the sum of two. A flash write to C: masks them
+for 0.13 s, so write a recording to D:, or to C: after `audio_in_stop`; the BIOS's own
+masked stretches are short, except that sending a byte to the keyboard (a change of its
+lights) spoils a sample or two. A recording written to a file as it is plays with `sdplay`.
 
 In the emulator `--audio-in FILE.wav` is the sound at the jack: a PCM WAV of 8 or 16 bits at
 any rate, full scale standing for line level, which starts when the program turns recording
@@ -1259,7 +1294,7 @@ emulator converts with the parts at their nominal values and no noise, and the c
 table undoes exactly those values, so this shows the arithmetic and the software, not what a
 board will sound like. `tests/audioin` records tones this way and measures them;
 `generated/HARDWARE.md` ("Audio input") has the circuit and what was computed for it, and
-`docs/rev2-plan.md` the measurements. There is no recording program on C: yet.
+`docs/rev2-plan.md` the measurements.
 
 ### Slow-scan television
 
@@ -1494,7 +1529,9 @@ so a file of samples can stream straight into it (`sdk/examples/sdplay.c` does t
 | 43 | `int sys_set_video_safe(const struct video_safe *safe)` | Set that rectangle (what the monitor's `margin` calls). The console is laid out again inside it in whole cells, centered, and repainted from its copy of the text; lines that no longer fit are cut off at the right and dropped from the top. The setting lasts until reset. 0, or `E_INVAL`, with nothing changed, if the rectangle leaves the page or is smaller than 242 x 200; `E_FAULT`. |
 | 44 | `int sys_con_layout(struct con_layout *layout)` | Where the console's cells are on the page: `x`, `y` of the top left pixel of cell (0, 0) and `cell_width`, `cell_height`, in pixels of the video mode in use (6 x 10 in the 320-wide mode, 8 x 10 in the 640-wide). `x` is even. 0, or `E_FAULT`. |
 | 45 | `int sys_video_mode(int mode)` | Set the video mode and return the one that was on; a negative `mode` only asks. `VIDEO_MODE_HIRES` (640 pixels a line of four bits, luminance only) and `VIDEO_MODE_MONO` (no color burst, no chroma) added together: `VIDEO_MODE_320` is 0, `VIDEO_MODE_640` both. The console lays itself out for the mode and repaints its text; the pages are not converted. The mode goes back to the monitor's when the program ends. `E_INVAL` for a mode with other bits. |
-| 46 | `int sys_audio_rec(int on)` | Turn the `AUDIO` register to recording (1) or back to playing (0) and return what it was; a negative argument only asks. While it records the audio output is silent and the register advances once a video line by the count of one conversion of the audio input ([2.8](#the-audio-input)); the program takes the samples itself from an audio callback, which the SDK's `audio_in_start` wraps. `E_INVAL`, with nothing changed, while an audio stream is open. Opening a stream and the end of the program turn recording off. |
+| 46 | `int sys_audio_rec(int on)` | Turn the `AUDIO` register to recording (1) or back to playing (0) and return what it was; a negative argument only asks. While it records the audio output is silent and the register advances once a video line by the count of one conversion of the audio input ([2.8](#the-audio-input)); with this call alone the program takes the samples itself, from an audio callback; `sys_audio_rec_start` has the BIOS take them. Turning it off also ends a recording begun with `sys_audio_rec_start`. `E_INVAL`, with nothing changed, while an audio stream is open. Opening a stream and the end of the program turn recording off. |
+| 47 | `int sys_audio_rec_start(uint8_t *buf, uint32_t size, int loop)` | Record from the audio input into `buf`: recording is turned on and the line interrupt stores one sample a video line, an unsigned byte with 128 for silence, as the stream plays them. `loop` 0: it stops by itself when `size` bytes are stored. `loop` not 0: `buf` is a ring, and the program must take the samples out before they are overwritten. It returns when the first sample is due, a few lines later. End it with `sys_audio_rec(0)`. `E_INVAL` for a size of 0, while an audio stream is open or while an audio callback is installed; `E_FAULT` if the buffer is not in the program's memory. The SDK's `audio_in_start` and `audio_in_stream` wrap it ([1.8](#recording)) |
+| 48 | `uint32_t sys_audio_rec_count(void)` | Samples stored since `sys_audio_rec_start` (it goes on past `size` for a ring: the newest is at (count - 1) modulo `size`). It stays readable after the recording is ended, until the next begins or the program ends |
 
 Any other number returns `E_NOSYS`. The constants and structures (`O_*`, `SEEK_*`, `ATTR_*`,
 `VIDEO_STD_NTSC`, `VIDEO_MODE_*`, `KEY_*`, `AUDIO_BUF_MAX`, `AUDIO_NBUF`, `JOY_*`, `PADDLE_FULL`, `PADDLE_A_VALID`,
@@ -1515,7 +1552,7 @@ port (`JOY_IP_*`, `JOY_OP_DISCHARGE`, `PADDLE_FULL_SCALE_US`, `JOY_ACR_PADDLES`)
 | `E_FAULT` | -14 | pointer outside user RAM, or a path not ended within 128 bytes |
 | `E_EXIST` | -17 | the name exists (`sys_rename`, `sys_mkdir`), or the directory is not empty (`sys_unlink`) |
 | `E_NODEV` | -19 | no card, or no FAT volume on it (or an unformatted C:) |
-| `E_INVAL` | -22 | bad argument, a drive letter other than C: and D:, or `sys_audio_rec` while a stream is open |
+| `E_INVAL` | -22 | bad argument, a drive letter other than C: and D:, or `sys_audio_rec` or `sys_audio_rec_start` while a stream is open |
 | `E_NFILE` | -23 | too many open files or directories |
 | `E_NOSPC` | -28 | volume or directory full |
 | `E_NAMETOOLONG` | -36 | a name longer than 63 characters, or malformed |
@@ -1591,7 +1628,7 @@ not part of the ABI) and rewrites the registers from them:
 | INTEN | `sys_set_irq_handler`, `sys_set_audio_cb`, `sys_audio_start`, `sys_audio_next`/`sys_audio_last` (when they queue a buffer while none is playing), `sys_exit`, `sys_exec`; and the level-4 handler itself when the stream runs out of buffers | `INTEN_VBLANK \| INTEN_PS2 \| INTEN_DUART` (0x000D), plus `INTEN_HSYNC` while an audio callback or level-4 hook is installed or an audio buffer is playing or queued; the level-4 handler writes `inten_shadow` without `INTEN_HSYNC` |
 | GPIO | `sys_video_mode` (and the monitor's `mode`); the VBLANK handler while it answers a keyboard's power-on code ([2.9](#talking-to-the-keyboard)); `sys_exit`/`sys_exec` (and the monitor's `led`) | its shadow: `GPIO_PS2CLK \| GPIO_PS2DAT` (0x0003), plus `GPIO_HIRES` and `GPIO_MONO` as the video mode has them (0x0027 in the 640-wide mode); the LED bits cleared at exit |
 | AUDIO | the level-4 handler once per line while a stream buffer is playing; `sys_audio_start`, `sys_audio_last` (with nothing queued), `sys_audio_rec(0)`, `sys_exit`/`sys_exec` (and the monitor's `beep`) | the next sample of the playing buffer; the idle level 0x80 at `sys_audio_start`, at the end of the stream, when recording is turned off and at exit (after an underrun the last sample stays). No shadow is kept |
-| AUDCTL | `sys_audio_rec`; `sys_audio_start` and `sys_exit`/`sys_exec` if recording was on | `AUDCTL_REC` or 0; the BIOS remembers which |
+| AUDCTL | `sys_audio_rec`, `sys_audio_rec_start`; `sys_audio_start` and `sys_exit`/`sys_exec` if recording was on; the monitor's `info hw`, for 32 lines | `AUDCTL_REC` or 0; the BIOS remembers which |
 | SDIO | every card access (file, directory, raw block and exec calls on D:) | 0x3F between transfers (every line released, CLK high); no shadow, the driver writes precomputed words |
 
 So: keep your own copy of anything you write, always write the whole register, assume the
@@ -2249,7 +2286,7 @@ wait is to do other work before the write.
 | BIOS slow handler + empty audio callback, *measured* | 272 | 30 % |
 | BIOS slow handler + assembler callback writing a sample and taking the next from a ring, *measured* | 390 | 43 % |
 | BIOS slow handler + C callback doing the same, *measured* | 454 | 50 % |
-| BIOS slow handler + the SDK's recording callback (`audioin.c`, C at `-Os`), *measured* | 565 | 62 % |
+| BIOS recording handler: `sys_audio_rec_start` (hand count 314, `irq_hsync.S`; *measured* 315) | 314 | 34 % |
 
 The stream and callback rows are `sdk/examples/abench.c` (`abench` at the prompt), which counts
 iterations of a fixed loop with each audio path active (12 frames for the callbacks, 5 for
@@ -2422,32 +2459,56 @@ line level as full scale. The ramp is a curve, not a line, and the table, which
 the comparator never tripped (the input was above the ramp's reach) and the lowest counts
 mean the input was below the bottom of line level; the table gives 255 and 0 for them.
 
-This is all of `sdk/audioin.c`'s callback:
+The BIOS does this for a program that calls `sys_audio_rec_start`, in a third level-4
+handler of its own, `irq_hsync_rec` (`fw/irq_hsync.S`), which `audio_update_mode` puts on
+vector 28 while a recording runs and no callback or hook is installed. It is the mirror of
+the playing handler:
 
-```c
-static uint8_t *dst;
-static uint32_t want;
-static volatile uint32_t got;
-static uint8_t last, primed;
-
-static void line(void)                          /* the audio callback: once a line */
-{
-    uint8_t now = (uint8_t)IO_AUDIO;
-    uint8_t count = (uint8_t)(now - last);
-    last = now;
-    if (!primed) { primed = 1; return; }        /* the first reading has none before it */
-    if (got < want) dst[got++] = audio_in_sample[count];
-}
+```
+irq_hsync_rec:
+        movem.l %d0-%d1/%a0,-(%sp)
+        move.w  #INTSTAT_HSYNC_MASK,IO_INTSTAT_ADDR     /* W1C */
+        move.l  audio_rec_state+REC_PTR,%d0             /* where the next sample goes */
+        beq.s   rec_off
+        move.l  %d0,%a0
+        move.b  audio_rec_state+REC_LAST,%d1
+        move.w  IO_AUDIO_ADDR,%d0                       /* the register in the low byte */
+        move.b  %d0,audio_rec_state+REC_LAST
+        sub.b   %d1,%d0                                 /* this line's count */
+        and.w   #0xFF,%d0
+        move.b  audio_in_sample(%pc,%d0.w),(%a0)+       /* the table, beside the handler */
+        cmpa.l  audio_rec_state+REC_END,%a0
+        bne.s   rec_store
+        ...                                             /* the end of the buffer: round again, or stop */
+rec_store:
+        move.l  %a0,audio_rec_state+REC_PTR
+        movem.l (%sp)+,%d0-%d1/%a0
+        rte
 ```
 
-`audio_in_start` calls `sys_audio_rec(1)` and installs it with `sys_set_audio_cb`;
-`audio_in_stop` removes it and calls `sys_audio_rec(0)`. The BIOS's part is small
-(`audio_rec` in `fw/audio.c`): it writes AUDCTL, remembers the bit, refuses to turn recording
-on while a stream is open (the stream's handler writes AUDIO every line), and writes the
-idle level to AUDIO when recording is turned off, because the register is left holding a
-count. While a callback is installed the BIOS writes nothing to AUDIO, which is why
-recording goes through one. A write to AUDIO while recording sets the register and is
-otherwise without effect.
+It takes 314 clocks a line by the book and 315 *measured* (a loop counted with and without
+a recording running). The read of `IO_AUDIO` is the instruction that begins 144 clocks
+after the interrupt is taken, which is past the end of the count, so a reading never falls
+inside the conversion it belongs to; and it must come before the next line's conversion
+begins, which is why nothing may hold the interrupt off for most of a line
+([1.8](#recording)). The first reading after recording is turned on has no reading before
+it and may fall inside a conversion (the interrupt that brings it can be one left pending),
+so `audio_rec_start` (`fw/audio.c`) lets the handler run two lines into a scratch ring
+before it points it at the program's buffer. `sys_audio_rec_count` is the laps of the ring
+times its size plus where the handler is in it.
+
+`sys_audio_rec` alone (`audio_rec` in `fw/audio.c`) writes AUDCTL, remembers the bit,
+refuses to turn recording on while a stream is open (the stream's handler writes AUDIO
+every line), and writes the idle level to AUDIO when recording is turned off, because the
+register is left holding a count. A program that wants the raw counts, or its own handling
+of them, turns recording on with it and reads `IO_AUDIO` from an audio callback or a handler
+on its own vector; while a callback is installed the BIOS writes nothing to AUDIO. A write
+to AUDIO while recording sets the register and is otherwise without effect.
+
+The monitor's `info hw` ends with a line `Audio in`, which is 32 samples taken this way
+(`audio_in_probe`): their lowest and highest, 128 alone with nothing at the jack, `255 (no
+answer)` if the comparator never trips and `0 (answers at once)` if it is high from the
+start. It is the first thing to look at on a new board.
 
 What to know before relying on it:
 
@@ -2464,10 +2525,11 @@ What to know before relying on it:
 * **The sample is taken when the ramp reaches the input**, a few microseconds into the line
   and later for a higher input, not at a fixed moment. For loud high notes that is a small
   distortion.
-* **It costs CPU.** The SDK's callback takes 565 clocks of each 912-clock line
-  ([2.7](#what-an-interrupt-costs)). A handler on your own vector that reads AUDIO (after
-  clock 128) and stores the raw difference, leaving the table for later, should be much
-  cheaper; none has been written.
+* **It costs CPU.** The BIOS's recording handler takes 314 clocks of each 912-clock line
+  ([2.7](#what-an-interrupt-costs)). Until 2026-11-29 the SDK took the samples from a C
+  callback through the slow handler, which cost 565.
+* **Interrupts must stay on.** See [1.8](#recording): a masked stretch of most of a line
+  spoils a sample.
 
 ### The analog chain and what to expect
 
@@ -3483,7 +3545,7 @@ One CPU clock = 69.8 ns (14,318,182 a second).
 | BIOS HSYNC handler playing the audio stream (fast handler), hand count / *measured* | 242 / 240.4 per line, 27 % of the CPU (73.7 % left) |
 | BIOS slow handler + empty audio callback, *measured* | 272 per line, 30 % (70.2 % left) |
 | BIOS slow handler + C / assembler callback writing a sample and taking the next from a ring, *measured* | 454 / 390 per line, 50 % / 43 % |
-| BIOS slow handler + the SDK's recording callback, *measured* | 565 per line, 62 % |
+| BIOS recording handler (`sys_audio_rec_start`), *measured* | 315 per line, 34 % |
 | BIOS HSYNC interrupt while no stream plays and no callback or hook is installed | 0 (the interrupt is off) |
 | own HSYNC vector, C `interrupt_handler` / assembler, *measured* | 226 / 196 per line |
 | `memcpy` of a page, both pointers even or both odd, *measured* | about 430,000 (1.8 frames) |

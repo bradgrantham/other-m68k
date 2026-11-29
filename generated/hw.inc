@@ -395,3 +395,5 @@
 	.equ SYS_con_layout, 44
 	.equ SYS_video_mode, 45
 	.equ SYS_audio_rec, 46
+	.equ SYS_audio_rec_start, 47
+	.equ SYS_audio_rec_count, 48

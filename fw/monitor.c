@@ -347,6 +347,12 @@ static void cmd_info(int argc, char **argv)
         kprintf("PS/2      %u errors\n", ps2_errors);
         kprintf("Keyboard  answered %u, %u failed sends\n", kbd_bat_answered, kbd_send_failures);
         kprintf("Flash C:  %u writes since start%s\n", flashdisk_programs, flashdisk_dirty() ? ", one waiting" : "");
+        uint8_t lo, hi;                         /* 32 lines of the audio input: 128 is silence */
+        if (audio_in_probe(&lo, &hi) == 0) {
+            kprintf("Audio in  %u", lo);
+            if (hi != lo) kprintf(" to %u", hi);
+            kprintf("%s\n", lo == 255 ? " (no answer)" : hi == 0 ? " (answers at once)" : "");
+        }
         return;
     }
     if (argc > 1) { kprintf("usage: info [hw]\n"); return; }

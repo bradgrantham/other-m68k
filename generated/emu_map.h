@@ -99,6 +99,8 @@ static const char *const emu_syscall_names[] = {
     "con_layout",
     "video_mode",
     "audio_rec",
+    "audio_rec_start",
+    "audio_rec_count",
 };
 
 #endif

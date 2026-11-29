@@ -50,5 +50,7 @@ case SYS_set_video_safe: ret = (uint32_t)bios_set_video_safe((const struct video
 case SYS_con_layout: ret = (uint32_t)bios_con_layout((struct con_layout *)f->a0); break;
 case SYS_video_mode: ret = (uint32_t)bios_video_mode((int)f->d1); break;
 case SYS_audio_rec: ret = (uint32_t)bios_audio_rec((int)f->d1); break;
+case SYS_audio_rec_start: ret = (uint32_t)bios_audio_rec_start((uint8_t *)f->a0, (uint32_t)f->d1, (int)f->d2); break;
+case SYS_audio_rec_count: ret = (uint32_t)bios_audio_rec_count(); break;
 default: ret = (uint32_t)E_NOSYS; break;
 }

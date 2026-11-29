@@ -407,6 +407,17 @@ def gen_audio_in_h(d):
     A("};"); A(""); A("#endif"); A("")
     return "\n".join(o)
 
+# The same table for the BIOS's recording handler (fw/irq_hsync.S), which keeps it beside the
+# code so that it can be indexed from the program counter.
+def gen_audio_in_inc(d):
+    r = check_audio_in(d)
+    o = ["/* %s */" % HDR, "/* audio_in_sample[] of audio_in.h as assembler bytes: count -> unsigned sample */",
+         "\t.macro\tAUDIO_IN_SAMPLE_BYTES"]
+    for i in range(0, 256, 16):
+        o.append("\t.byte\t" + ", ".join("%d" % v for v in r["sample"][i:i + 16]))
+    o += ["\t.endm", ""]
+    return "\n".join(o)
+
 # ---------------------------------------------------------------- palette
 # What a television makes of a framebuffer byte.  This is a MODEL of an ideal NTSC receiver,
 # not a measurement: no revision 2 board exists yet.  It is stated here and nowhere else;
@@ -918,6 +929,7 @@ def main():
         "emu_map.h": gen_emu_map(d),
         "palette.h": gen_palette_h(d),
         "audio_in.h": gen_audio_in_h(d),
+        "audio_in.inc": gen_audio_in_inc(d),
         "HARDWARE.md": gen_doc(d),
     }
     os.makedirs(a.out, exist_ok=True)

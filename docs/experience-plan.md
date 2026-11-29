@@ -41,6 +41,10 @@ builds `BASIC.ELF`) and is therefore not on this list.
 9. **System inspector.** Live memory map, DUART state, a logic-probe view of the joystick
    and paddle lines, video and audio timing, a benchmark.
 
+Built outside this list (2026-11-29, board revision 2): **`record`**, which records the
+audio input to a WAV file on the card, and `sdplay` playing WAV files (`docs/rev2-plan.md`,
+"Audio input"; the user's guide, chapter 4).
+
 ## Systems and connections
 
 10. **Z-machine interpreter.** Infocom-format story files from the SD card.

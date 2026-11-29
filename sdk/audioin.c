@@ -1,49 +1,73 @@
 /* audioin.c: recording from the audio input of board revision 2 (see audioin.h and the
  * spec's audio_in).
  *
- * While AUDCTL.REC is set (sys_audio_rec), CPLD2 runs one conversion a video line: it lets
- * a ramp rise and the AUDIO register counts fast clocks until a comparator says the ramp
- * has passed the input. The register is not cleared between conversions, so each line it
- * is further on by that line's count. The callback below runs in the line interrupt, after
- * the conversion is over: it reads the register, subtracts the last reading (the
- * arithmetic is modulo 256, as the register's is) and looks the count up in
- * audio_in_sample[], which tools/gen.py makes from the ramp's parts. */
+ * The BIOS does the work (sys_audio_rec_start): while it records, its line interrupt reads
+ * the AUDIO register after each line's conversion and stores the sample that the count
+ * stands for in the buffer given here, which may be a ring. What is here keeps track of how
+ * much of a ring the program has taken. */
+#include <string.h>
 #include "syscalls.h"
-#include "hw.h"
-#include "audio_in.h"
 #include "audioin.h"
 
-static uint8_t *dst;
-static uint32_t want;
-static volatile uint32_t got;
-static uint8_t last, primed;
-
-static void line(void)
-{
-    uint8_t now = (uint8_t)IO_AUDIO;
-    uint8_t count = (uint8_t)(now - last);
-    last = now;
-    if (!primed) { primed = 1; return; }            /* the first reading has none before it */
-    if (got < want) dst[got++] = audio_in_sample[count];
-}
+static uint8_t *ring;
+static uint32_t ring_size, taken, rd, lost;
 
 int audio_in_start(uint8_t *buf, uint32_t n)
 {
-    dst = buf; want = n; got = 0; primed = 0;
-    int rc = sys_audio_rec(1);
-    if (rc < 0) return rc;
-    sys_set_audio_cb((void *)line);
-    return 0;
+    ring = 0;
+    return sys_audio_rec_start(buf, n, 0);
 }
 
 uint32_t audio_in_count(void)
 {
-    return got;
+    return sys_audio_rec_count();
 }
 
 uint32_t audio_in_stop(void)
 {
-    sys_set_audio_cb(0);
+    uint32_t n = sys_audio_rec_count();
     sys_audio_rec(0);
-    return got;
+    return n;
+}
+
+int audio_in_stream(uint8_t *buf, uint32_t size)
+{
+    int rc = sys_audio_rec_start(buf, size, 1);
+    if (rc < 0) return rc;
+    ring = buf; ring_size = size; taken = rd = lost = 0;
+    return 0;
+}
+
+/* Samples stored and not yet taken. More than the ring holds means the oldest have been
+ * overwritten: they are counted as lost and the reading begins again from the newest. */
+uint32_t audio_in_avail(void)
+{
+    if (!ring) return 0;
+    uint32_t stored = sys_audio_rec_count(), have = stored - taken;
+    if (have > ring_size) {
+        lost += have;
+        taken = stored;
+        rd = stored % ring_size;
+        have = 0;
+    }
+    return have;
+}
+
+uint32_t audio_in_take(uint8_t *dst, uint32_t max)
+{
+    uint32_t n = audio_in_avail();
+    if (n > max) n = max;
+    uint32_t first = ring_size - rd;
+    if (first > n) first = n;
+    memcpy(dst, ring + rd, first);
+    memcpy(dst + first, ring, n - first);
+    rd += n;
+    if (rd >= ring_size) rd -= ring_size;
+    taken += n;
+    return n;
+}
+
+uint32_t audio_in_lost(void)
+{
+    return lost;
 }

@@ -409,3 +409,16 @@ int bios_audio_rec(int on)
 {
     return audio_rec(on);
 }
+
+/* The handler writes the buffer from the line interrupt for as long as the recording runs,
+ * so it has to be the program's memory, all of it. */
+int bios_audio_rec_start(uint8_t *buf, uint32_t size, int loop)
+{
+    if (size && !user_range_ok(buf, size)) return E_FAULT;
+    return audio_rec_start(buf, size, loop);
+}
+
+uint32_t bios_audio_rec_count(void)
+{
+    return audio_rec_count();
+}

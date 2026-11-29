@@ -17,6 +17,7 @@ and the last section of this chapter describes that package.
 | `bmpview` | Shows a picture file |
 | `tune` | Plays a piece of music |
 | `sdplay` | Plays a sound file from the SD card |
+| `record` | Records sound from the audio input to a file on the SD card |
 | `joytest` | Shows what the joystick and paddles are doing |
 | `term` | Turns the Griffin Jr. into a terminal on serial port A |
 | `abench` | Measures what sound costs the processor |
@@ -142,27 +143,72 @@ taken. If the two are close, the card kept up and nothing was lost. The last fig
 share of the time the program spent waiting for the sound to catch up, which is time a
 game could have spent on something else.
 
-The file must be raw sound with no header, one channel, 8 bits a sample, at 15,700 samples
-a second. That odd rate is the number of lines the television draws each second, because
-the Griffin Jr. sends out one sample for every line. One second of sound takes about 15 KB
-of card space, so a three-minute song is under 3 MB.
+`sdplay` plays two kinds of file. The first is a WAV file, the kind most computers use
+for sound, as long as it has one channel, 8 bits a sample, and 15,700 or 7,850 samples a
+second. The second is the same sound with nothing in front of it, called raw sound, which
+is what `CHIME.PCM` is. The odd rate is the number of lines the television draws each
+second, because the Griffin Jr. sends out one sample for every line. One second of sound
+takes about 15 KB of card space, so a three-minute song is under 3 MB.
 
-Most sound programs can save in this form. With the free program `ffmpeg` on another
-computer, this line turns any sound file into one that `sdplay` can use:
+With the free program `ffmpeg` on another computer, this line turns any sound file into a
+WAV file that `sdplay` can use:
 
 ```
-ffmpeg -i song.mp3 -ac 1 -ar 15700 -f u8 SONG.PCM
+ffmpeg -i song.mp3 -ac 1 -ar 15700 -c:a pcm_u8 SONG.WAV
 ```
 
 When card space matters more than quality, make the file at half the rate, with `-ar 7850`
-in that line, and play it with `-half`:
+in that line. The file is half the size and the sound is duller, much as a telephone is
+duller than a radio. A WAV file says what its rate is, so `sdplay` plays either kind
+without being told. A raw file cannot say, so for one at the lower rate you add `-half`:
 
 ```
 sdplay -half D:SONG.PCM
 ```
 
-The file is half the size and the sound is duller, much as a telephone is duller than a
-radio.
+## record {ix="`record`; sound!recording; recording sound; WAV file; audio input"}
+
+```
+record D:MEMO.WAV
+```
+
+`record` listens to the audio input socket and writes what it hears to a file on the card.
+Run a cable with a 3.5 mm plug at each end from the headphone socket of a phone or a radio
+to the input socket, start the sound playing, and type the line above. The recording goes on until you press a key.
+
+```{.screen session=recording}
+```
+
+While it records, the bottom line shows the time so far and how loud the sound is. The
+bar fills from the left as the sound gets louder, and the loudest parts of what you are
+recording should fill most of it. If the words `too loud` appear beside the bar, the
+sound was more than the input can take, and it will be harsh at those moments when you
+play it back. The Griffin Jr. has no volume control for its input, so turn the source down
+a little and start again. If only the first few marks ever light, turn the source up.
+
+When you press a key, `record` finishes the file and says how long the recording is. It
+is a WAV file, so `sdplay` plays it, and so will another computer if you take the card
+there.
+
+```{.screen session=record}
+```
+
+There are two things you can add to the command:
+
+| | |
+|----------|--------------------|
+| `--rate 15700` | Keeps 15,700 samples a second, one for every line of the picture, in place of the usual 7,850 |
+| `--time 30` | Stops by itself after 30 seconds. A key still stops it sooner |
+
+The usual rate is good for speech, and a minute of it takes a little under half a
+megabyte of the card. Music keeps its high notes better at 15,700, where a minute takes
+twice the room. `record` writes only to the card. Drive C: is too small for sound, and
+the machine stops for a moment each time it writes there, which would leave gaps in the
+recording.
+
+Nothing comes out of the audio socket while `record` is running, because one part of the
+machine does both jobs and it can only do one at a time. Chapter 8 explains how the input
+works.
 
 ## joytest {ix="`joytest`; joystick!testing; paddles!testing"}
 

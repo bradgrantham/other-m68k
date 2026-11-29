@@ -24,8 +24,9 @@ make flash            # (top level, part of `make all`) fw/build/c.img: the C: v
                       # fw/build/rom_even.bin (U4, D15..D8) and rom_odd.bin (U5, D7..D0): its
                       # byte lanes, the two 512 KB chip images for the TL866
 make run              # (top level) the emulator on flash.img, --rom-save flash.img: C: persists
-make -C fw test       # host unit tests (729 checks): printf, queue, srec, ps2, console (both
-                      # widths, margins), hexdump, the joystick, the audio stream and sys_audio_rec,
+make -C fw test       # host unit tests (796 checks): printf, queue, srec, ps2, console (both
+                      # widths, margins), hexdump, the joystick, the audio stream, sys_audio_rec and
+                      # the recording into a program's buffer,
                       # the SD driver against the emulator's card model, ELF parser
                       # (+ ../sdk/build/hello.elf), the clock's calendar arithmetic, FatFs + fd
                       # table on both drives: D: a FAT32 image, C: a FAT12 image in a simulated
@@ -237,7 +238,7 @@ C:/> info
 Griffin Jr. BIOS rev2-dev-9-g8d63096
 ROM       256K, checksum ok
 RAM       1024K, 842K for programs
-Drive C:  768K, 396K free
+Drive C:  768K, 372K free
 Drive D:  no card read yet
 Screen    320 color, 53x24
 Margins   0 0 0 0
@@ -319,7 +320,8 @@ per-sample work outside the interrupt, and there is nothing to encode.
   for the end. Buffers play in hand-in order through a 4-slot FIFO of indices; the producer
   writes `tail`, the handler writes `head`, and `INTEN.HSYNC` is on while a buffer is
   playing or queued.
-* Two level-4 handlers in `irq_hsync.S`; `audio_update_mode()` points autovector 28 (RAM
+* Three level-4 handlers in `irq_hsync.S` (playing, recording, and the slow one);
+  `audio_update_mode()` points autovector 28 (RAM
   copy at 0x70) at one of them, so the common case has no mode test. The fast handler writes
   the next byte of the playing buffer to `IO_AUDIO`: 242 clocks of the 912 in a line (27 % of
   the CPU while sound plays; hand count in the source, `abench` measures 240.4). At the end
@@ -327,7 +329,7 @@ per-sample work outside the interrupt, and there is nothing to encode.
   `INTEN.HSYNC` off through `inten_shadow`; an underrun holds the last sample, the end of
   the stream (`audio_last`) writes the idle level 0x80 and closes it. The slow handler runs
   while `set_audio_cb` or a level-4 hook is installed: the callback, if any, owns `IO_AUDIO`
-  and replaces the stream; otherwise `audio_isr_service()` (the C twin of the fast path)
+  and replaces the stream; otherwise `audio_isr_service()` (the C twin of the two fast paths)
   runs, then the hook.
 * **The write's place in the handler is deliberate.** A write to AUDIO that arrives while
   the register counts out a pulse is held by CPLD1 for up to 128 clocks. The first count of a
@@ -339,9 +341,27 @@ per-sample work outside the interrupt, and there is nothing to encode.
 * `audio_rec(on)` (number 46, `sys_audio_rec`) turns the AUDIO register to recording for the
   audio input and back, by AUDCTL.REC; the BIOS remembers the bit, since AUDCTL is
   write-only. It refuses while a stream is open, and `audio_stop` (a stream's start, the
-  program's end) turns recording off. The BIOS takes no samples itself: a program reads the
-  register from an audio callback (`../sdk/audioin.c`). Turning recording off writes the idle
-  level, because the register is left holding a count.
+  program's end) turns recording off. With this call alone the program reads the register
+  itself, from an audio callback. Turning recording off writes the idle level, because the
+  register is left holding a count.
+* `audio_rec_start(buf, size, loop)` (number 47, `sys_audio_rec_start`) has the BIOS take
+  the samples: it turns recording on and points vector 28 at `irq_hsync_rec`, which once a
+  line reads `IO_AUDIO`, subtracts its last reading, looks the count up in
+  `audio_in_sample[]` (`../generated/audio_in.inc`, assembled beside the handler so that it
+  is indexed from the program counter) and stores the byte in the program's buffer: 314
+  clocks of the 912 in a line (34 %; 315 measured). The buffer either fills and the
+  recording stops, or it is a ring and goes round. `audio_rec_count` (number 48) is how many
+  samples have been stored. The read of `IO_AUDIO` sits 144 clocks after the interrupt is
+  taken, past the end of the count, and has to come before the next line's conversion
+  begins: **while a recording runs nothing may keep interrupts masked for most of a line**
+  (a flash write does, for 0.13 s; so does a byte sent to the keyboard). For the same reason
+  `audio_rec_count` multiplies outside its masked part, and `audio_rec_start` first lets
+  the handler run two lines into a scratch ring: the first reading has none before it and
+  can fall inside a conversion. `../sdk/audioin.c` wraps the two calls and
+  `../sdk/examples/record.c` is the program that uses them.
+* `audio_in_probe` takes 32 samples that way for the last line of `info hw` (`Audio in`):
+  their lowest and highest, `128` alone with nothing at the jack. The audio output drops
+  to its low level for those two milliseconds, which a speaker gives as a tick.
 * The monitor's `beep` writes 0xFF and 0x00 alternately at 1 kHz for 200 ms (a square wave
   at full level), then the idle level.
   `audio_init` (boot) and `sys_exit` leave the register at the idle level; `sys_exit` also
@@ -641,7 +661,7 @@ more; every line fits 50 columns.
 | `margin [L T R B]` | how many pixels the display hides at the left, top, right and bottom; the console then keeps inside them (`sys_set_video_safe`); alone it shows the setting. Put it in `AUTOEXEC.CMD` to keep it |
 | `cls` | clear the console |
 | **Machine** | |
-| `info [hw]` | the list shown under "Boot sequence": version, ROM and its checksum, RAM, both drives with their free space, screen mode, margins, clock, serial port, keyboard. `info hw`: ID register, stored checksum word, user RAM range and `go` default, page addresses, tick count, INTSTAT, INTEN and GPIO shadows, DUART SRA, RX overruns, PS/2 errors, how many times a keyboard's power-on code was answered and how many bytes to the keyboard failed, C: erase/program cycles since boot (and whether the cache is dirty) |
+| `info [hw]` | the list shown under "Boot sequence": version, ROM and its checksum, RAM, both drives with their free space, screen mode, margins, clock, serial port, keyboard. `info hw`: ID register, stored checksum word, user RAM range and `go` default, page addresses, tick count, INTSTAT, INTEN and GPIO shadows, DUART SRA, RX overruns, PS/2 errors, how many times a keyboard's power-on code was answered and how many bytes to the keyboard failed, C: erase/program cycles since boot (and whether the cache is dirty), and what the audio input reads over 32 lines (128 is silence; `(no answer)` when the comparator never trips) |
 | `date [YYYY-MM-DD [HH:MM[:SS]]]` | set the clock; no argument: show it and prompt for a new value (Enter keeps it) |
 | `beep` | 1 kHz for 200 ms (0xFF and 0x00 alternately to `IO_AUDIO`) |
 | `flash file`, `reboot` | see "Programming the ROM" |
@@ -725,7 +745,7 @@ direction and `lseek` on them `E_INVAL`.
 | `memops.S`, `string.c` | memcpy/memmove/memset, str* |
 | `main.c` | `bios_main`, the power-on banner, `print_ident` for `info`, `putchar_both` |
 | `console.c`, `font6x10.h`, `font8x10.h`, `mkfont.py` | video console in both widths, the safe rectangle, the copy of the text; the two fonts and the script that makes them from the X11 PCF files |
-| `audio.c`, `audio.h`, `irq_hsync.S` | the audio stream (buffers, hand-off, the two level-4 handlers) and `audio_rec` |
+| `audio.c`, `audio.h`, `irq_hsync.S` | the audio stream (buffers, hand-off), recording (`audio_rec`, `audio_rec_start`, `audio_in_probe`) and the three level-4 handlers |
 | `serial.c`, `input.c`, `queue.c`, `ps2.c`, `irq.c` | GPIO shadow, polled DUART TX, input rings, PS/2 decoder, ISRs (DUART RX drain) |
 | `kbd.c` | bytes to the keyboard, bit-banged through GPIO; the answer to its power-on code |
 | `exception.c`, `syscall.c`, `monitor.c`, `srec.c`, `hexdump.c`, `printf.c` | as named; `syscall.c` holds the user pointer checks, the fs/SD/exec call wrappers, the video mode and what a program's end puts back (`user_cleanup`); `monitor.c` the command table and the pause |

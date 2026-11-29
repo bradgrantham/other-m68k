@@ -22,6 +22,7 @@ chapter it has given you the address of every part of the machine.
 | Text | 53 characters across and 24 lines down in color, or 80 across in black and white |
 | Video output | Composite video, for an NTSC television or monitor |
 | Sound | One channel, 8-bit samples, 15,700 samples a second |
+| Sound input | A socket for recording, at the same 8 bits and up to the same rate |
 | Keyboard | PS/2 |
 | Controllers | One Atari-style port for a joystick or a pair of paddles |
 | Serial | Two ports, A and B |
@@ -41,6 +42,8 @@ You can start without the things below, but you will want them before long:
 
 - **Speakers or headphones** with a 3.5 mm plug, or a cable from the audio socket to the
   television's audio input.
+- **A cable with a 3.5 mm plug at each end**, to record sound from a phone or a radio
+  through the audio input.
 - **A microSD card** for your own files. It must be formatted as FAT32, which is how cards
   of 32 GB and smaller are sold. A larger card can be reformatted on another computer.
 - **An Atari-style joystick or paddles** with a nine-pin plug.
@@ -56,8 +59,10 @@ the front, and the edge with the power socket is the back.
 
 The drawing is of the first Griffin Jr. board, revision C3. The machine this guide
 describes is revision 2, whose board has not been drawn yet, so the places of things may
-change. The notes below say where the two are known to differ. Revision 2 also has a
-second PS/2 socket, meant for a mouse, which no program uses yet.
+change. The notes below say where the two are known to differ. Revision 2 also has two
+sockets that are not in the drawing: an audio input, a 3.5 mm socket like the audio
+socket, for recording sound, and a second PS/2 socket, meant for a mouse, which no
+program uses yet.
 
 ### The back edge {ix="sockets"}
 

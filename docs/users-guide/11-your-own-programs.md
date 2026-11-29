@@ -60,6 +60,7 @@ introduced. In C they look like ordinary functions whose names begin with `sys_`
 | `sys_joystick` | Reads the joystick's switches |
 | `sys_paddles` | Reads the two paddles |
 | `sys_audio_start` | Begins a stream of sound and returns the first buffer to fill |
+| `sys_audio_rec_start` | Begins recording from the audio input into the program's own memory |
 | `sys_ticks` | The count of frames drawn since the machine started |
 
 To draw, a program asks `sys_video_info` for the address of a page and then writes bytes

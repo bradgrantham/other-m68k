@@ -52,6 +52,39 @@ It also means sound costs processor time. Answering that signal 15,700 times a s
 takes about a quarter of everything the 68000 can do, for as long as sound is playing.
 When nothing is playing, the BIOS switches the signal off and the cost is nothing.
 
+## Sound coming in {ix="sound!recording; audio input!how it works; comparator; line level; `info`!audio input"}
+
+The audio input turns sound back into samples, and it does so without a chip made for
+the job, in the same spirit as the output. What arrives at the socket is a voltage that
+swings up and down with the sound. To measure it, the Griffin Jr. times a race.
+
+Beside the socket is a capacitor, a part that fills with electricity the way a bucket
+fills with water, so that its voltage climbs steadily while it fills. At the start of
+every line of the picture, CPLD 2 empties the capacitor, lets it start filling, and
+begins to count with its fastest clock. A chip called a comparator watches the climbing
+voltage and the voltage of the sound, and signals the moment the first passes the
+second. CPLD 2 stops counting there. A higher voltage takes longer to reach, so the count
+is a measure of the sound at that instant, and the BIOS turns it into a sample of the same
+kind that the output plays: a number from 0 to 255, with 128 for silence.
+
+One measurement fits in each line, which is why recording has the same top rate as
+playing, 15,700 samples a second. It costs processor time in the same way too. While a
+program records, answering the line signal takes about a third of what the 68000 can do.
+
+The input is made for line level, the strength of signal that comes from the headphone
+socket of a phone or the output of a tape deck, about 1 volt. A microphone alone is far
+too quiet for it and needs an amplifier in between.
+
+::: try
+Type `info hw`. The last line, `Audio in`, is the BIOS listening to the input for a
+moment and printing the samples it heard. With nothing plugged in it prints `128`,
+which is silence. With sound coming in it prints the lowest and the highest sample
+it caught.
+:::
+
+The audio socket falls silent whenever the input is being used, because CPLD 2 uses the
+same counter for both.
+
 ## Making sound from a program {ix="sound!from a program; BIOS!sound stream"}
 
 A program has three ways to make sound, in order of effort.

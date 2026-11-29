@@ -16,12 +16,19 @@
  * and the slow one, which calls audio_isr_service() below and the hooks; audio_update_mode
  * points autovector 28 at the right one, so the fast path has no mode test.
  *
- * Under HOST_TEST the register write, the INTEN update, the vector switch and the blocking
- * wait are routed to the test. */
+ * Recording (board revision 2, audio_rec_start) is the same thing the other way: a third
+ * handler, irq_hsync_rec, reads the AUDIO register once a line and stores a sample in the
+ * program's own buffer, which may be a ring. There is no hand-off: the program asks how
+ * many samples have been stored (audio_rec_count) and takes them from its buffer.
+ *
+ * Under HOST_TEST the register write and read, the INTEN update, the vector switch and the
+ * blocking wait are routed to the test. */
 #include "bios.h"
 #include "audio.h"
 
 struct audio_state audio_state;
+struct audio_rec audio_rec_state;
+#define rec audio_rec_state
 
 #ifndef HOST_TEST                                   /* offsets for irq_hsync.S: 32-bit pointers */
 _Static_assert(__builtin_offsetof(struct audio_state, buf) == AUD_BUF, "AUD_BUF");
@@ -36,30 +43,47 @@ _Static_assert(__builtin_offsetof(struct audio_state, fifo) == AUD_FIFO, "AUD_FI
 _Static_assert(__builtin_offsetof(struct audio_state, owned) == AUD_OWNED, "AUD_OWNED");
 _Static_assert(AUDIO_NBUF * AUDIO_BUF_MAX == AUD_PLAY, "buffers must fill the front of the struct");
 _Static_assert(AUDIO_NBUF <= AUD_FIFO_MASK, "the FIFO needs one spare slot");
+_Static_assert(__builtin_offsetof(struct audio_rec, ptr) == REC_PTR, "REC_PTR");
+_Static_assert(__builtin_offsetof(struct audio_rec, end) == REC_END, "REC_END");
+_Static_assert(__builtin_offsetof(struct audio_rec, base) == REC_BASE, "REC_BASE");
+_Static_assert(__builtin_offsetof(struct audio_rec, laps) == REC_LAPS, "REC_LAPS");
+_Static_assert(__builtin_offsetof(struct audio_rec, last) == REC_LAST, "REC_LAST");
+_Static_assert(__builtin_offsetof(struct audio_rec, loop) == REC_LOOP, "REC_LOOP");
+_Static_assert(__builtin_offsetof(struct audio_rec, done) == REC_DONE, "REC_DONE");
 #endif
+
+/* which level-4 handler: VECTOR_SET's argument */
+enum { MODE_PLAY, MODE_SLOW, MODE_REC };
 
 #ifdef HOST_TEST
 void host_audio_out(uint8_t sample);
 void host_inten_update(void);
-void host_vector_set(int slow);
+void host_vector_set(int mode);
 void host_audio_wait(void);
 void host_audctl_out(uint16_t v);
+uint8_t host_audio_in(void);
+#include "audio_in.h"                               /* audio_in_sample[] */
 #define AUDIO_OUT(p)   host_audio_out((uint8_t)(p))
+#define AUDIO_IN()     host_audio_in()
 #define AUDCTL_OUT(v)  host_audctl_out((uint16_t)(v))
 #define INTEN_UPDATE() host_inten_update()
-#define VECTOR_SET(s)  host_vector_set(s)
+#define VECTOR_SET(m)  host_vector_set(m)
 #define VECTOR_IS_BIOS() 1
 #define WAIT()         host_audio_wait()
 #define IRQ_OFF()      0
 #define IRQ_ON(sr)     ((void)(sr))
 #else
-extern void irq_hsync_fast(void), irq_hsync_slow(void);
+extern void irq_hsync_fast(void), irq_hsync_slow(void), irq_hsync_rec(void);
+extern const uint8_t audio_in_sample[256];          /* irq_hsync.S: the count -> sample table of generated/audio_in.inc */
 #define AUDIO_OUT(p)   (IO_AUDIO = (uint16_t)(p))
+#define AUDIO_IN()     ((uint8_t)IO_AUDIO)
 #define AUDCTL_OUT(v)  (IO_AUDCTL = (uint16_t)(v))
 #define INTEN_UPDATE() irq_update_inten()
-#define VECTOR_SET(s)  (*(volatile uint32_t *)IRQ_HSYNC_VECTOR_ADDR = (uint32_t)((s) ? irq_hsync_slow : irq_hsync_fast))
+#define VECTOR_SET(m)  (*(volatile uint32_t *)IRQ_HSYNC_VECTOR_ADDR = \
+                            (uint32_t)((m) == MODE_SLOW ? irq_hsync_slow : (m) == MODE_REC ? irq_hsync_rec : irq_hsync_fast))
 #define VECTOR_IS_BIOS() (*(volatile uint32_t *)IRQ_HSYNC_VECTOR_ADDR == (uint32_t)irq_hsync_fast || \
-                          *(volatile uint32_t *)IRQ_HSYNC_VECTOR_ADDR == (uint32_t)irq_hsync_slow)
+                          *(volatile uint32_t *)IRQ_HSYNC_VECTOR_ADDR == (uint32_t)irq_hsync_slow || \
+                          *(volatile uint32_t *)IRQ_HSYNC_VECTOR_ADDR == (uint32_t)irq_hsync_rec)
 #define WAIT()         ((void)0)
 #define IRQ_OFF()      irq_disable()
 #define IRQ_ON(sr)     irq_restore(sr)
@@ -84,16 +108,108 @@ void audio_init(void)
 
 /* The AUDIO register plays or records (AUDCTL.REC, write-only, so the state is kept here). */
 static uint8_t recording;
+static uint32_t rec_final;              /* what audio_rec_count says once a recording has been ended */
+
+static uint32_t rec_size(void)
+{
+    return (uint32_t)(rec.end - rec.base);
+}
+
+/* Samples stored since audio_rec_start: while it runs, the laps of the ring and where the
+ * handler is in it.
+ *
+ * Interrupts are masked here, and in rec_arm, for as short a time as will do. The handler
+ * must read the register between one line's conversion and the next, so while a recording
+ * runs nothing may keep the line interrupt out for more than about 700 clocks (a line is
+ * 912): the multiplication below is outside the masked part for that reason. */
+uint32_t audio_rec_count(void)
+{
+    uint16_t sr = IRQ_OFF();
+    uint8_t *p = rec.ptr;
+    uint32_t laps = rec.laps;
+    int done = rec.done;
+    IRQ_ON(sr);
+    return p ? laps * rec_size() + (uint32_t)(p - rec.base) : done ? rec_size() : rec_final;
+}
+
+/* End a recording into a buffer, keeping its count. */
+static void rec_off(void)
+{
+    uint32_t n = audio_rec_count();
+    uint16_t sr = IRQ_OFF();
+    rec.ptr = 0;
+    rec.done = 0;
+    rec_final = n;
+    INTEN_UPDATE();
+    IRQ_ON(sr);
+}
+
+/* Begin at the start of the buffer. Only when nothing is being stored (the first time, or a
+ * buffer that filled) do the vector and INTEN want setting, which takes most of a line. */
+static void rec_arm(uint8_t *buf, uint32_t size, int loop)
+{
+    uint16_t sr = IRQ_OFF();
+    int idle = !rec.ptr;
+    rec.base = buf;
+    rec.end = buf + size;
+    rec.loop = loop != 0;
+    rec.laps = 0;
+    rec.done = 0;
+    rec_final = 0;
+    rec.ptr = buf;
+    if (idle) INTEN_UPDATE();                       /* ptr != 0: the recording handler, INTEN.HSYNC on */
+    IRQ_ON(sr);
+}
+
+/* sys_audio_rec_start: record into the program's buffer, one sample a line, until it is full
+ * or, if it is a ring, until audio_rec(0). The first reading of the register has no reading
+ * before it to subtract, and it may fall inside a conversion (the interrupt that brings it
+ * can be one left pending from before); the second is taken as every later one is. So the
+ * handler first runs two lines into a ring of its own, and only then is pointed at the
+ * program's buffer: what the program gets starts with a whole conversion. */
+int audio_rec_start(uint8_t *buf, uint32_t size, int loop)
+{
+    if (!buf || !size || audio_state.started || audio_cb) return E_INVAL;
+    rec_off();
+    recording = 1;
+    AUDCTL_OUT(AUDCTL_REC);
+    static uint8_t scratch[4];
+    rec_arm(scratch, sizeof scratch, 1);
+    while (audio_rec_count() < 2) WAIT();           /* interrupts are enabled: two or three lines */
+    rec_arm(buf, size, loop);
+    return 0;
+}
+
+/* `info hw`: a few samples of the input, their lowest and highest. With nothing plugged in
+ * both are near 128; 255 means the comparator never answered and 0 that it answered at once.
+ * E_INVAL if something is playing or recording. */
+int audio_in_probe(uint8_t *lo, uint8_t *hi)
+{
+    static uint8_t probe[32];
+    if (recording) return E_INVAL;
+    int rc = audio_rec_start(probe, sizeof probe, 0);
+    if (rc) return rc;
+    while (audio_rec_count() < sizeof probe) WAIT();
+    audio_rec(0);
+    *lo = *hi = probe[0];
+    for (unsigned i = 1; i < sizeof probe; i++) {
+        if (probe[i] < *lo) *lo = probe[i];
+        if (probe[i] > *hi) *hi = probe[i];
+    }
+    return 0;
+}
 
 /* sys_audio_rec: recording on or off, returning what it was; a negative `on` only asks.
  * Recording is refused while a stream is open: the stream's handler writes AUDIO every
- * line, which a recording must not have. The program takes the samples itself, from an
- * audio callback (the callback owns AUDIO, so the BIOS writes nothing while one is set). */
+ * line, which a recording must not have. With this call alone the program takes the samples
+ * itself, from an audio callback (the callback owns AUDIO, so the BIOS writes nothing while
+ * one is set); audio_rec_start has the BIOS take them. Off ends that recording too. */
 int audio_rec(int on)
 {
     int was = recording;
     if (on < 0) return was;
     if (audio_state.started) return E_INVAL;
+    if (!on) rec_off();
     recording = on ? 1 : 0;
     AUDCTL_OUT(recording ? AUDCTL_REC : 0);
     if (!recording) AUDIO_OUT(AUDIO_IDLE_SAMPLE);       /* the register held a count: back to silence */
@@ -104,6 +220,9 @@ void audio_stop(void)
 {
     uint16_t sr = IRQ_OFF();
     reset_state();
+    rec.ptr = 0;
+    rec.done = 0;
+    rec_final = 0;
     IRQ_ON(sr);
     if (recording) { recording = 0; AUDCTL_OUT(0); }
     AUDIO_OUT(AUDIO_IDLE_SAMPLE);
@@ -112,7 +231,14 @@ void audio_stop(void)
 
 int audio_active(void)
 {
-    return audio_state.play != 0;
+    return audio_state.play != 0 || rec.ptr != 0;
+}
+
+/* The slow handler while a callback or a level-4 hook is installed; otherwise the recording
+ * handler while a recording runs, and the playing one the rest of the time. */
+static int mode(void)
+{
+    return (audio_cb || irq_user_hook[IRQ_HSYNC_LEVEL]) ? MODE_SLOW : rec.ptr ? MODE_REC : MODE_PLAY;
 }
 
 /* Called from irq_update_inten with interrupts masked. The slow handler is needed while a
@@ -121,12 +247,12 @@ int audio_active(void)
  * (program exit) puts the BIOS handler back unconditionally. */
 void audio_update_mode(void)
 {
-    if (VECTOR_IS_BIOS()) VECTOR_SET(audio_cb || irq_user_hook[IRQ_HSYNC_LEVEL]);
+    if (VECTOR_IS_BIOS()) VECTOR_SET(mode());
 }
 
 void audio_reset_vector(void)
 {
-    VECTOR_SET(audio_cb || irq_user_hook[IRQ_HSYNC_LEVEL]);
+    VECTOR_SET(mode());
 }
 
 /* sys_read may fill a BIOS audio buffer directly (spec rev 8): the whole range must lie in
@@ -236,7 +362,19 @@ int audio_last(const uint8_t *filled, int block)
  * for a level-4 hook. */
 void audio_isr_service(void)
 {
-    uint8_t *p = audio_state.play;
+    uint8_t *p = rec.ptr;
+    if (p) {                                        /* recording: the C twin of irq_hsync_rec */
+        uint8_t now = AUDIO_IN();
+        *p++ = audio_in_sample[(uint8_t)(now - rec.last)];
+        rec.last = now;
+        if (p == rec.end) {
+            if (rec.loop) { p = rec.base; rec.laps++; }
+            else { rec.done = 1; rec.ptr = 0; INTEN_UPDATE(); return; }
+        }
+        rec.ptr = p;
+        return;
+    }
+    p = audio_state.play;
     if (!p) return;
     AUDIO_OUT(*p++);
     if (p != audio_state.end) { audio_state.play = p; return; }

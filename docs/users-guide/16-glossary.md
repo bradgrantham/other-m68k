@@ -61,6 +61,10 @@ Interrupt
 KB
 :   Kilobyte: 1,024 bytes.
 
+Line level
+:   The strength of sound signal that passes between pieces of audio equipment, about
+    1 volt. The audio input expects it.
+
 Monitor
 :   The part of the BIOS that prints the prompt and carries out the commands you type.
 
@@ -106,6 +110,10 @@ System call
 
 Variable
 :   In BASIC, a name that stands for a number or a piece of text.
+
+WAV file
+:   A sound file that begins with a note of its own sample rate and size. `record` makes
+    them and `sdplay` plays them.
 
 Word
 :   Two bytes taken together: 16 bits.

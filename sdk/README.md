@@ -13,7 +13,7 @@ run in the emulator and have run on no board. (Rev C3, the board that was built,
 tag `rev-c3`.) `docs/programmers-guide.md` is the full account; this file is the map.
 
 ```
-make -C sdk      # build/libsys.a, build/crt0.o, build/{hello,plasma,ls,cat,fstest,bmpview,tune,abench,sdplay,term,joytest,sstv,ctors,edit}.elf + .srec
+make -C sdk      # build/libsys.a, build/crt0.o, build/{hello,plasma,ls,cat,fstest,bmpview,tune,abench,sdplay,term,joytest,sstv,ctors,edit,record}.elf + .srec
 ```
 
 The `.elf` files are what `run` loads (ELF32 big-endian m68k, one `PT_LOAD` segment at
@@ -43,7 +43,7 @@ serial upload path.
 | `bmp.c`, `bmp.h` | BMP reader, streaming separable box scaler and Floyd-Steinberg dither to the board's pixel byte (hue, saturation, luminance; the colors each byte shows come from `../generated/palette.h`) (`bmp_open`, `bmp_fit`, `bmp_show` into a `struct bmp_target`, `bmp_show_raw`); in `build/libsys.a`, used by `bmpview` and `sstv`, builds on the host with `-DHOST` |
 | `edit.h`, `edit_core.c`, `edit_ui.c` | the full-screen text editor as a library: `edit_run(&session)` edits a malloc'd block of text on page 1 (in the 320-wide mode and the console's cells, up to 53x24 and inside the margins; the BIOS font, raw key events) and returns `EDIT_KEEP` or `EDIT_DISCARD`. `edit_core.c` (gap buffer, selection, clipboard, undo log) has no BIOS calls and is tested on the host; `edit_ui.c` is the screen and keyboard. `examples/edit.c` is the file editor on top of it; another program (BASIC) can call the same function on its own text. Tests: `tests/edit` |
 | `sstv.h`, `sstv_enc.c`, `sstv_play.c` | slow-scan television encoder (see below): `sstv_encoder_init/next_pcm` is pure C99 (8-bit PCM at any rate given as a fraction, no BIOS calls; `tests/sstv` builds it on the host), `sstv_encoder_next` fills a buffer of the BIOS stream, `sstv_send(fb, scratch, mode, progress, ctx)` snapshots a page and plays it through the stream; a framebuffer byte is sent as the color `palette.h` gives it |
-| `audioin.c`, `audioin.h` | recording from the audio input: `audio_in_start(buf, n)`, `audio_in_count()`, `audio_in_stop()` take one unsigned 8-bit sample a video line (128 = silence, line level = full scale) from an audio callback, using `sys_audio_rec` and the count-to-sample table in `../generated/audio_in.h`; `tests/audioin` records tones with them in the emulator (`--audio-in`) |
+| `audioin.c`, `audioin.h` | recording from the audio input: `audio_in_start(buf, n)`, `audio_in_count()`, `audio_in_stop()` record a fixed length into memory, and `audio_in_stream(ring, size)`, `audio_in_avail()`, `audio_in_take(dst, max)`, `audio_in_lost()` record without end into a ring that the program empties; one unsigned 8-bit sample a video line (128 = silence, line level = full scale), taken by the BIOS's line interrupt (`sys_audio_rec_start`, `sys_audio_rec_count`); `tests/audioin` records tones with them in the emulator (`--audio-in`) |
 | `examples/hello.c` | printf, `sys_video_info`, `video_safe_pixels`, `sys_mem_info`, `sys_con_info`, wait for a key |
 | `examples/plasma.c` | double-buffered color effect in 80 x 80 blocks of 4 pixels by 3 lines, the colors made from hue and luminance (`HSL()`), page flip + `sys_wait_vblank`, any key exits; the sine terms are tabulated per frame and the colors kept as 4-byte words (5 VBLANKs a frame at `-O2`, see the programmer's guide) |
 | `examples/ls.c` | `sys_opendir`/`sys_readdir`/`sys_closedir`, prints `argv` and `sys_getcwd`; lists the current directory by default (`ls.elf [path]`; plain `ls` is the monitor's built-in) with long names, sizes and stamps (`strftime`/`gmtime` of `dirent.mtime`) |
@@ -51,7 +51,8 @@ serial upload path.
 | `examples/fstest.c` | writes `TEST.TXT` with stdio (`O_CREAT`, `O_APPEND`), reads it back with the raw calls, reports OK/FAIL; `run fstest.elf exec ls.elf` then chains with `sys_exec` |
 | `examples/tune.c` | plays "Ode to Joy" (two synthesized voices, square + triangle): 512-sample buffers written straight into the BIOS's buffers and handed in with a blocking `sys_audio_next`, printing the notes; any key stops; `tune` at the prompt |
 | `examples/abench.c` | measures the CPU left to a program with each audio path active (BIOS stream, empty/C/asm `sys_set_audio_cb` callbacks) in clocks per video line: 240, 272, 454 and 390 of the 912 in the emulator; `abench` at the prompt |
-| `examples/sdplay.c` | streams a sound file from a drive: `sdplay FILE.PCM` plays unsigned 8-bit PCM at the line rate (15,700 Hz), read straight into the BIOS's buffers; `sdplay -half FILE.PCM` plays 8-bit PCM at half the line rate (7,850 Hz), each sample for two lines (`-pcm` is accepted and does nothing); reports the elapsed time against the ideal and the share of time spent blocked in `sys_audio_next` (the CPU left over): 80 % at the full rate from the card, 76 % at half, in the emulator |
+| `examples/record.c` | records the audio input to a WAV file on the card: `record [--rate 7850\|15700] [--time SECONDS] FILE.WAV`; 7,850 samples a second unless told otherwise (every other sample kept, after a seven-tap half-band filter), until a key or the time given; a ring of 64 KB filled by the BIOS and emptied a card block at a time, a level bar with a `too loud` mark, and a count of samples lost if the card was ever too slow; refuses drive C: (a flash write masks interrupts) |
+| `examples/sdplay.c` | streams a sound file from a drive: `sdplay FILE.WAV` plays a WAV of 8-bit mono samples at 15,700 or 7,850 a second, as its header says (what `record` writes); `sdplay FILE.PCM` plays unsigned 8-bit PCM with no header at the line rate (15,700 Hz), read straight into the BIOS's buffers; `sdplay -half FILE.PCM` plays 8-bit PCM at half the line rate (7,850 Hz), each sample for two lines (`-pcm` is accepted and does nothing); reports the elapsed time against the ideal and the share of time spent blocked in `sys_audio_next` (the CPU left over): 80 % at the full rate from the card, 76 % at half, in the emulator |
 | `examples/joytest.c` | shows the Atari port live: the joystick mask every frame and, unless started with `-j`, the two paddle positions and their valid bits (`sys_joystick`, `sys_paddles`); any key quits; `joytest` at the prompt (in the emulator: `--joy up,fire --paddle 300,700`) |
 | `examples/bmpview.c` | BMP viewer on the page the console is not using (the pipeline is `bmp.c`), fitted into the part of the screen that shows; also shows raw screen files (76,800 bytes, a page as it lies in memory); `make host-bmpview` builds it for the host (see below) |
 | `examples/term.c` | a small terminal on serial port A: opens `/dev/ttya`, copies keys to the port and bytes from the port to the screen until ESC; `term` at the prompt |
@@ -140,8 +141,10 @@ into `examples/` and adding `foo` to `EXAMPLES`.
 * Recording: `audio_in_start(buf, n)` (`audioin.h`) records `n` samples from the audio input
   jack into `buf`, one a video line, in the same format the stream plays;
   `audio_in_count()` says how far it is and `audio_in_stop()` ends it. The audio output is
-  silent meanwhile, the stream cannot be open, and the line interrupt takes 62 % of the CPU
-  while it records. There is no recording program among the examples yet.
+  silent meanwhile, the stream cannot be open, and the line interrupt takes 34 % of the CPU
+  while it records. `audio_in_stream` and `audio_in_take` do the same into a ring for a
+  recording of any length; `examples/record.c` writes one to the card. Keep interrupts on
+  while it runs, and write to D:, not C:.
 * `memcpy` and `memmove` are the BIOS's routines (`fw/memops.S`), which `crt0.o` carries:
   long moves when the two pointers are both even or both odd, at any length. newlib's own
   `memcpy` copied only the length modulo 65,536 from a pointer off a multiple of 4, which

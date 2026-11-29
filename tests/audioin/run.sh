@@ -1,6 +1,6 @@
 #!/bin/sh
 # run.sh  -- the audio input end to end in the emulator. arec.c (built here with the SDK)
-# records two seconds through sdk/audioin.c and sys_audio_rec while the emulator plays a
+# records two seconds through sdk/audioin.c and sys_audio_rec_start while the emulator plays a
 # tone into the jack (--audio-in) and converts it as CPLD2 would; the file it writes to the
 # card is measured against the tone. What this proves is the chain: the register's count
 # once a line, the BIOS call, the callback's reading and the table. It does not prove the
@@ -51,6 +51,84 @@ record 5000 10 27
 record 7000 10 24
 # silence: nothing plugged in
 record 0 0 0
+
+# ---- the recorder a person runs (sdk/examples/record.c, on drive C:) and sdplay reading what it wrote
+# run NAME TYPED [emulator options]: boots with the tone at the jack and the card, types, leaves
+# the screen in $B/NAME.txt
+run() {
+    name=$1; typed=$2; shift 2
+    "$EMU" --rom $FLASH --sd $B/sd.img --audio-in $B/t1000-10.wav --headless --fast --no-audio --no-stdin --exit-on-berr \
+        --frames 900 --type-delay 350 --type "$typed" --text-dump $B/$name.txt "$@" > $B/$name.log 2>&1 || { cat $B/$name.log; fail "$name: emulator run"; }
+}
+# wav NAME FILE RATE SECONDS MIN_SNDR: the file on the card is a WAV of that rate and length, and the tone in it measures
+wav() {
+    rm -f $B/$1.wav $B/$1.pcm
+    MTOOLS_SKIP_CHECK=1 mcopy -i $B/sd.img ::/$2 $B/$1.wav 2>/dev/null || { fail "$1: $2 on the card"; return; }
+    if out=$(python3 - $B/$1.wav $B/$1.pcm $3 $4 <<'END'
+import sys, wave
+w = wave.open(sys.argv[1]); rate, secs = int(sys.argv[3]), float(sys.argv[4])
+p = (w.getnchannels(), w.getsampwidth(), w.getframerate())
+n = w.getnframes(); open(sys.argv[2], "wb").write(w.readframes(n))
+import os
+size = os.path.getsize(sys.argv[1])
+ok = p == (1, 1, rate) and abs(n - rate * secs) <= rate * 0.3 and size == 44 + n + (n & 1)
+print("a WAV of 8-bit mono at %d a second, %d samples, %d bytes" % (p[2], n, size))
+sys.exit(0 if ok else 1)
+END
+    ); then pass "$1: $out"; else fail "$1: $out (wanted $3 a second, about $4 seconds)"; return; fi
+    if out=$(python3 measure.py $B/$1.pcm $3/1 1000 10 $F1 $F2 --min-sndr $5); then pass "$1: $out (at least $5 dB wanted)"; else fail "$1: $out"; fi
+}
+sh $TOP/fw/test/mkimage.sh $B/sd.img 64 > /dev/null 2>&1 || fail "sd image"
+run rec7850 'record --time 2 D:R1.WAV\n'
+grep -q "^Recording D:R1.WAV at 7850 samples a second" $B/rec7850.txt && grep -q "^2.0 seconds in D:R1.WAV (15744 bytes)" $B/rec7850.txt &&
+    ! grep -q "lost\|too loud\|stopped" $B/rec7850.txt && pass "record --time 2: 7850 a second by default, 2.0 seconds, nothing lost" || { cat $B/rec7850.txt; fail "record at the default rate"; }
+wav rec7850 R1.WAV 7850 2 30
+run rec15700 'record --rate 15700 --time 2 D:R2.WAV\n'
+grep -q "^2.0 seconds in D:R2.WAV (31444 bytes)" $B/rec15700.txt && ! grep -q "lost\|too loud\|stopped" $B/rec15700.txt &&
+    pass "record --rate 15700 --time 2: 2.0 seconds, nothing lost while the card was written" || { cat $B/rec15700.txt; fail "record at the full rate"; }
+wav rec15700 R2.WAV 15700 2 33
+# until a key: started, left for a second and a half, a key pressed
+run reckey 'record D:R3.WAV\n\p\p\p \p'
+grep -q "^Press a key to stop.$" $B/reckey.txt && grep -q "^[0-9.]* seconds in D:R3.WAV" $B/reckey.txt && pass "record stops at a key ($(grep -o '^[0-9.]* seconds' $B/reckey.txt))" || { cat $B/reckey.txt; fail "record until a key"; }
+wav reckey R3.WAV 7850 1.6 30
+# a tone at full level touches the top and the bottom at its peaks: the last line says so
+python3 tone.py $B/loud.wav 300 0 3
+"$EMU" --rom $FLASH --sd $B/sd.img --audio-in $B/loud.wav --headless --fast --no-audio --no-stdin --exit-on-berr --frames 700 --type-delay 350 \
+    --type 'record --time 1 D:R4.WAV\n' --text-dump $B/recloud.txt > $B/recloud.log 2>&1
+grep -q "^Too loud at times: turn the source down.$" $B/recloud.txt && pass "a signal that reaches full level is reported as too loud" || { cat $B/recloud.txt; fail "the too-loud report"; }
+# what it refuses
+run recbad 'record\nrecord --rate 8000 D:X.WAV\nrecord C:X.WAV\nrecord X.WAV\n'
+grep -q "^usage: record \[--rate N\] \[--time SECONDS\] FILE.WAV$" $B/recbad.txt && ! awk 'length($0) > 50 { bad = 1 } END { exit !bad }' $B/recbad.txt && grep -q "^record: the rate is 7850 or 15700 samples a second" $B/recbad.txt &&
+    [ "$(grep -c 'record to the card, drive D:' $B/recbad.txt)" = 2 ] && pass "record: usage, a rate it has not, drive C: named and as the current drive, all inside 50 columns" || { cat $B/recbad.txt; fail "record's refusals"; }
+
+# sdplay plays both files at the right speed: the tone comes out of the jack at 1 kHz either way
+played() {
+    run $1 "sdplay D:$2\n" --audio-wav $B/$1-out.wav
+    if out=$(python3 - $B/$1-out.wav <<'END'
+import sys, wave
+import numpy as np
+w = wave.open(sys.argv[1]); y = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(float)
+r = w.getframerate(); k = r // 20                             # twentieths of a second that hold steady sound
+rms = np.array([y[i:i + k].std() for i in range(0, len(y) - k, k)]); on = np.flatnonzero(rms > 1000)
+y = y[on[0] * k:(on[-1] + 1) * k] if len(on) else y[:k]
+Y = np.abs(np.fft.rfft((y - y.mean()) * np.hanning(len(y)))); f = np.fft.rfftfreq(len(y), 1 / r)
+peak = f[np.argmax(Y)]
+print("%.1f seconds of sound, loudest at %.0f Hz" % (len(on) / 20, peak))
+sys.exit(0 if abs(peak - 1000) < 15 and 1.7 < len(on) / 20 < 2.2 else 1)
+END
+    ); then pass "sdplay $2: $out"; else cat $B/$1.txt; fail "sdplay $2: $out"; fi
+}
+played play7850 R1.WAV
+played play15700 R2.WAV
+# and says so of a WAV it cannot play
+python3 -c "
+import wave
+w = wave.open('$B/cd.wav', 'wb'); w.setnchannels(1); w.setsampwidth(1); w.setframerate(44100); w.writeframes(bytes([128]) * 1000); w.close()
+w = wave.open('$B/st.wav', 'wb'); w.setnchannels(2); w.setsampwidth(2); w.setframerate(15700); w.writeframes(bytes(4000)); w.close()"
+MTOOLS_SKIP_CHECK=1 mcopy -o -i $B/sd.img $B/cd.wav ::/CD.WAV && MTOOLS_SKIP_CHECK=1 mcopy -o -i $B/sd.img $B/st.wav ::/ST.WAV
+run playbad 'sdplay D:CD.WAV\nsdplay D:ST.WAV\n'
+grep -q "^sdplay: D:CD.WAV is at 44100 samples a second$" $B/playbad.txt && grep -q "^sdplay: it plays 15700 and 7850$" $B/playbad.txt && grep -q "^sdplay: D:ST.WAV: only 8-bit mono WAV files play" $B/playbad.txt &&
+    pass "sdplay refuses a WAV at another rate and one that is not 8-bit mono" || { cat $B/playbad.txt; fail "sdplay's refusals"; }
 
 [ $fails = 0 ] && echo "ALL TESTS PASSED" || echo "$fails FAILED"
 exit $((fails != 0))
