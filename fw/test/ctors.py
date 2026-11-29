@@ -104,7 +104,7 @@ def main():
     check("C++ called the BIOS through bios.h", cxx_text == "bios.h C++", "ksnprintf wrote %r" % cxx_text)
     # the BIOS came up as usual afterwards: POST and banner on serial, the monitor took a command
     check("POST and banner on serial", "RAM ... OK" in b.out and "K RAM available" in b.out)
-    check("monitor ran `info`", re.search(r"ticks \d+ \(60/s\)", b.out) is not None)
+    check("monitor ran `info`", re.search(r"ROM +\d+K, checksum ok", b.out) is not None)
     if fails:
         sys.stdout.write(b.out + b.err)
 

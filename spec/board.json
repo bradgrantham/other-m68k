@@ -34,7 +34,7 @@
       "size": "0x010000",
       "kind": "io",
       "registers": "io",
-      "desc": "CPLD2 peripheral registers. 16-bit word access only; address bits A4..A15 are not decoded, so the 16-byte register block repeats through the region. INTEN, GPIO and AUDIO are write-only (read as 0): the fitter budget does not allow read-back; software keeps shadows. SDIO reads back the six card lines."
+      "desc": "CPLD2 peripheral registers. 16-bit word access only; address bits A4..A15 are not decoded, so the 16-byte register block repeats through the region. INTEN, GPIO and AUDCTL are write-only (read as 0): the fitter budget does not allow read-back; software keeps shadows. AUDIO reads back, which the audio input needs. SDIO reads back the six card lines."
     },
     {
       "name": "SWITCHES",
@@ -428,7 +428,7 @@
           ]
         }
       ],
-      "desc": "CPLD2 peripheral registers. 16-bit word access only; address bits A4..A15 are not decoded, so the 16-byte register block repeats through the region. INTEN, GPIO and AUDIO are write-only (read as 0): the fitter budget does not allow read-back; software keeps shadows. SDIO reads back the six card lines."
+      "desc": "CPLD2 peripheral registers. 16-bit word access only; address bits A4..A15 are not decoded, so the 16-byte register block repeats through the region. INTEN, GPIO and AUDCTL are write-only (read as 0): the fitter budget does not allow read-back; software keeps shadows. AUDIO reads back, which the audio input needs. SDIO reads back the six card lines."
     },
     "switches": {
       "base": "0xF10000",
@@ -1644,7 +1644,7 @@
           "on"
         ]
       ],
-      "desc": "Turn the AUDIO register to recording (on = 1) or back to playing (on = 0) and return what it was (0 or 1); a negative argument only asks. While it records, the audio output is silent and the register advances once a video line by the count of one conversion of the audio input (see the AUDIO register and audio_in). The program takes the samples itself, from a callback installed with set_audio_cb before recording is turned on: read IO_AUDIO, subtract the last reading modulo 256, and look the difference up in audio_in_sample[] (the SDK's audio_in.h wraps this). Returns E_INVAL, and changes nothing, if a stream of audio_start is open. The BIOS turns recording off when the program ends."
+      "desc": "Turn the AUDIO register to recording (on = 1) or back to playing (on = 0) and return what it was (0 or 1); a negative argument only asks. While it records, the audio output is silent and the register advances once a video line by the count of one conversion of the audio input (see the AUDIO register and audio_in). The program takes the samples itself, from a callback installed with set_audio_cb once recording is on: read IO_AUDIO, subtract the last reading modulo 256, and look the difference up in audio_in_sample[] (the SDK's audio_in.h wraps this). Returns E_INVAL, and changes nothing, if a stream of audio_start is open. The BIOS turns recording off when the program ends."
     }
   ],
   "abi": {

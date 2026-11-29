@@ -135,7 +135,7 @@ always 640 wide (a 320 pixel is two columns) and the window shows it at twice it
 * IO region: the eight 16-bit registers repeat every 16 bytes (A1..A3 select). CPLD2 has no
   UDS/LDS, so byte accesses are undefined on hardware; here a byte read returns its half of
   the word (with the register's read side effects) and a byte write updates only that half of
-  the emulator's shadow. INTEN, GPIO and AUDIO are write-only and read as 0. SDIO (spec rev 7)
+  the emulator's shadow. INTEN, GPIO and AUDCTL are write-only and read as 0; AUDIO reads back. SDIO (spec rev 7)
   stores six open-drain drive bits for the card lines (1 = released) and reads back the line
   levels, the AND of the host's drive and the card's; offset 12 (the old USERIO) has no
   register (reads 0, writes ignored); ID reads `IO_ID_RESET`.
@@ -229,7 +229,7 @@ function code comes from the zero-cost `M68K_SET_FC_CALLBACK` macro in `m68kconf
   reaches the image only when every CRC is right (token 010), otherwise token 101. Block
   addressing (SDHC) by default; `--sd-sdsc` makes a byte-addressed SDSC card. `--sd-trace` logs
   every command, state change and block transfer.
-* **Audio** (`io.c`, `audio.c`): the AUDIO register (byte offset 10, write-only) sets the
+* **Audio** (`io.c`, `audio.c`): the AUDIO register (byte offset 10) sets the
   width of the pulse on the audio pin, as CPLD2 does: four audio periods of 57 slots to a
   line, and in each the pin is high for the last (value + 1) fast clocks of the first 32 slots
   ("the count"). The periods are placed by `AUDIO_PWM_FIRST_SLOT`: a count begins at the

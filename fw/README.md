@@ -1,13 +1,19 @@
-# fw/ -- other-m68k BIOS / monitor ROM (stage 2)
+# fw/ -- other-m68k BIOS / monitor ROM
 
 256 KB ROM image (the first 256 KB of the 1 MB window of the two SST39SF040 flash chips; the
-other 768 KB are drive C:): power-on self test, 68681 DUART serial (38400 8N1), 53x24 video
-console, PS/2 keyboard, exception reporting, a wall clock, machine monitor with S-record
-upload, scripts and file commands, two FAT volumes through FatFs R0.15 with long names and
-directories (C:, the FAT12 volume in the flash, and D:, the SD card on the native 4-bit bus,
-bit-banged), an ELF loader (`run`, `sys_exec`, a DOS-like search path) and the TRAP #15
-system call interface used by user programs (see `../sdk/`), including the file, directory
-and clock calls.
+other 768 KB are drive C:): power-on self test, 68681 DUART serial (38400 8N1), a video
+console in two widths (53x24 in color, 80x24 in 16 grays) that keeps to the part of the
+screen the display shows, PS/2 keyboard, exception reporting, a wall clock, machine monitor
+with S-record upload, scripts and file commands, two FAT volumes through FatFs R0.15 with
+long names and directories (C:, the FAT12 volume in the flash, and D:, the SD card on the
+native 4-bit bus, bit-banged), an ELF loader (`run`, `sys_exec`, a DOS-like search path), the
+audio stream and the switch to the audio input, and the TRAP #15 system call interface used
+by user programs (see `../sdk/`).
+
+This is the firmware of **board revision 2**, which is planned and not built: it boots and
+passes its tests in the emulator and has run on no board. The firmware of the board that was
+built, rev C3, is on the branch `rev-c3-bringup` (tag `rev-c3`). A revision 2 image must not
+be programmed into a rev C3 board.
 
 ## Build
 
@@ -18,15 +24,22 @@ make flash            # (top level, part of `make all`) fw/build/c.img: the C: v
                       # fw/build/rom_even.bin (U4, D15..D8) and rom_odd.bin (U5, D7..D0): its
                       # byte lanes, the two 512 KB chip images for the TL866
 make run              # (top level) the emulator on flash.img, --rom-save flash.img: C: persists
-make -C fw test       # host unit tests (650 checks): printf, queue, srec, ps2, console, hexdump,
+make -C fw test       # host unit tests (729 checks): printf, queue, srec, ps2, console (both
+                      # widths, margins), hexdump, the joystick, the audio stream and sys_audio_rec,
                       # the SD driver against the emulator's card model, ELF parser
                       # (+ ../sdk/build/hello.elf), the clock's calendar arithmetic, FatFs + fd
                       # table on both drives: D: a FAT32 image, C: a FAT12 image in a simulated
                       # flash array (images made with mkfs.vfat/mcopy; skipped if those are missing)
 make -C fw test-ctors # static constructors: build/test/rom_ctors.bin (the BIOS + test/ctors.c and
-                      # test/ctors_cxx.cpp) booted in ../emu/build/m68k-emu, 24 checks
-make -C fw clean
+                      # test/ctors_cxx.cpp) booted in ../emu/build/m68k-emu, 24 checks (one of
+                      # them, "monitor ran `info`", fails as of 2026-11-29: test/ctors.py still
+                      # looks for a line of the old `info` output)
+make -C fw clean      # removes fw/build, flash.img and any firmware zip in it included
 ```
+
+The top-level `make check` runs these and the tests that need the whole machine in the
+emulator: `tests/console` (the console's two widths, margins, `help`, `info`, the pause),
+`tests/edit`, `tests/sdk-ctors`, `tests/sstv` and `tests/audioin`.
 
 Toolchain: `~/x-tools/m68k-unknown-elf` (override `XTOOLS=/path/to/bin`). The BIOS is
 freestanding (`-ffreestanding -nostdlib`, own string/printf), `-m68000 -Os -Wall -Wextra`,
@@ -47,11 +60,11 @@ volume: an 0xFF-filled 768 KB file (erased flash), `mkfs.vfat -F 12 -s 8 -f 2 -r
 (4 KB clusters, two FATs, 224 root entries, 16 reserved sectors so the data area starts on
 an 8 KB erase sector), then `mcopy` of the files, upper-cased. The top-level `make flash`
 puts `flashfs/AUTOEXEC.CMD`, `flashfs/README.TXT` and the programs in `FLASHFS_PROGRAMS`
-on it, each stripped with `m68k-unknown-elf-strip` into `fw/build/cfiles/NAME.ELF` (15-34 KB
+on it, each stripped with `m68k-unknown-elf-strip` into `fw/build/cfiles/NAME.ELF` (15-36 KB
 each: the SDK links them with the integer-only printf and without page padding, see
 `../sdk/README.md`). When `../polybasic` has been built (`make griffinjr` there;
-`POLYBASIC=` names another place) its `BASIC.ELF` goes on too, about 160 KB. Together they
-take about 340 KB of the 768 KB (the editor, `edit`, is one of them). The optional programs in `CARD_PROGRAMS` (`sstv`, `fstest`, and `ls` and `cat`, which
+`POLYBASIC=` names another place) its `BASIC.ELF` goes on too, 162 KB. Together they
+take 372 KB of the 768 KB (the editor, `edit`, is one of them). The optional programs in `CARD_PROGRAMS` (`sstv`, `fstest`, and `ls` and `cat`, which
 duplicate monitor commands)
 are not on C:; `make card` puts them, the user's guide's BASIC listings and `cardfs/README.TXT`
 into `build/card/` and `build/griffin-jr-card.zip`, to be copied onto an SD card. A volume
@@ -79,7 +92,7 @@ that does not fit fails the build with mcopy's "Disk full".
   so it clobbers user RAM. The same `rom.bin` serves `flash` and, inside `flash.img`, the
   emulator and the TL866.
 
-  Tested in the emulator (rev 9): `--rom flash.img --sd sd.img --type "flashid\nflash D:ROM.BIN\ny" --rom-save out.img`
+  Tested in the emulator (again on revision 2, 2026-11-29): `--rom flash.img --sd sd.img --type "flashid\nflash D:ROM.BIN\ny" --rom-save out.img`
   with `ROM.BIN` copied onto the card image: 32 dots and "image verified" on the serial port,
   the new banner, and `out.img` identical to `flash.img` byte for byte (the BIOS image rewritten
   with the same contents, the C: volume untouched).
@@ -97,7 +110,8 @@ emu/build/m68k-emu --rom fw/build/flash.img --headless --frames 500 --type "help
 The serial port is the emulator's stdin/stdout (`--serial-log FILE` keeps a copy;
 `--serial-type "text\n"` injects serial input, `--type` types on the PS/2 keyboard). Only
 the POST and the banner reach serial: after that the console is video only, so headless
-runs read the screen with `--text-dump FILE` (the 53x24 text decoded from page 0 at exit).
+runs read the screen with `--text-dump FILE` (the 53x24 text, or 80x24 in the 640-wide mode,
+decoded from page 0 at exit) and `--screenshot FILE` (the last frame as a picture).
 
 With an SD card image as D: (see "SD card" below for making one):
 
@@ -111,7 +125,7 @@ sh fw/test/mkimage.sh $S/sd.img 64 $S/*.ELF fw/test/data/README.TXT     # mkfs.v
     --no-audio --no-stdin
 ```
 
-`--type-delay 350` leaves the POST (~250 frames: the 1 MB RAM test) time to finish before typing starts; the
+`--type-delay 350` leaves the POST (about 225 frames: the 1 MB RAM test) time to finish before typing starts; the
 trailing `x` is the key `hello` waits for. Expected log (abridged; the stamps are the host
 files' times, which mcopy keeps):
 
@@ -125,13 +139,16 @@ sn 00006800 mdt 2024/10
 CSD v2 400e00325b590000007f7f800a400051
 C:/> D:
 D:/> dir
-CAT.ELF            61328 26-10-21 21:15
-FSTEST.ELF         61548 26-10-21 21:15
+CAT.ELF            26416 26-11-29 11:12
+FSTEST.ELF         26880 26-11-29 11:12
 ...
-README.TXT            33 26-10-21 21:15
-6 entries, 310549 bytes
+README.TXT            34 26-11-29 11:12
+6 entries, 137690 bytes
 D:/> run hello.elf
 Griffin Jr. says hello from newlib
+video 320x240 8bpp stride 320
+ page0 0ed400 page1 0da800 cur 0 NTSC
+ shown 320x240 at 0,0
 ...
 press a key: got 0x78
 D:/>
@@ -144,18 +161,17 @@ entry point.
 Other things verified the same way: `run ls.elf /` (argv), `run cat.elf README.TXT nope.txt`
 (newlib `fopen` -> `sys_open`, `ENOENT` for the missing file), `run fstest.elf exec ls.elf`
 (creates and appends to `TEST.TXT` through stdio, reads it back with the raw calls, then
-`sys_exec` chains into `ls.elf` with `argv = {"ls.elf", "from", "fstest"}`; the file is
-readable with `mtype` on the host afterwards), `cat README.TXT`, `sd rd 0`, `run plasma.elf`,
-and the error paths (`run nope.elf`, `run README.TXT`, `dir /x`). Card init plus mounting
-plus loading the 35 KB `hello.elf` takes about 2.5 s of emulated time.
+`sys_exec` chains into `ls.elf` with `argv = {"ls.elf", "from", "fstest"}`), `cat README.TXT`,
+`sd rd 0`, `run plasma.elf`,
+and the error paths (`run nope.elf`, `run README.TXT`, `dir /x`).
 
 ## Boot sequence and LED codes
 
 | LEDs | meaning |
 |---|---|
 | LED0 on | reset reached `_start`; DUART programmed; ROM checksum running |
-| LED0 + LED1 on | RAM test running (~4 s for 1 MB) |
-| LED1 on | RAM passed; C initialisation (vectors, .data/.bss, static constructors, console, interrupts) |
+| LED0 + LED1 on | RAM test running (about 3.5 s for 1 MB) |
+| LED1 on | RAM passed; C initialization (vectors, .data/.bss, static constructors, console, interrupts) |
 | both off | monitor idle / running normally |
 | LED0 / LED1 alternating at ~2 Hz forever | RAM test failed (details on serial) |
 
@@ -207,16 +223,34 @@ inverted address (with pass 1 every cell has held both states of every bit), pas
 The 68000 drives a byte on both halves of the data bus, so a stuck WEU/WEL lets the first
 write of a pair clobber the other byte and the second repair it: the lower half of RAM
 writes even then odd (catches WEU stuck), the upper half odd then even (catches WEL stuck);
-either shows up as `exp 55AA55AA got ...`. The three sweeps take about 50 M clocks, 4 s at
-12 MHz.
+either shows up as `exp 55AA55AA got ...`. The three sweeps take about 50 M clocks, 3.5 s at
+14.318 MHz; the prompt is there 225 frames (3.7 s) after reset in the emulator.
 
 After the POST the banner is two lines: the board name, and the RAM a program can have
 (`842K RAM available`, the USER region). A ROM image whose word sum is not zero adds a third,
-`ROM BAD: type info`. The identifying data is in the monitor's `info` (`print_ident` in
-`main.c`): firmware version, the ROM image size and its stored checksum word with `(ok)` or
-`(BAD)`, the size of C:, RAM size, NTSC/PAL (PAL is selected with the soft switch when
-`INTSTAT.PALJMP` is set), the DUART baud rate, then the ID register (0x6802 on the DUART
-board) and the user RAM range. At the first prompt after reset the monitor runs
+`ROM BAD: type info`. The identifying data is in the monitor's `info`, a list of labels and
+values that fits the narrow console:
+
+```
+C:/> info
+Griffin Jr. BIOS rev2-dev-9-g8d63096
+ROM       256K, checksum ok
+RAM       1024K, 842K for programs
+Drive C:  768K, 396K free
+Drive D:  no card read yet
+Screen    320 color, 53x24
+Margins   0 0 0 0
+Clock     not set
+Serial A  38400 8N1
+Keyboard  answered at power-on
+```
+
+`info hw` prints the registers and counters instead: the ID register (0x6804 on revision 2),
+the stored checksum word, the user RAM range and the `go` default, the page addresses, the
+tick count, INTSTAT and the INTEN and GPIO shadows, DUART SRA and the receive overruns, PS/2
+errors, how often a keyboard's power-on code was answered and how many bytes to the keyboard
+failed, and the erase/program cycles of C: since reset. The version on the first line is
+`git describe` at build time (`FW_VERSION`). At the first prompt after reset the monitor runs
 `C:/AUTOEXEC.CMD` (see "Scripts") unless an ESC is waiting in the keyboard queue: hold or
 press ESC during the POST to skip it.
 
@@ -225,19 +259,20 @@ press ESC during the POST to skip it.
 | range | use |
 |---|---|
 | 0x000000-0x0003FF | vector table, copied from ROM after the RAM test (programs may hook vectors) |
-| 0x000400-0x004B80 | BIOS `.data` + `.bss`: the flash RAM routine (0.9 KB, `.data`), the 8 KB C: erase-sector cache, two FATFS objects (C: and D:, with their 512-byte windows), file table, input rings 512+256+128 B, console shadow text 1200 B, exception record, the script stack, two 512 B block buffers, three 512 B audio buffers |
-| 0x004B80-0x008000 | supervisor stack, grows down from `SYS_STACK_TOP` (0x8000) |
+| 0x000400-0x0064B4 | BIOS `.data` + `.bss`: the flash RAM routine (0.9 KB, `.data`), the 8 KB C: erase-sector cache, two FATFS objects (C: and D:, with their 512-byte windows), file table, input rings 512+256+128+64 B, the console's copy of its text (80 x 24, 1920 B), the line editor's history (32 lines, 4 KB), exception record, the script stack, two 512 B block buffers, three 512 B audio buffers |
+| 0x0064B4-0x008000 | supervisor stack (6.8 KB), grows down from `SYS_STACK_TOP` (0x8000) |
 | 0x008000-0x0DA7FF | user program (842 KB); USP starts at 0x0DA7FC |
 | 0x0DA800-0x0ED3FF | framebuffer page 1 (user programs may use it as RAM if they do not double buffer) |
 | 0x0ED400-0x0FFFFF | framebuffer page 0 = the console |
 
-ROM use: about 59 KB of 256 KB (`make` prints the sizes: text ~59 KB, data ~0.9 KB, bss
-~17.4 KB; `mkrom` prints the bytes used), of which FatFs with the long-name and code-page
-437 tables is roughly 16 KB. BIOS `.data`+`.bss` is 0x4780 bytes in SYSDATA (31 KB,
-0x400-0x7FFF; it ends at 0x4B80; the 8 KB erase-sector cache, the three 512-byte audio
-buffers, the two FATFS objects, the flash routine, the script stack, 8 `FIL` and 4 `DIR`
-slots and the monitor's block buffers are the largest items), leaving about 13 KB of
-supervisor stack.
+ROM use: about 76 KB of 256 KB (`make` prints the sizes: text 75.3 KB, data 0.9 KB, bss
+23.8 KB; `mkrom` prints the bytes used), of which FatFs with the long-name and code-page
+437 tables is roughly 16 KB. BIOS `.data`+`.bss` is 0x60B4 bytes in SYSDATA (31 KB,
+0x400-0x7FFF; it ends at 0x64B4; the 8 KB erase-sector cache, the history, the console's
+text, the three 512-byte audio buffers, the two FATFS objects, the flash routine, the script
+stack, 8 `FIL` and 4 `DIR` slots and the monitor's block buffers are the largest items),
+leaving 6.8 KB of supervisor stack. That is half of what rev C3 had: the next large static
+buffer wants a look at the stack first.
 
 ## Vectors and the overlay
 
@@ -253,25 +288,26 @@ install their own handlers by writing RAM vectors (they run in supervisor mode).
 | level | source | handler |
 |---|---|---|
 | 1 | VBLANK | `ticks++`, the wall clock (`clock_tick`, see "Clock"), the paddles, the answer to a keyboard's power-on code (`kbd_service`, see "Keyboard"), user hook (`sys_set_irq_handler(1, fn)`) |
-| 2 | PS/2 byte | the parity check (the glue leaves it to the BIOS: PS2DATA bit 8 is the parity bit; a bad frame is dropped and counted with the framing errors), set-2 decode to ASCII / escape sequences, raw event queue; the keyboard's replies (0xAA, 0xFA, 0xFE) go to `kbd.c`; user hook |
-| 3 | DUART IRQ pin (RXRDYA unmasked) | drains the RX FIFO into a 512-byte ring (overruns counted, `info` shows them), user hook |
+| 2 | PS/2 byte | the parity check (the glue leaves it to the BIOS: PS2DATA bit 8 is the parity bit; a bad frame is dropped and counted with the framing errors); a byte from the second port (INTSTAT.PS2PORT) goes to its queue as it is; a keyboard byte: set-2 decode to ASCII / escape sequences, raw event queue; the keyboard's replies (0xAA, 0xFA, 0xFE) go to `kbd.c`; user hook |
+| 3 | DUART IRQ pin (RXRDYA unmasked) | drains the RX FIFO into a 512-byte ring (overruns counted, `info hw` shows them), user hook |
 | 4 | HSYNC (15.7 kHz) | `irq_hsync.S`: the audio stream (see Audio); enabled while a buffer is playing or queued or an audio callback or level-4 hook is installed |
-| 7 | NMI button | prints the registers and enters the monitor | With paddles being measured, IMR.IPC is also set and the level-3 handler feeds `joy_ipc`; the VBLANK handler calls `joy_vblank` every frame (a few register writes and a 20 us wait while paddles are on, nothing otherwise).
+| 7 | NMI button | prints the registers and enters the monitor | With paddles being measured, IMR.IPC is also set and the level-3 handler feeds `joy_ipc`; the VBLANK handler calls `joy_vblank` every frame (a few register writes while paddles are on, nothing otherwise).
 
 One exception to "interrupts stay enabled": each erase-sector write to C: (see "Drive C:")
-runs with all interrupts masked for about 100 ms. The routine counts the `INTSTAT.VBLANK`
+runs with all interrupts masked for about 130 ms in the emulator (100 ms by the data sheet's
+figures). The routine counts the `INTSTAT.VBLANK`
 flags it sees and clears them, and `ticks` and the clock are advanced by that count
-afterwards; serial receive bytes beyond the DUART's 3-byte FIFO are lost meanwhile and
-audio repeats its last pattern.
+afterwards; serial receive bytes beyond the DUART's 3-byte FIFO are lost meanwhile,
+audio repeats its last sample and a recording loses the lines.
 
 ## Audio
 
-Spec rev 6: the board's audio pin is driven by an 8-bit rotating PDM shifter in CPLD2 that
-is loaded by writing `IO_AUDIO` (offset 10) and shifts one bit out every 1/8 of a video
-line, bit 7 first, repeating the byte until it is replaced. The BIOS streams pattern bytes,
-one per video line (15707/s NTSC, 15625/s PAL), from buffers the program fills; it does no
-per-sample work outside the interrupt. Turning samples into patterns is the program's job
-(the SDK's `pdm_init`/`pdm_encode`, a first-order sigma-delta with a 64 KB table in user RAM).
+The audio pin is a pulse whose width the `IO_AUDIO` register (offset 10) sets: high for
+(value + 1) fast clocks in each of four periods a video line, the register serving as its
+own counter (spec `audio`, and the AUDIO register's description). The byte is an unsigned
+sample, 0x80 for silence, and a value plays until it is replaced. The BIOS streams samples,
+one per video line (15,700 a second), from buffers the program fills; it does no
+per-sample work outside the interrupt, and there is nothing to encode.
 
 * The BIOS owns `AUDIO_NBUF` = 3 buffers of `AUDIO_BUF_MAX` = 512 bytes (`audio.c`).
   `audio_start(bufsize)` (TRAP #15 number 30) opens the stream and returns the first buffer;
@@ -284,16 +320,30 @@ per-sample work outside the interrupt. Turning samples into patterns is the prog
   playing or queued.
 * Two level-4 handlers in `irq_hsync.S`; `audio_update_mode()` points autovector 28 (RAM
   copy at 0x70) at one of them, so the common case has no mode test. The fast handler writes
-  the next byte of the playing buffer to `IO_AUDIO`: 242 clocks of the 764 in a line (32 % of
-  the CPU while sound plays; hand count in the source, `abench` measures 240.6). At the end
+  the next byte of the playing buffer to `IO_AUDIO`: 242 clocks of the 912 in a line (27 % of
+  the CPU while sound plays; hand count in the source, `abench` measures 240.4). At the end
   of a buffer it releases it and takes the next queued one, or, with nothing queued, switches
-  `INTEN.HSYNC` off through `inten_shadow`; an underrun holds the last pattern, the end of
-  the stream (`audio_last`) writes the idle pattern 0xAA and closes it. The slow handler runs
+  `INTEN.HSYNC` off through `inten_shadow`; an underrun holds the last sample, the end of
+  the stream (`audio_last`) writes the idle level 0x80 and closes it. The slow handler runs
   while `set_audio_cb` or a level-4 hook is installed: the callback, if any, owns `IO_AUDIO`
   and replaces the stream; otherwise `audio_isr_service()` (the C twin of the fast path)
   runs, then the hook.
-* The monitor's `beep` writes 0xFF/0x00 patterns at 1 kHz for 200 ms (a 1-bit square wave).
-  `audio_init` (boot) and `sys_exit` leave the shifter on the idle pattern; `sys_exit` also
+* **The write's place in the handler is deliberate.** A write to AUDIO that arrives while
+  the register counts out a pulse is held by CPLD1 for up to 128 clocks. The first count of a
+  line runs for 128 clocks from the leading edge of HSYNC, and the fast handler's move to
+  AUDIO begins 128 clocks after the interrupt is taken, so it lands in the 100 clocks before
+  the next count. In the emulator the write came 128 to 140 clocks after the edge on all but
+  13 of 40,960 lines. Keep the path to the write this long, or move the counts with it
+  (`audio.pwm_first_slot` in the spec); the comment in `irq_hsync.S` has the count.
+* `audio_rec(on)` (number 46, `sys_audio_rec`) turns the AUDIO register to recording for the
+  audio input and back, by AUDCTL.REC; the BIOS remembers the bit, since AUDCTL is
+  write-only. It refuses while a stream is open, and `audio_stop` (a stream's start, the
+  program's end) turns recording off. The BIOS takes no samples itself: a program reads the
+  register from an audio callback (`../sdk/audioin.c`). Turning recording off writes the idle
+  level, because the register is left holding a count.
+* The monitor's `beep` writes 0xFF and 0x00 alternately at 1 kHz for 200 ms (a square wave
+  at full level), then the idle level.
+  `audio_init` (boot) and `sys_exit` leave the register at the idle level; `sys_exit` also
   drops queued buffers.
 
 ## Serial port
@@ -320,14 +370,15 @@ descriptor slot): `read` blocks for one byte and returns what else is queued, `w
 sends raw bytes, `lseek` is `E_INVAL`. An operating system personality that wants a
 serial terminal (CP/M-68K style) opens that and keeps the BIOS console on the screen.
 
-INTEN, GPIO and AUDIO are write-only in CPLD2 (they read as 0); the BIOS keeps
+INTEN, GPIO and AUDCTL are write-only in CPLD2 (they read as 0); the BIOS keeps
 `inten_shadow` and `gpio_shadow` and every write goes through `irq_update_inten` /
-`gpio_write/set/clear`. SDIO reads back the six card lines, so the SD driver needs no shadow.
-(USERIO was removed in spec revision 7.)
+`gpio_write/set/clear`. The GPIO shadow also carries the video mode's two bits (MONO,
+HIRES), which `video_set_mode` changes. SDIO reads back the six card lines, so the SD driver
+needs no shadow, and AUDIO reads back since revision 2.
 
 ## SD card
 
-Spec revision 7: the card sits on the native SD bus (not SPI), bit-banged through SDIO. The
+The card sits on the native SD bus (not SPI), bit-banged through SDIO. The
 six lines DAT3 (bit 0), CLK (1), CMD (2), DAT0 (3), DAT1 (4), DAT2 (5) are open-drain outputs
 of CPLD2 with 10 k pull-ups to 3.3 V: writing 0 drives a line low, 1 releases it, and a read
 returns the level of every line (host AND card), so the driver keeps no shadow. One clock is
@@ -336,9 +387,9 @@ falling edge), a read, the same word with CLK high (the card samples on the risi
 
 `sd4.S` holds the bit-banging: `sd4_cmd` (48-bit frame with CRC7, wait up to 128 clocks for
 the response start bit, read 48 or 136 bits), `sd4_clocks`, `sd4_read512` (1024 nibbles on
-DAT3..0 through two 64-byte lookup tables: 86.5 clocks per byte, 3.7 ms per block, measured
-exactly that in the emulator), `sd4_write512` (112 clocks per byte) and `sd_crc16x4` (the
-four per-line CRC16s of a block, 6.9 ms). `sd.c` does the framing, the state machine and the
+DAT3..0 through two 64-byte lookup tables: 86.5 clocks per byte, 3.1 ms per block),
+`sd4_write512` (112 clocks per byte) and `sd_crc16x4` (the
+four per-line CRC16s of a block, 83,000 clocks, 5.8 ms). `sd.c` does the framing, the state machine and the
 waits. `sd_slow` (set during identification) inserts a delay around every edge in the command
 paths to stay under the 400 kHz the spec requires until the card has an RCA; data phases run
 at full speed. Interrupts stay enabled throughout: the card tolerates clock pauses.
@@ -354,19 +405,19 @@ CMD24, the four CRC16s, start bit, data, CRCs, end bit, then the CRC status toke
 (010 accepted, 101 rejected = `SD_ERR_TOKEN`) and the busy wait (up to ~400 ms). Card status
 error bits (OUT_OF_RANGE, ADDRESS_ERROR, ILLEGAL_COMMAND, COM_CRC_ERROR ...) map to
 `SD_ERR_RANGE/CMD/CRC`. Errors are `SD_ERR_*` (`sd_strerror`), mapped to `E_IO`/`E_NODEV`/
-`E_INVAL` at the syscall boundary. The `sd` monitor command re-initialises the card (dropping
+`E_INVAL` at the syscall boundary. The `sd` monitor command re-initializes the card (dropping
 D:'s mount and its open files and directories) and prints type, bus width, RCA, capacity,
 CID and CSD; `sd rd <lba>` hex-dumps a block. Multi-block commands are not used.
 
 The socket has no card-detect line, so the card is treated as fixed media: removing it
 while powered is unsupported (open files lose their data, the FAT may be left
-inconsistent). `sd` still re-initialises the card on request.
+inconsistent). `sd` still re-initializes the card on request.
 
-Measured in the emulator (`sdbench`, 300 reads / 60 writes through the syscalls): 5.05 ms per
-block read (101 KB/s; the SPI driver took 17 ms), 13.3 ms per block write (data 4.9 ms, CRCs
-6.9 ms, the emulated card is busy for only 16 clocks; real cards add their programming
-time). `sdplay -pcm` streaming 8-bit PCM at the line rate from the card now has 57 % of the
-CPU to spare (it fell 2-3 % short with SPI).
+Measured in the emulator (300 reads and 60 writes through the syscalls): 4.3 ms per
+block read (120 KB/s), 11.1 ms per block write (the emulated card is busy for only 16 clocks;
+real cards add their programming
+time). `sdplay` streaming 8-bit samples at the line rate from the card spends 80 % of its
+time waiting for a free buffer.
 
 ## Filesystem
 
@@ -401,7 +452,7 @@ source's stamp with `f_utime`; a failed copy deletes the partial destination), `
 every slot and flushes the cache; `user_cleanup` calls it). `readdir`'s `struct dirent`
 carries the long name in `name[64]`, `size`, `attr` and `mtime` (seconds since 1970 from
 the FAT stamp, 0 if none). A disk error on D: or `sd` calls `fs_invalidate`, which forgets
-the card state and drops only D:'s open files and directories; the next call re-initialises
+the card state and drops only D:'s open files and directories; the next call re-initializes
 and remounts. C: and `/dev/ttya` descriptors are not affected.
 
 System calls 33-39 (spec rev 9) expose the rest: `unlink`, `rename`, `mkdir`, `chdir`,
@@ -420,15 +471,15 @@ it. The cache is flushed when a write lands in another erase sector, on `CTRL_SY
 (`f_sync`, `f_close`), before every monitor prompt and before a program starts. FatFs
 writes a file's data in order (16 sectors per erase sector, one cycle) and rewrites FAT and
 directory sectors with mostly identical contents, so the cache coalesces well: copying
-200 KB from D: to a freshly formatted C: took 32 cycles in the emulator, the format
-included. `flashdisk_programs` counts the cycles (`info` shows it).
+a 200 KB file from D: to the C: that `make flash` builds took 29 cycles and 6.1 s in the
+emulator. `flashdisk_programs` counts the cycles (`info hw` shows it).
 
 A flush is `flash_write_sector` (`flash.c`): op 2 of `flashram.S`, which runs from BIOS RAM
 with interrupts masked, erases the 8 KB sector, programs its 4096 words (0xFFFF words
-skipped) and verifies them; about 100 ms (erase up to 25 ms, each word program up to
-20 us). While it polls it counts and clears the `INTSTAT.VBLANK` flags (`op->vblanks`);
+skipped) and verifies them; about 100 ms by the data sheet (erase up to 25 ms, each word
+program up to 20 us), 130 ms in the emulator, which is the routine's own polling loop. While it polls it counts and clears the `INTSTAT.VBLANK` flags (`op->vblanks`);
 `flash.c` adds them to `ticks` and the clock afterwards. Serial RX bytes beyond the DUART's
-3-byte FIFO are lost during a flush and audio repeats its last pattern. The volume lives in
+3-byte FIFO are lost during a flush and audio repeats its last sample. The volume lives in
 its own erase sectors above `ROM_IMAGE_SIZE`, so `flash` never touches it; the emulator's
 `--rom-save` keeps it across runs.
 
@@ -436,15 +487,15 @@ its own erase sectors above `ROM_IMAGE_SIZE`, so `flash` never touches it; the e
 
 `clock.c`: seconds since 1970-01-01 00:00 local time (no zone), 0 until set (`date`,
 `sys_set_time`; there is no battery, so typically from `AUTOEXEC.CMD`). The VBLANK ISR
-calls `clock_tick`, which adds the exact frame length in CPU clocks (764 x 262 = 200,168
-NTSC, 768 x 312 = 239,616 PAL) to an accumulator and counts a second each time it passes
-12,000,000, so the clock does not drift with the 59.95/50.08 Hz frame rate. Calendar
+calls `clock_tick`, which adds the exact frame length in CPU clocks (912 x 262 = 238,944)
+to an accumulator and counts a second each time it passes
+`CPU_CLOCK_HZ` (14,318,182), so the clock does not drift with the 59.92 Hz frame rate. Calendar
 conversion is H. Hinnant's days-from-civil / civil-from-days (1970-2106), plus FAT stamp
 conversion both ways and parse/format of `YYYY-MM-DD HH:MM[:SS]`. `get_fattime()` stamps
 files FatFs writes; with the clock unset they get 2026-01-01 00:00. Host-tested
 (`test_clock` in `test/test_main.c`).
 
-## Joystick and paddles (spec rev 11, board rev C3)
+## Joystick and paddles
 
 `joy.c`. The Atari port J12 hangs off the DUART's I/O pins: the five switches pull IP0..IP4
 low (up, down, left, right, fire) against the 10 k pull-ups, so `joy_read` (`sys_joystick`)
@@ -462,8 +513,8 @@ reads IPCR (which clears ISR.IPC) and the count; `joy_ipc` stores start - now fo
 At the next VBLANK the results become the `struct paddles` a program reads: 0..1023 with 1023
 = 12 ms (2764 counts), a valid bit per line that fell, the frame's tick. Off again at program
 exit (`user_cleanup`), which also puts ACR and IMR back to the serial defaults; a program that
-uses the counter/timer itself (guide 2.11) must leave the paddles alone. Cost (*measured* in the emulator): about 430 clocks a frame with no paddle (0.2 %), about
-3,500 with two paddles (1.8 %: the rise and the two falls each cost a level-3 interrupt and
+uses the counter/timer itself (guide 2.11) must leave the paddles alone. Cost (*measured* in the emulator on rev C3): about 430 clocks a frame with no paddle (0.2 %), about
+3,500 with two paddles (1.5 % of a revision 2 frame: the rise and the two falls each cost a level-3 interrupt and
 its DUART accesses); the DUART samples its inputs at 38.4 kHz (26..52 us to notice a fall) and the interrupt
 latency behind the level-4 line handler adds up to ~20 us, so the resolution is about 8 bits.
 Verified in the emulator (`--joy`, `--paddle`): `joytest` shows the held switches and the
@@ -483,7 +534,8 @@ NULL-terminated `argv` array are placed just below `USER_STACK_TOP`, then the us
 set up as for a call `_start(argc, argv)`: `USP -> {return address = user_exit_stub, argc,
 argv}`. `argv[0]` is the path given to `run`/`sys_exec` (for a command found on the search
 path, the path it was found under, e.g. `C:/hello.ELF`), the remaining words of the argument
-string are split on blanks (at most 16 arguments). `go` uses the same path with `argc = 0`
+string are split on blanks, double quotes grouping a word (at most 32 words with `argv[0]`,
+511 bytes). `go` uses the same path with `argc = 0`
 and `argv[0] == NULL`. The return address makes a bare `rts` from the entry point a
 `sys_exit(0)`. `run` sets the `go` default to the new entry point, but a newlib program
 re-run with `go` finds its `.data` (stdio state) as the first run left it, so use `run`
@@ -491,13 +543,23 @@ again rather than `go` to restart a loaded program.
 
 ## Console
 
-53 columns x 24 rows, 6x10 font (the public-domain X11 misc-fixed `6x10`, vendored as
-`font6x10.h` by `mkfont.py`; the two pixel columns right of column 52 stay background),
-white on dark blue, page 0. Handles `\n` (CR+LF), `\r`, `\b` (non-destructive), `\t`
-(8 columns); scrolls at the bottom (a scroll is a 74 KB move, ~40 ms). Everything printed
+Page 0, in one of two widths (`console.c`). In the 320-wide mode: 53 columns x 24 rows of
+6x10 cells (the public-domain X11 misc-fixed `6x10`, vendored as `font6x10.h` by `mkfont.py`),
+white on deep blue. In the 640-wide mode: 80 x 24 cells of 8x10 (Schumacher Clean Bold from
+the same collection, `font8x10.h`), in grays, luminance 15 on 1. The monitor's `mode`
+command and `sys_video_mode` choose; `video_set_mode` writes the two GPIO bits and
+`con_set_hires` lays the console out again. The console keeps to the part of the page the
+display shows (`margin`, `sys_set_video_safe`): it takes as many whole cells as fit in the
+rectangle, centered, and fills the rest of the page with its background, so with a margin
+there are fewer than 53 or 80 columns. It keeps a copy of its text, 80 columns wide, and
+repaints the page from it when the width or the margins change. Handles `\n` (CR+LF), `\r`,
+`\b` (non-destructive), `\t`
+(8 columns); scrolls at the bottom (a scroll is a 74 KB move, about 34 ms). Everything printed
 on the console during the POST and the banner is also sent to the serial port with `\n`
 -> `\r\n`; after the banner the console is video only (see "Serial"). Input is the
-keyboard (ASCII); `sys_key_event` reads raw PS/2 events.
+keyboard (ASCII); `sys_key_event` reads raw PS/2 events. `sys_con_info` gives a program the
+columns and rows in force and `sys_con_layout` where the cells are. When a program ends the
+BIOS puts back the mode the `mode` command last set (`video_mode_shell`).
 
 Keyboard: US layout, shift/caps/ctrl. Arrows -> `ESC [ A/B/C/D`, Home/End -> `ESC [ H/F`,
 Ins/Del/PgUp/PgDn -> `ESC [ 2~/3~/5~/6~`, F1-F4 -> `ESC O P..S`, F5-F12 -> `ESC [ 15~ 17~
@@ -515,7 +577,7 @@ frame for a byte from the keyboard, so `kbd_send` ends by reading PS2DATA and cl
 PS2ERR. The exchange is a small state machine stepped once a frame from the VBLANK
 interrupt: 0xED, wait for 0xFA, 0x00, wait for 0xFA, with three tries; it takes about 50 ms
 and happens whenever a 0xAA arrives, so a keyboard plugged in later is answered too.
-`info` shows how often it has happened and how many frames failed. Bytes from the second
+`info hw` shows how often it has happened and how many frames failed. Bytes from the second
 PS/2 port (INTSTAT.PS2PORT set) are not keys: `irq_ps2` puts them in a 64-byte queue
 (`input_mouse_byte`) for a mouse driver that does not exist yet. In the emulator the
 keyboard behaves the same way, so no typed key arrives unless this works.
@@ -549,50 +611,68 @@ patterns. The prompt is the current drive and directory (`C:/> `, `D:/GAMES> `),
 `X:?> ` when the current drive cannot be mounted (no card, unformatted C:). Before every
 prompt the monitor writes back the C: cache.
 
+The commands live in one table in `monitor.c` (`commands[]`) that drives dispatch, `help` and
+Tab completion, so a command cannot be in one and missing from another. `help` prints them in
+six groups, `help GROUP` lists a group with a line for each command, and `help NAME` says
+more; every line fits 50 columns.
+
 | command | action |
 |---|---|
-| `help` | command list |
-| `md [addr] [len]` | dump memory, 8 bytes per line (continues from the last address; dumps over 256 bytes stop on a key) |
+| **Files** | |
+| `dir [path\|pattern]` (`ls`) | list a directory, or the entries matching `*`/`?` in the last component (`dir D:*.BMP`): long name (a name over 16 characters gets its own line), size or `<DIR>`, stamp `yy-mm-dd hh:mm`, then entries and bytes; ESC stops |
+| `cd [path]` | no argument: print the current drive and directory; else change a directory (`cd D:/GAMES` sets D:'s without switching drives, `cd D:` switches) |
+| `C:` / `D:` | make that drive current |
+| `copy src dst` (`cp`) | copy files; `src` may hold `*`/`?` in its last component (then `dst` must be a directory or a drive); `dst` is a file, a directory or a drive (`copy D:*.ELF C:`). Stamps are kept; a failed copy (full volume) leaves no partial file; ESC stops between files |
+| `del file` (`rm`) | delete files (wildcards ok; not directories) |
+| `ren old new` (`mv`) | rename, or move to another directory on the same drive |
+| `mkdir dir` / `rmdir dir` | create / remove an empty directory |
+| `cat file` (`type`) | print a file (CRs dropped; ESC stops) |
+| `format C:` | after `y/N`, recreate C: as an empty FAT12 volume (D: is not supported) |
+| **Programs** | |
+| `name [args...]` | any word that is not a built-in command is looked up as `NAME`, `NAME.ELF`, `NAME.CMD` in the current directory (taken as an absolute path), then in `C:/`, then `D:/`; a word with a drive or directory in it is tried only there. An ELF runs with the rest of the line as arguments (`bmpview adobe2.bmp` is `run C:/bmpview.ELF adobe2.bmp` when the program lives on C:), a `.CMD` file runs as a script. Only a missing file gives "unknown command"; other loader errors are reported as by `run`. Built-ins win: `ls` is the monitor's directory listing, `ls.elf` or `run ls.elf` the program. |
+| `run [-v] file [args...]` | load an ELF into user RAM and run it with `argv` (see "ELF loader"); `-v` prints the load range and entry point |
+| `exit` | end the innermost script |
+| `history` | the last 32 typed lines, numbered (Up/Down recall them at the prompt) |
+| `echo text` | print the text (for scripts) |
+| `rem text` | a comment in a script (so is a line that begins with `#` or `;`) |
+| **Screen** | |
+| `mode [320\|640] [mono\|color]` | the console's width: `mode 320` is 53 columns in color, `mode 640` is 80 columns in 16 grays; `mono` and `color` take the color signal off or keep it; alone it shows the setting. The mode set here is the one the BIOS puts back when a program ends |
+| `margin [L T R B]` | how many pixels the display hides at the left, top, right and bottom; the console then keeps inside them (`sys_set_video_safe`); alone it shows the setting. Put it in `AUTOEXEC.CMD` to keep it |
+| `cls` | clear the console |
+| **Machine** | |
+| `info [hw]` | the list shown under "Boot sequence": version, ROM and its checksum, RAM, both drives with their free space, screen mode, margins, clock, serial port, keyboard. `info hw`: ID register, stored checksum word, user RAM range and `go` default, page addresses, tick count, INTSTAT, INTEN and GPIO shadows, DUART SRA, RX overruns, PS/2 errors, how many times a keyboard's power-on code was answered and how many bytes to the keyboard failed, C: erase/program cycles since boot (and whether the cache is dirty) |
+| `date [YYYY-MM-DD [HH:MM[:SS]]]` | set the clock; no argument: show it and prompt for a new value (Enter keeps it) |
+| `beep` | 1 kHz for 200 ms (0xFF and 0x00 alternately to `IO_AUDIO`) |
+| `flash file`, `reboot` | see "Programming the ROM" |
+| `help [word]` (`?`) | the groups; a group; or more about one command |
+| **Debug** | |
+| `md [addr] [len]` | dump memory, 8 bytes per line (continues from the last address) |
 | `mb addr v...` / `mw addr v...` / `ml addr v...` | write bytes / words / longs |
 | `fill addr len v` | fill bytes |
 | `go [addr]` | run a program in user mode (default: the last S-record or `run` entry point, else 0x8000) |
 | `regs` | registers of the last exception |
 | `srec` | receive S-records on serial port A (ESC on the keyboard or the port aborts) |
-| `reset` | RESET instruction, then the reset path |
+| **Tests** | |
+| `ramtest` | destructive test of 0x8000-0xFFFFF (user RAM and both framebuffers) |
+| `flashid` | the flash chips' ID words (see "Programming the ROM") |
+| `sd` | re-initialize the card; print type, bus width, RCA, capacity, CID, CSD (also drops D:'s mount and open files) |
+| `sd rd lba` | hex dump of one 512-byte block |
 | `led n` | LEDs (bit 0 = LED0, bit 1 = LED1) |
 | `page n` | display framebuffer page 0 or 1 |
 | `ticks` | VBLANK counter |
-| `ramtest` | destructive test of 0x8000-0xFFFFF (user RAM and both framebuffers) |
-| `beep` | 1 kHz for 200 ms (0xFF/0x00 patterns to `IO_AUDIO`) |
-| `cls` | clear the console |
-| `info` | firmware version, ROM size and checksum word, C: and RAM sizes, video standard and baud rate (the identifying data the power-on banner leaves out), ID register, user RAM range, tick rate, INTSTAT, INTEN and GPIO shadows, DUART SRA, RX overruns, PS/2 errors, how many times a keyboard's power-on code was answered and how many bytes to the keyboard failed, `go` default, current directory, clock, C: erase/program cycles since boot (and whether the cache is dirty) |
-| `sd` | re-initialise the card; print type, bus width, RCA, capacity, CID, CSD (also drops D:'s mount and open files) |
-| `sd rd lba` | hex dump of one 512-byte block |
-| `C:` / `D:` | make that drive current |
-| `cd [path]` | no argument: print the current drive and directory; else change a directory (`cd D:/GAMES` sets D:'s without switching drives, `cd D:` switches) |
-| `dir [path\|pattern]` (`ls`) | list a directory, or the entries matching `*`/`?` in the last component (`dir D:*.BMP`): long name (a name over 16 characters gets its own line), size or `<DIR>`, stamp `yy-mm-dd hh:mm`, then entries and bytes; ESC stops |
-| `cat file` (`type`) | print a file (CRs dropped; ESC stops) |
-| `copy src dst` (`cp`) | copy files; `src` may hold `*`/`?` in its last component (then `dst` must be a directory or a drive); `dst` is a file, a directory or a drive (`copy D:*.ELF C:`). Stamps are kept; a failed copy (full volume) leaves no partial file; ESC stops between files |
-| `del file` (`rm`) | delete files (wildcards ok; not directories) |
-| `ren old new` (`mv`) | rename, or move to another directory on the same drive |
-| `mkdir dir` / `rmdir dir` | create / remove an empty directory |
-| `date [YYYY-MM-DD [HH:MM[:SS]]]` | set the clock; no argument: show it and prompt for a new value (Enter keeps it) |
-| `format C:` | after `y/N`, recreate C: as an empty FAT12 volume (D: is not supported) |
-| `echo text` | print the text (for scripts) |
-| `exit` | end the innermost script |
-| `history` | the last 32 typed lines, numbered (Up/Down recall them at the prompt) |
-| `run file [args...]` | load an ELF into user RAM and run it with `argv` (see "ELF loader") |
-| `name [args...]` | any word that is not a built-in command is looked up as `NAME`, `NAME.ELF`, `NAME.CMD` in the current directory (taken as an absolute path), then in `C:/`, then `D:/`; a word with a drive or directory in it is tried only there. An ELF runs with the rest of the line as arguments (`bmpview adobe2.bmp` is `run C:/bmpview.ELF adobe2.bmp` when the program lives on C:), a `.CMD` file runs as a script. Only a missing file gives "unknown command"; other loader errors are reported as by `run`. Built-ins win: `ls` is the monitor's directory listing, `ls.elf` or `run ls.elf` the program. |
-| `flashid`, `flash file`, `reboot` | see "Programming the ROM" |
+| `reset` | RESET instruction, then the reset path |
 
-`help` lists all of these. Long-running output (`cat`, `dir`, `copy`) stops only on ESC and
+A command that lists things (`dir`, `cat`, `help`, `info`, `history`, `md`, `regs`, `sd`)
+pauses when it has filled the screen (`-- more: a key goes on, ESC stops --`); the pause is
+for a person at the prompt only, and there is none in a script or while a program runs.
+Long-running output (`cat`, `dir`, `copy`) also stops on ESC between lines or files and
 leaves other typed-ahead keys in the queue for the next command (`input_has_esc` looks into
 the keyboard queue without draining it; `input_flush` drains it after an ESC).
 
 ### Scripts
 
 A `.CMD` file found on the search path is a script: its lines are executed as if typed but
-not echoed (the screen is 53 columns); lines starting with `#` or `;`, or the word `rem`,
+not echoed (the screen is narrow); lines starting with `#` or `;`, or the word `rem`,
 are comments; `echo` prints. A line that runs a program resumes the script after the
 program exits: `user_launch` never returns (the exit lands in `monitor_restart`), so a
 script's state is its path and byte offset in static data and the file is reopened for each
@@ -622,7 +702,8 @@ return address that performs `sys_exit(0)`, so a program may simply `rts`). Prog
 which are called from the BIOS ISRs in supervisor mode at the interrupt's own level (higher
 levels can still interrupt them). `sys_exit` closes the program's
 files (flushing the C: cache), restores the BIOS interrupt enables, drops user hooks, the audio callback and any
-queued audio buffers, selects page 0 and prints `[exit N]` when N is not 0. `sys_exec(path, args)` loads another ELF over the
+queued audio buffers, turns recording off, selects page 0, puts back the video mode the `mode` command last set
+and prints `[exit N]` when N is not 0. `sys_exec(path, args)` loads another ELF over the
 current program and starts it (`argv[0] = path`, `args` split on blanks); it returns only
 on failure, before anything was overwritten.
 
@@ -642,10 +723,11 @@ direction and `lseek` on them `E_INVAL`.
 | `duart.S`, `duart.h` | `duart_reset_init` (stack-less DUART bring-up), `post_putc/puts/puthex` (poll TXRDY), `delay_loops`; MR/CR/ACR values with data-sheet references |
 | `memops.S`, `string.c` | memcpy/memmove/memset, str* |
 | `main.c` | `bios_main`, the power-on banner, `print_ident` for `info`, `putchar_both` |
-| `console.c`, `font6x10.h`, `mkfont.py` | video console |
+| `console.c`, `font6x10.h`, `font8x10.h`, `mkfont.py` | video console in both widths, the safe rectangle, the copy of the text; the two fonts and the script that makes them from the X11 PCF files |
+| `audio.c`, `audio.h`, `irq_hsync.S` | the audio stream (buffers, hand-off, the two level-4 handlers) and `audio_rec` |
 | `serial.c`, `input.c`, `queue.c`, `ps2.c`, `irq.c` | GPIO shadow, polled DUART TX, input rings, PS/2 decoder, ISRs (DUART RX drain) |
 | `kbd.c` | bytes to the keyboard, bit-banged through GPIO; the answer to its power-on code |
-| `exception.c`, `syscall.c`, `monitor.c`, `srec.c`, `hexdump.c`, `printf.c` | as named; `syscall.c` holds the user pointer checks and the fs/SD/exec call wrappers |
+| `exception.c`, `syscall.c`, `monitor.c`, `srec.c`, `hexdump.c`, `printf.c` | as named; `syscall.c` holds the user pointer checks, the fs/SD/exec call wrappers, the video mode and what a program's end puts back (`user_cleanup`); `monitor.c` the command table and the pause |
 | `sd.c`, `sd.h`, `sd4.S` | SD driver on the native 4-bit bus (init, CMD17/CMD24, CSD/CID); asm command, idle-clock, read, write and CRC16 paths |
 | `fatfs/` | FatFs R0.15 (`ff.c`, `ff.h`, `ffunicode.c`, `diskio.h`, configured `ffconf.h`, `LICENSE.txt`) |
 | `diskio.c` | FatFs media layer: drive 0 (C:) on `flashdisk.c`, drive 1 (D:) on `sd.c` |
