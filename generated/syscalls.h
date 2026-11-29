@@ -68,6 +68,18 @@ struct mem_info {
     uint32_t user_end;
     uint32_t user_end_without_fb1;
 };
+struct video_safe {
+    uint32_t x;
+    uint32_t y;
+    uint32_t width;
+    uint32_t height;
+};
+struct con_layout {
+    uint32_t x;
+    uint32_t y;
+    uint32_t cell_width;
+    uint32_t cell_height;
+};
 struct con_info {
     uint32_t cols;
     uint32_t rows;
@@ -131,7 +143,10 @@ enum {
     SYS_set_time = 39,
     SYS_joystick = 40,
     SYS_paddles = 41,
-    SYS_COUNT = 42
+    SYS_video_safe = 42,
+    SYS_set_video_safe = 43,
+    SYS_con_layout = 44,
+    SYS_COUNT = 45
 };
 
 /* ---- user-side prototypes (implemented by generated/syscall_stubs.S) ---- */
@@ -177,6 +192,9 @@ uint32_t sys_time(void); /* BIOS clock: seconds since 1970-01-01 00:00 local tim
 int sys_set_time(uint32_t secs); /* Set the BIOS clock (seconds since 1970-01-01 00:00 local time). Used by the monitor's `date` command; a program may set it too. */
 int sys_joystick(void); /* Joystick switches as a bit mask (JOY_UP, JOY_DOWN, JOY_LEFT, JOY_RIGHT, JOY_FIRE; 1 = pressed), read directly from the DUART input port. With paddles plugged in, left and right are the paddle buttons and up/down are the pot lines (meaningless). */
 int sys_paddles(struct paddles * p); /* Paddle positions: a and b are 0..PADDLE_FULL (1023 = the nominal 12 ms full scale), valid has PADDLE_A_VALID/PADDLE_B_VALID for the lines that fell during the measured frame (clear: no paddle, or at the end stop; the value is then 1023), frame is the ticks value of the measurement. The first call switches measuring on (that call returns valid 0; data follows a frame later); p == NULL switches it off and leaves the capacitors discharged so up/down read as a joystick again. Off at program exit. */
+int sys_video_safe(struct video_safe * safe); /* The part of the page the display shows (video.safe_area, as last set): x and y of its top left corner, width and height, in units of the 320 x 240 page (1/320 of the picture's width, 1/240 of its height) whatever the video mode. In the 320-wide mode those are pixels; the SDK's video_safe_pixels() gives pixels of the mode in use. Read it when the program starts; it changes only when someone changes the margins. */
+int sys_set_video_safe(const struct video_safe * safe); /* Set the part of the page the display shows, in the units of video_safe. The console is laid out again inside it (whole cells, centred), the page is repainted from the console's copy of its text, and lines that no longer fit are cut off at the right and dropped from the top. E_INVAL, with nothing changed, if the rectangle leaves the page or is smaller than video.safe_area's min_width by min_height. This is what the monitor's `margin` command calls; the setting lasts until reset. */
+int sys_con_layout(struct con_layout * layout); /* Where the console's cells are on the page: x and y of the top left pixel of cell (0, 0), and the width and height of a cell, in pixels of the video mode in use (6 x 10 in the 320-wide mode). With sys_con_info's columns and rows this is all a program needs to draw text of its own in the console's place, as the editor does. x is even. */
 
 #ifdef __cplusplus
 }

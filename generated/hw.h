@@ -95,6 +95,14 @@
 #define FB_PAGE0_ADDR 0x0ED400UL
 #define FB_PAGE1_ADDR 0x0DA800UL
 #define FB_SIZE (VIDEO_BYTES_PER_LINE * VIDEO_HEIGHT)
+/* the part of the page the display shows when the BIOS starts (video.safe_area); it is a setting:
+ * programs ask sys_video_safe, the monitor's margin command and sys_set_video_safe change it */
+#define VIDEO_SAFE_X 0
+#define VIDEO_SAFE_Y 0
+#define VIDEO_SAFE_WIDTH 320
+#define VIDEO_SAFE_HEIGHT 240
+#define VIDEO_SAFE_MIN_WIDTH 242   /* the least a rectangle may be: 40 columns and 20 rows of text */
+#define VIDEO_SAFE_MIN_HEIGHT 200
 #define HSL(h, s, l) ((uint8_t)(((h) << 5) | ((s) << 4) | (l)))   /* a pixel: hue 0..7, saturation 0..1, luminance 0..15 */
 #define VIDEO_HIRES_WIDTH 640   /* with GPIO_HIRES: this many pixels a line, VIDEO_HIRES_BPP bits each, luminance only */
 #define VIDEO_HIRES_BPP 4

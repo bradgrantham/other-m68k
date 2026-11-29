@@ -1,5 +1,5 @@
-This is drive C:. It lives in the flash ROM chips of
-the Griffin Jr. and holds 768 KB.
+This is drive C:. It lives in the flash ROM chips
+of the Griffin Jr. and holds 768 KB.
 
 The programs here (the .ELF files) run from any
 drive. Type a program's name without the .ELF.

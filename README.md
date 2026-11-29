@@ -24,7 +24,7 @@ the branch `rev-c3-bringup`. The table below is revision 2.
 |---|---|
 | `spec/board.json` | **the single source of truth**: memory map, registers, interrupts, video timing, syscalls, ABI |
 | `tools/gen.py` | generates everything in `generated/` from the spec (`make gen`; `make check-gen` in CI) |
-| `generated/` | C/asm headers, linker scripts, Verilog parameters, syscall stubs/dispatcher, emulator tables, `HARDWARE.md` |
+| `generated/` | C/asm headers, linker scripts, Verilog parameters, syscall stubs/dispatcher, emulator tables, the modelled colour of every pixel byte (`palette.h`), `HARDWARE.md` |
 | `docs/architecture.md` | the bus-timing contract: slot schedule, decode, alignment, peripherals |
 | `docs/bringup.md` | staged hardware bring-up plan |
 | `docs/programmers-guide.md` | programmer's guide: writing applications with the SDK, and programming the hardware directly |
@@ -61,7 +61,11 @@ newlib). Override with `XTOOLS=/path/to/bin`.
 
 The spec names every address and bit once. `tools/gen.py` turns it into `hw.h` for C, `hw.inc`
 for assembler, `board_params.vh` for the CPLDs, `emu_map.h` for the emulator and `HARDWARE.md`
-for humans, plus syscall stubs for user programs and the dispatcher for the BIOS. Changing the
+for humans, plus syscall stubs for user programs and the dispatcher for the BIOS. A pixel is
+a byte of hue, saturation and luminance, and what each byte looks like is `palette.h`, made
+from the video resistors in the spec: the emulator draws with it, and the SDK's picture
+loader and slow-scan encoder convert with it. Programs write the byte directly (`HSL(h, s, l)`
+in `hw.h`); nothing on `main` goes by way of RGB332. Changing the
 memory map or adding a syscall is one edit followed by `make gen`.
 
 `docs/architecture.md` explains the mechanism the numbers describe: the SRAM is shared on a

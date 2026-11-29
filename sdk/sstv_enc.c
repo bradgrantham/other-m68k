@@ -11,6 +11,7 @@
 #include <stdint.h>
 #include <string.h>
 #include "sstv.h"
+#include "palette.h"
 
 enum { K_TONE, K_SILENCE, K_SCAN };
 enum { CH_Y, CH_RY, CH_BY, CH_R, CH_G, CH_B };
@@ -77,11 +78,14 @@ static uint32_t step_for(const sstv_enc_t *e, uint32_t hz)
 
 static uint8_t clamp8(int v) { return (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v); }
 
+/* The NCO step of every framebuffer byte in each of the six channels a mode may scan. What
+ * a byte looks like (hue, saturation and luminance made red, green and blue) is video_rgb
+ * in generated/palette.h. */
 static void build_luts(sstv_enc_t *e)
 {
     uint32_t s1500 = step_for(e, 1500), span = step_for(e, 2300) - s1500;
     for (int c = 0; c < 256; c++) {
-        int r = ((c >> 5) * 255 + 3) / 7, g = (((c >> 2) & 7) * 255 + 3) / 7, b = (c & 3) * 85;
+        int r = video_rgb[c][0], g = video_rgb[c][1], b = video_rgb[c][2];
         /* BT.601 studio range: Y = 16 + (65.738 R + 129.057 G + 25.064 B) / 256 and the two
          * colour differences, as coefficients x1024 */
         int y  = 16  + ((263 * r + 516 * g + 100 * b + 512) >> 10);

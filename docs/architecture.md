@@ -262,8 +262,11 @@ from the slot phase, which is the subcarrier phase only at this clock and line l
   The values are in the spec (`video.dac`), `generated/HARDWARE.md` has the levels they
   give, and `docs/rev2-plan.md` ("The resistors and the output stage") the reasoning. They
   are calculated, not built, and rest on the CPLD's output-high level being 3.9 V. The
-  emulator's colours are a model of an ideal set fed from those values (`emu/video.c`),
-  not a measurement.
+  emulator's colours are a model of an ideal set fed from those values, not a measurement:
+  `tools/gen.py` works out the red, green and blue of each of the 256 bytes and writes them
+  to `generated/palette.h`, which the emulator draws with and the SDK converts pictures
+  with. Programs write hue, saturation and luminance directly; no RGB332 byte is left on
+  `main`.
 
 ## 5. CPLD2 peripherals
 

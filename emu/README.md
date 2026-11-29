@@ -6,8 +6,8 @@ programmable) with the reset overlay, the CPLD2 registers, the soft
 switches, the framebuffer in an SDL2 window (320x240 hue/saturation/luminance bytes, or 640x240 in 16 greys; see "Video" below), the 68681 DUART (channel A is the
 host's stdin/stdout: the BIOS's POST and banner, then whatever a program sends to `/dev/ttya`), the PS/2 keyboard, an SDHC card on the native 4-bit SD bus (spec rev 7), the audio pulse (the AUDIO register, board revision 2)
 and the NMI/reset buttons.
-Addresses, bits and timing constants come from `generated/hw.h` / `generated/emu_map.h`; nothing
-is hard-coded that the spec defines.
+Addresses, bits and timing constants come from `generated/hw.h` / `generated/emu_map.h`, and the
+colour of every pixel byte from `generated/palette.h`; nothing is hard-coded that the spec defines.
 
 ## Building and running
 
@@ -38,7 +38,7 @@ m68k-emu --rom fw/build/flash.img [options]      # or --rom fw/build/rom.bin: BI
   --io-trace          log CPLD2 and DUART register accesses, soft switches and serial RX arrivals with cycle stamps
   --ps2-bad-parity N  the Nth byte the keyboard sends has a wrong parity bit
   --dump-regs-on-exit                                                --dump-mem ADDR LEN   hex dump at exit (repeatable)
-  --text-dump FILE    the 53x24 console text decoded from page 0 at exit (- = stdout); the BIOS console is video only after the POST
+  --text-dump FILE    the console text decoded from page 0 at exit (- = stdout; 53x24, or the page's cells on the console's grid when a margin is set); the BIOS console is video only after the POST
   --screenshot FILE   the last frame as a PPM picture at exit, 640x240 (the window shows it at twice that height)
   --no-audio          disable audio                                  --no-stdin       do not read serial RX from stdin
   --audio-wav FILE    write the rendered audio to a 48 kHz 16-bit mono WAV (also with --headless / --fast)
@@ -73,11 +73,15 @@ rate other than `SERIAL_BAUD` the emulator says so once on stderr (data still fl
 The board has no encoder chip: a framebuffer byte is hue (bits 7..5), saturation (bit 4) and
 luminance (bits 3..0), and CPLD2 turns it into composite video. What a television makes of
 that is not known until a board exists, so the colours here are a **model** of an ideal
-NTSC set, stated at the top of `video.c`: the 16 luminance steps and the size of the chroma against
+NTSC set. The model is stated in `tools/gen.py` ("palette"), which writes the red, green and
+blue of all 256 bytes to `generated/palette.h`; `video.c` draws from that table and computes
+no colour itself, and the SDK converts pictures with the same table, so the emulator and the
+programs cannot disagree. The model: the 16 luminance steps and the size of the chroma against
 the burst as the resistors in the spec's `video.dac` give them (nearly even steps; chroma 1.5
-times the burst with the proposed values), hue code n at 180 + 45 n degrees, and red, green and blue clipped where a colour
-asks for more than there is. It gives every pixel its full colour, which a real set cannot
-do for a single pixel (one pixel is half a subcarrier cycle).
+times the burst with the proposed values, 0.30 of white), hue code n at 180 + 45 n degrees,
+and red, green and blue clipped where a colour asks for more than there is. It gives every
+pixel its full colour, which a real set cannot do for a single pixel (one pixel is half a
+subcarrier cycle).
 
 GPIO.MONO shows luminance only. GPIO.HIRES shows each byte as two pixels of four bits, in
 greys, 640 to a line; on a colour set with the burst on those patterns would come out as
@@ -298,7 +302,7 @@ makes one after another some wait for a count to end; the `--audio-wav` file has
 | `main.c` | options, Musashi setup, per-line loop, pacing, SDL events, dumps |
 | `bus.c/h` | decode, RAM/ROM, overlay, BERR frame, side-effect-free peeks, hex dump |
 | `io.c/h` | CPLD2 registers, W1C flags, write-only shadows, the audio pulse and the wait of a write during a count, IPL, soft-switch latches, `--io-trace` |
-| `video.c/h` | video timing, live pins, the pixel byte -> ARGB8888 in the three modes, SDL window, `--screenshot` |
+| `video.c/h` | video timing, live pins, the pixel byte -> ARGB8888 in the three modes (colours from `generated/palette.h`), SDL window, `--screenshot` |
 | `duart.c/h` | MC68681 model: channels, FIFOs, ISR/IMR, counter/timer, bit timing |
 | `serial.c/h` | DUART channel A host side: stdout, logs, stdin raw mode, `--serial-type` |
 | `ps2.c/h` | scan code set 2 keyboard, `--type` |

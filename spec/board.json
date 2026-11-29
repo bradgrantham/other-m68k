@@ -110,6 +110,15 @@
     "format": "HSL314",
     "pixel_desc": "bits 7..5 hue (the phase of the chroma square wave: hue n leads the colour burst by n eighths of a subcarrier cycle), bit 4 saturation (0 = grey, 1 = colour), bits 3..0 luminance. Byte at the even (upper, D15..D8) address is the left pixel of the word. With GPIO.HIRES set a byte is two pixels of four bits, luminance only, the high nibble on the left: 640 pixels a line in the same 320 bytes. GPIO.MONO removes the colour burst and the chroma.",
     "bytes_per_line": 320,
+    "safe_area": {
+      "left": 0,
+      "top": 0,
+      "right": 0,
+      "bottom": 0,
+      "min_width": 242,
+      "min_height": 200,
+      "desc": "The part of the page the display in use shows, as margins at the four edges. A display hides some of the picture and only the person in front of it can see how much, so this is a setting: the numbers here are what the BIOS starts with (the whole page), the monitor's `margin` command changes them (put it in AUTOEXEC.CMD to keep them), and sys_set_video_safe is the call behind it. Units are those of the 320 x 240 page whatever the video mode: 1/320 of the picture's width and 1/240 of its height, which are pixels and lines in the 320-wide mode. Any values are accepted that leave min_width by min_height (40 columns and 20 rows of text). The BIOS console takes as many whole 6 x 10 cells as fit in the rectangle and centres them in it (its left edge on an even pixel, because it writes words; rounded towards the left where that stays inside), fills the rest of the page with its background colour, and tells programs where its cells are with sys_con_layout. Programs that draw read the rectangle with sys_video_safe when they start."
+    },
     "pages": [
       "0x0ED400",
       "0x0DA800"
@@ -1533,6 +1542,42 @@
         ]
       ],
       "desc": "Paddle positions: a and b are 0..PADDLE_FULL (1023 = the nominal 12 ms full scale), valid has PADDLE_A_VALID/PADDLE_B_VALID for the lines that fell during the measured frame (clear: no paddle, or at the end stop; the value is then 1023), frame is the ticks value of the measurement. The first call switches measuring on (that call returns valid 0; data follows a frame later); p == NULL switches it off and leaves the capacitors discharged so up/down read as a joystick again. Off at program exit."
+    },
+    {
+      "num": 42,
+      "name": "video_safe",
+      "ret": "int",
+      "args": [
+        [
+          "struct video_safe *",
+          "safe"
+        ]
+      ],
+      "desc": "The part of the page the display shows (video.safe_area, as last set): x and y of its top left corner, width and height, in units of the 320 x 240 page (1/320 of the picture's width, 1/240 of its height) whatever the video mode. In the 320-wide mode those are pixels; the SDK's video_safe_pixels() gives pixels of the mode in use. Read it when the program starts; it changes only when someone changes the margins."
+    },
+    {
+      "num": 43,
+      "name": "set_video_safe",
+      "ret": "int",
+      "args": [
+        [
+          "const struct video_safe *",
+          "safe"
+        ]
+      ],
+      "desc": "Set the part of the page the display shows, in the units of video_safe. The console is laid out again inside it (whole cells, centred), the page is repainted from the console's copy of its text, and lines that no longer fit are cut off at the right and dropped from the top. E_INVAL, with nothing changed, if the rectangle leaves the page or is smaller than video.safe_area's min_width by min_height. This is what the monitor's `margin` command calls; the setting lasts until reset."
+    },
+    {
+      "num": 44,
+      "name": "con_layout",
+      "ret": "int",
+      "args": [
+        [
+          "struct con_layout *",
+          "layout"
+        ]
+      ],
+      "desc": "Where the console's cells are on the page: x and y of the top left pixel of cell (0, 0), and the width and height of a cell, in pixels of the video mode in use (6 x 10 in the 320-wide mode). With sys_con_info's columns and rows this is all a program needs to draw text of its own in the console's place, as the editor does. x is even."
     }
   ],
   "abi": {
@@ -1579,6 +1624,42 @@
         [
           "uint32_t",
           "user_end_without_fb1"
+        ]
+      ],
+      "video_safe": [
+        [
+          "uint32_t",
+          "x"
+        ],
+        [
+          "uint32_t",
+          "y"
+        ],
+        [
+          "uint32_t",
+          "width"
+        ],
+        [
+          "uint32_t",
+          "height"
+        ]
+      ],
+      "con_layout": [
+        [
+          "uint32_t",
+          "x"
+        ],
+        [
+          "uint32_t",
+          "y"
+        ],
+        [
+          "uint32_t",
+          "cell_width"
+        ],
+        [
+          "uint32_t",
+          "cell_height"
         ]
       ],
       "con_info": [

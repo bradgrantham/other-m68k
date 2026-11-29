@@ -1,4 +1,4 @@
-/* sstv.h: slow-scan television encoder for the 320x240 RGB332 framebuffer (in build/libsys.a).
+/* sstv.h: slow-scan television encoder for the 320x240 framebuffer (in build/libsys.a).
  *
  * The pure encoder (sstv_enc.c) turns an image into 8-bit unsigned PCM at any sample rate, with
  * no BIOS calls and no malloc, so it also builds on the host (tests/sstv). The on-target
@@ -11,15 +11,16 @@
  * Modes: Robot 36 (VIS 8, 240 lines, 36 s), Robot 72 (VIS 12, 240 lines, 72 s) and
  * Martin M1 (VIS 44, 256 lines of which the last 16 are black, 114 s), with a 500 ms
  * 1900 Hz lead-in before the VIS header and 500 ms of silence after the picture. Timings
- * follow JL Barber's "Proposal for SSTV Mode Specifications" (Dayton 2000). Pixel values
- * 0..255 map to 1500..2300 Hz; the Robot modes send Y, R-Y, B-Y in the BT.601 studio range,
- * Martin sends G, B, R.
+ * follow JL Barber's "Proposal for SSTV Mode Specifications" (Dayton 2000). A framebuffer
+ * byte (hue, saturation, luminance) is sent as the red, green and blue that
+ * generated/palette.h says it shows. Values 0..255 map to 1500..2300 Hz; the Robot modes
+ * send Y, R-Y, B-Y in the BT.601 studio range, Martin sends G, B, R.
  *
  * Timing is exact: segment lengths accumulate in 32.32 fixed-point samples across the whole
  * transmission, so the total length is right to within one sample however the rate divides
  * the 30 ms VIS bits or the 146.432 ms Martin scans. The rate is given as a fraction, because
- * the board's rate is CPU_CLOCK_HZ / VIDEO_NTSC_LINE_CLOCKS = 15706.806 Hz and rounding it
- * to 15707 would slant the picture by a pixel. The NCO phase (32 bits) is continuous across
+ * the board's rate is CPU_CLOCK_HZ / VIDEO_NTSC_LINE_CLOCKS = 15699.761 Hz and rounding it
+ * to 15700 would slant a Robot 36 picture by two pixels. The NCO phase (32 bits) is continuous across
  * frequency changes, so the audio has no clicks. */
 #ifndef SSTV_H
 #define SSTV_H
@@ -42,13 +43,13 @@ typedef int (*sstv_progress_fn)(int line, int total, void *ctx);
 struct sstv_seg { uint8_t kind, chan; uint16_t hz; uint32_t us; };   /* a tone or a pixel scan (sstv_enc.c) */
 
 typedef struct sstv_enc {
-    const uint8_t *img;                     /* RGB332, w x h, stride bytes per line */
+    const uint8_t *img;                     /* framebuffer bytes, w x h, stride bytes per line */
     int      w, h, stride;
     sstv_mode_t mode;
     uint32_t rate_num, rate_den;            /* sample rate = num / den Hz */
     uint32_t spus;                          /* samples per microsecond, 0.32 fixed */
     uint64_t step_per_hz;                   /* NCO step per Hz, 48.16 fixed */
-    uint32_t lut[6][256];                   /* RGB332 byte -> NCO step, per channel */
+    uint32_t lut[6][256];                   /* framebuffer byte -> NCO step, per channel */
     uint32_t line_steps[SSTV_WIDTH];        /* the current scan's steps */
     uint32_t phase;                         /* NCO phase */
     uint32_t total_samples;                 /* whole transmission */
@@ -67,7 +68,7 @@ typedef struct sstv_enc {
     uint32_t pix, pix_step;                 /* scan position, 16.16 entries */
 } sstv_enc_t;
 
-/* Pure encoder. img is w x h RGB332 with `stride` bytes per line; w must be SSTV_WIDTH and
+/* Pure encoder. img is w x h framebuffer bytes with `stride` bytes per line; w must be SSTV_WIDTH and
  * h at most the mode's line count (missing lines are sent black). Returns 0, or -1 for a bad
  * argument. The total sample count is computed here (a dry run of the sequencer). */
 int      sstv_encoder_init(sstv_enc_t *e, const uint8_t *img, int w, int h, int stride,

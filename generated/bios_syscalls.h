@@ -49,6 +49,9 @@ uint32_t bios_time(void);
 int bios_set_time(uint32_t secs);
 int bios_joystick(void);
 int bios_paddles(struct paddles * p);
+int bios_video_safe(struct video_safe * safe);
+int bios_set_video_safe(const struct video_safe * safe);
+int bios_con_layout(struct con_layout * layout);
 
 #ifdef __cplusplus
 }

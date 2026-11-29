@@ -219,6 +219,46 @@ static void cmd_beep(void)
     IO_AUDIO = AUDIO_IDLE_SAMPLE;
 }
 
+/* margin [left top right bottom]: how much of each edge of the picture the display in use
+ * hides, in pixels of the 320 x 240 page (decimal). Any values that leave room for 40 x 20
+ * cells; the console then takes the whole cells that fit, centred in what is left. With no
+ * arguments it shows the setting. Nothing keeps it over a reset but a line in AUTOEXEC.CMD. */
+static int parse_dec(const char *s, uint32_t *out)
+{
+    uint32_t v = 0;
+    if (!*s) return 0;
+    for (; *s; s++) {
+        if (*s < '0' || *s > '9' || v > 9999) return 0;
+        v = v * 10 + (uint32_t)(*s - '0');
+    }
+    *out = v;
+    return 1;
+}
+
+static void cmd_margin(int argc, char **argv)
+{
+    struct video_safe r;
+    if (argc == 5) {
+        uint32_t m[4];
+        for (int i = 0; i < 4; i++)
+            if (!parse_dec(argv[i + 1], &m[i])) { kprintf("margin: four numbers of pixels, left top right bottom\n"); return; }
+        r.x = m[0]; r.y = m[1];
+        r.width = m[0] + m[2] <= VIDEO_WIDTH ? VIDEO_WIDTH - m[0] - m[2] : 0;
+        r.height = m[1] + m[3] <= VIDEO_HEIGHT ? VIDEO_HEIGHT - m[1] - m[3] : 0;
+        if (con_set_safe(&r)) {
+            kprintf("margin: that leaves less than %ux%u\n", VIDEO_SAFE_MIN_WIDTH, VIDEO_SAFE_MIN_HEIGHT);
+            return;
+        }
+    } else if (argc != 1) {
+        kprintf("usage: margin [left top right bottom]\n");
+        return;
+    }
+    con_get_safe(&r);
+    kprintf("margin %u %u %u %u: shows %ux%u, text %dx%d\n", (unsigned)r.x, (unsigned)r.y,
+            (unsigned)(VIDEO_WIDTH - r.x - r.width), (unsigned)(VIDEO_HEIGHT - r.y - r.height),
+            (unsigned)r.width, (unsigned)r.height, CON_COLS, CON_ROWS);
+}
+
 static void cmd_info(void)
 {
     print_ident();
@@ -528,7 +568,7 @@ static void cmd_date(const char *rest)
     if (clock_get()) { clock_format(clock_get(), d); kprintf("%s\n", d); }
     else kprintf("clock not set\n");
     static char line[32];
-    int n = lineedit_read("new date and time (YYYY-MM-DD HH:MM, Enter keeps): ", line, sizeof line, 0, 0);
+    int n = lineedit_read("new date (YYYY-MM-DD HH:MM, Enter keeps): ", line, sizeof line, 0, 0);
     if (n > 0) set_date(line);
 }
 
@@ -674,7 +714,7 @@ static void run_unknown(char *word, char *args)
 {
     static char path[FS_PATH_MAX];
     if (!resolve_command(word, path)) {
-        kprintf("unknown command '%s' (try help; or %s.ELF / .CMD in ., C:/, D:/)\n", word, word);
+        kprintf("unknown command '%s'\n(try help; or %s.ELF / .CMD in ., C:/, D:/)\n", word, word);
         return;
     }
     if (ends_with(path, ".cmd")) { script_start(path); return; }
@@ -683,6 +723,9 @@ static void run_unknown(char *word, char *args)
 
 /* ---- dispatch -------------------------------------------------------------------------------- */
 
+/* With the line it was typed on and the prompt after it, this fills the whole-page screen of
+ * 24 rows: no more lines, or the top scrolls away; and no line over 50 columns, so that
+ * it still reads with a margin set. */
 static void cmd_help(void)
 {
     kprintf("help           this list (hex args)\n"
@@ -694,6 +737,7 @@ static void cmd_help(void)
             "srec           S-records from serial A\n"
             "reset led n  page n  ticks  cls\n"
             "ramtest  beep  info  flashid\n"
+            "margin [l t r b]  edges the display hides\n"
             "sd [rd lba]    card info / dump block\n"
             "C:  D:  cd [path]   drive / directory\n"
             "dir [path|pat] cat file  echo text\n"
@@ -702,8 +746,7 @@ static void cmd_help(void)
             "date [Y-M-D H:M]  show/set the clock\n"
             "format C:      empty flash volume\n"
             "run [-v] file [args]  load and run a program\n"
-            "name [args]    NAME.ELF or NAME.CMD\n"
-            "               from ., C:/, D:/\n"
+            "name [args]    NAME.ELF or .CMD in ., C:/, D:/\n"
             "exit  history  end a script / typed lines\n"
             "flash file     reprogram the ROM\n"
             "reboot         start the ROM again\n");
@@ -747,6 +790,7 @@ static void execute(char *line)
     else if (!strcmp(c, "beep")) cmd_beep();
     else if (!strcmp(c, "cls")) con_clear();
     else if (!strcmp(c, "info")) cmd_info();
+    else if (!strcmp(c, "margin")) cmd_margin(argc, argv);
     else if (!strcmp(c, "srec")) srec_receive();
     else if (!strcmp(c, "sd")) cmd_sd(argc, argv);
     else if (!strcmp(c, "dir") || !strcmp(c, "ls")) cmd_dir(argc, argv);
@@ -779,7 +823,7 @@ static const char *const builtins[] = {
     "help", "md", "mb", "mw", "ml", "fill", "go", "regs", "reset", "led", "page", "ticks", "ramtest",
     "beep", "cls", "info", "srec", "sd", "dir", "ls", "cat", "type", "cd", "copy", "cp", "del", "rm",
     "ren", "mv", "mkdir", "rmdir", "format", "exit", "history", "flashid", "flash", "reboot", "run",
-    "echo", "date", 0 };
+    "echo", "date", "margin", 0 };
 
 static int prefix_ci(const char *prefix, const char *s)
 {
@@ -883,7 +927,7 @@ void monitor_main(void)
         int n;
         if (script_depth) {
             if (input_has_esc()) { input_flush(); script_depth = 0; kprintf("script aborted\n"); continue; }
-            n = script_line(line, LINE_MAX);         /* not echoed: the screen is 53 columns */
+            n = script_line(line, LINE_MAX);         /* not echoed: the screen is narrow */
         } else {
             make_prompt(prompt);
             n = lineedit_read(prompt, line, LINE_MAX, monitor_complete, 1);

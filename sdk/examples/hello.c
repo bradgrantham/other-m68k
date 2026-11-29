@@ -1,12 +1,14 @@
 /* hello: newlib printf over the BIOS console, plus the information system calls. */
 #include <stdio.h>
 #include "syscalls.h"
+#include "video.h"
 
 int main(void)
 {
     struct video_info vi;
     struct mem_info mi;
     struct con_info ci;
+    struct video_safe vs;
 
     printf("Griffin Jr. says hello from newlib\n");
     if (sys_video_info(&vi) == 0)
@@ -15,6 +17,9 @@ int main(void)
                (unsigned long)vi.bytes_per_line, (unsigned long)vi.page_addr[0],
                (unsigned long)vi.page_addr[1], (unsigned long)vi.current_page,
                vi.standard == VIDEO_STD_NTSC ? "NTSC" : "?");
+    if (video_safe_pixels(&vs) == 0)
+        printf(" shown %lux%lu at %lu,%lu\n", (unsigned long)vs.width, (unsigned long)vs.height,
+               (unsigned long)vs.x, (unsigned long)vs.y);
     if (sys_mem_info(&mi) == 0)
         printf("user RAM %06lx-%06lx\n (to %06lx without page 1)\n",
                (unsigned long)mi.user_start, (unsigned long)mi.user_end - 1,

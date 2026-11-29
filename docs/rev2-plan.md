@@ -17,10 +17,10 @@ The conversion goes down the layers in order, and `main` is part-way:
 
 | layer | state |
 |---|---|
-| `spec/board.json`, `tools/gen.py`, `generated/` | **rev 2**: 28.636 MHz and a 14.318 MHz CPU, the hue/saturation/luminance pixel, the 640-wide mode, a 912-clock line, audio as a pulse of variable width (four periods a line; 2026-11-28), GPIO.MONO and GPIO.HIRES, PS2DATA holding the keyboard's clock, no PAL (timing table, soft switches, PALJMP and `VIDEO_STD_PAL` are gone) |
-| `emu/` | **rev 2**: colours from a model of an ideal NTSC set (`emu/video.c` says what it assumes), MONO, the 640-wide mode in greys, the audio pulse and the wait of a write that arrives during a count, an audio resampler that is exact for a clock that is not a multiple of 48 kHz, `--screenshot`, a keyboard that takes bytes from the host and sends no keys until it has (as Brad's does); its tests pass (100); the GPIO and INTSTAT bits of the second PS/2 port, with nothing on that port yet |
-| `fw/` | **boots and passes its tests** (654 host checks, the constructor test). The audio stream carries samples (idle level 0x80). Console is white on deep blue in the new format; PAL path removed; `delay_us` follows `CPU_CLOCK_HZ`. The keyboard's power-on code is answered (0xED 0x00, bit-banged; `kbd.c`, 2026-11-27). Bytes from PS/2 port B are queued raw (no mouse driver or call yet). Not done: the 640-wide console and the mode switch (design below), the fault screen's colours if any, `fw/README.md` |
-| `sdk/` | **builds; colours not converted.** PAL branches removed, the microsecond division fixed, `sdplay` takes its line rate from the spec. The PDM encoder (`pdm.c`, `pdm.h`) is gone: `tune`, `sdplay`, `sstv` and `abench` hand samples to the stream as they are (2026-11-28). Programs that draw in colour (`plasma`, `bmpview`, `sstv`, `edit`'s highlights) still write RGB332 bytes and show the wrong colours. `tests/sstv` fails on the WAV the target writes (a 15,707 Hz assumption); `tests/edit` and `tests/sdk-ctors` pass |
+| `spec/board.json`, `tools/gen.py`, `generated/` | **rev 2**: 28.636 MHz and a 14.318 MHz CPU, the hue/saturation/luminance pixel, the 640-wide mode, a 912-clock line, audio as a pulse of variable width (four periods a line; 2026-11-28), GPIO.MONO and GPIO.HIRES, PS2DATA holding the keyboard's clock, no PAL (timing table, soft switches, PALJMP and `VIDEO_STD_PAL` are gone); `generated/palette.h`, the modelled colour of each of the 256 pixel bytes and a table of the nearest byte to a colour (2026-11-28; "Colours" below) |
+| `emu/` | **rev 2**: colours from `generated/palette.h`, a model of an ideal NTSC set that `tools/gen.py` states and works out (the emulator computes no colour of its own, 2026-11-28), MONO, the 640-wide mode in greys, the audio pulse and the wait of a write that arrives during a count, an audio resampler that is exact for a clock that is not a multiple of 48 kHz, `--screenshot`, a keyboard that takes bytes from the host and sends no keys until it has (as Brad's does); its tests pass (100); the GPIO and INTSTAT bits of the second PS/2 port, with nothing on that port yet |
+| `fw/` | **boots and passes its tests** (689 host checks, the constructor test). The audio stream carries samples (idle level 0x80). The console keeps to the part of the page the display shows, which the `margin` command sets (2026-11-28; "What the display shows" below). Console is white on deep blue in the new format; PAL path removed; `delay_us` follows `CPU_CLOCK_HZ`. The keyboard's power-on code is answered (0xED 0x00, bit-banged; `kbd.c`, 2026-11-27). Bytes from PS/2 port B are queued raw (no mouse driver or call yet). Not done: the 640-wide console and the mode switch (design below), the fault screen's colours if any, `fw/README.md` |
+| `sdk/` | **builds; colours converted (2026-11-28; "Colours" below).** PAL branches removed, the microsecond division fixed, `sdplay` takes its line rate from the spec. The PDM encoder (`pdm.c`, `pdm.h`) is gone: `tune`, `sdplay`, `sstv` and `abench` hand samples to the stream as they are (2026-11-28). `video_safe_pixels` (`video.h`) gives a program the rectangle the display shows; the editor, `bmpview` and `hello` use it or the console's layout. Programs that draw in colour write hue, saturation and luminance: `bmp.c` dithers a picture straight to the byte, `plasma` makes its colours from hue and luminance, `sstv` sends each byte as the colour `palette.h` gives it, and the editor's selection, cursor and status line are told apart by luminance as well as hue. No RGB332 is left. `tests/sstv` (its test card is drawn in the new byte, and it reads the board's sample rate from `hw.h`, which ended the failure on the target's WAV), `tests/edit` and `tests/sdk-ctors` pass. Not done: `sdk/README.md` |
 | `hdl/` | **rev 2** (2026-11-27): PAL out of CPLD1; the experiment's CPLD2 is `hdl/cpld2_io.v`; the clock net is FCLK; PS/2 parity left to the host; **CPLD1 times the audio periods and the burst, holds a write to AUDIO while the register counts, and spaces the DUART selects (115 of 128, no pin left); CPLD2 has a second PS/2 port on its one receiver and makes the audio pulse (121 of 128)**; both pin blocks from a free placement (2026-11-27) and unchanged since. The whole-board testbench (19 tests, two sets of CPU delays taken from the manual) checks the luminance and chroma pins, the burst, composite sync, the 640-wide mode, MONO, the PS/2 clock hold, bytes from the host to either port, two ports at once, DUART cycles in a row, and every audio pulse. Lint, the three simulations, both fits and the pin check pass. Open items in `hdl/STATUS.md` |
 | BASIC (`../polybasic`) | not touched; the BASIC.ELF on C: is the rev C3 build and runs with the wrong colours |
 | documents | `README.md`, `emu/README.md`, `hdl/README.md`, `hdl/STATUS.md`, `docs/architecture.md` and this file are current. `docs/programmers-guide.md`, `docs/users-guide/`, `fw/README.md`, `sdk/README.md`, `docs/atf15xx.md` (its examples and counts) still describe rev C3; their sound sections describe the pattern stream and `pdm_encode`, which `main` no longer has (the guide's chapter 8 and its figure of patterns, `sdplay`'s table in chapter 4, the programmer's guide 1.8 and its hardware section on AUDIO) |
@@ -28,6 +28,125 @@ The conversion goes down the layers in order, and `main` is part-way:
 
 The SD card's slow mode needs no change after all: it clocks identification at about
 25 kHz, so 16% faster is still far under 400 kHz.
+
+### What the display shows (Brad, 2026-11-28; built)
+
+A display hides some of the picture at its edges. Rev C3's bench display hid 18 pixels at
+the left and 10 lines at the top, and the rev C3 branch put those numbers in the spec and
+the console inside them. Revision 2's line is narrower (320 pixels are 85% of it), which
+should end the loss at the sides, but its vertical timing is the same, so the same display
+would still hide the top lines. Only the person in front of the display can see how much,
+so on `main` it is a setting.
+
+* **One rectangle, kept by the BIOS.** The console is BIOS code and has to obey the
+  rectangle, so the BIOS holds it; programs read it. A separate copy for programs (an
+  environment variable was considered, with a general `getenv`) would be a second home for
+  one fact, wrong after every change of video mode. No environment was added.
+* **Units** are those of the 320 x 240 page whatever the mode: 1/320 of the picture's
+  width and 1/240 of its height. `sys_video_safe` (42) returns x, y, width and height in
+  them. The SDK's `video_safe_pixels()` turns them into pixels of the mode in use, from
+  what `sys_video_info` reports, so it needs no change when the 640-wide mode arrives.
+* **`sys_set_video_safe` (43)** sets it; `margin left top right bottom` in the monitor is
+  the command, as `date` is to the clock, and `margin` alone shows it. Nothing keeps it
+  over a reset but a line in `AUTOEXEC.CMD`; the spec's `video.safe_area` is what the BIOS
+  starts with (the whole page). Any pixels are accepted that leave 242 x 200.
+* **The console takes whole cells, centred** in the rectangle (the first cell on an even
+  pixel, because it writes words), and repaints from its copy of the text when the
+  rectangle changes. `sys_con_layout` (44) says where cell (0, 0) is and how big a cell
+  is, for a program that draws text in the console's place: the editor.
+* **Programs that only print** (`printf`, `sys_write`, `sys_con_info`) need to know none
+  of this. Programs that write the frame buffer ask.
+* Monitor texts were made to fit 50 columns (help, the unknown-command message, the date
+  prompt, the fault report), and the two README.TXT files and GREET.CMD were reflowed, as
+  on the rev C3 branch.
+* The emulator cannot ask the BIOS where the console is, so `--text-dump` tries every place
+  a grid of cells can start and takes the one with the most characters on it.
+* Revision 2 programs are not required to run on rev C3 (Brad): the calls have the same
+  number as rev C3's `sys_video_safe` by coincidence of order, not by promise.
+* Not done: the guides and `fw/README.md` (which describe rev C3's fixed safe area on that
+  branch and none here).
+
+### Colours: programs write the screen's own byte (Brad, 2026-11-28; built)
+
+Programs convert directly to the hue, saturation and luminance byte, and every
+representation and handling of RGB332 is dropped from `main`: no RGB332 macro, no table
+from RGB332, no file format in it.
+
+* **One home for what a byte looks like.** `tools/gen.py` ("palette") states the model of
+  an ideal NTSC set that `emu/video.c` used to hold, and writes `generated/palette.h`:
+  `video_rgb`, the red, green and blue of each of the 256 bytes; `VIDEO_CHROMA_X256`, the
+  size of a colour's chroma (0.30 of white); and `video_nearest`, the byte nearest to a
+  given red, green and blue. The emulator draws from the table and computes nothing.
+  Its picture did not change: screenshots of the console and of a page holding all 256
+  bytes, in colour, with MONO and in the 640-wide mode, are byte for byte what they were
+  (five PPM files compared before and after).
+* **`bmp.c` dithers from the file's 24-bit colour to the byte**: Floyd-Steinberg in red,
+  green and blue, the byte read from `video_nearest` with no search, the error taken
+  against what `video_rgb` says the byte shows. No floating point. A raw screen file is
+  76,800 page bytes. The host build of `bmpview` writes a PPM through the same table, and
+  the emulator's screen and that PPM agree pixel for pixel on four pictures.
+* **The nearest-colour table** has 19 steps of red, 35 of green and 11 of blue (7,315
+  bytes), nearest by squared differences weighted 2 : 4 : 1. Green gets the steps and the
+  weight because it is most of the luminance. Measured on three 320 x 240 pictures as the
+  error of luminance left after a light blur: equal weights leave 2.2 to 2.3 of 255, these
+  weights 1.3 to 1.4, with the error of colour the same (about 5.0); a search of the whole
+  palette for every pixel would leave 1.2. The table runs one step past each end of
+  0..255. Held to 0..255, a pale blue (224, 224, 255) came out plain grey: the first
+  choice was a grey, the blue owed could only be asked for as "more than 255", and the
+  table could not see it. With the extra step it comes out right.
+* **Into reach first.** A coloured byte is its grey plus a chroma of one size in one of
+  eight directions, so mixing bytes cannot give more saturation than the octagon those
+  eight span, and a picture's strong colours are far outside. Error diffusion fed such a
+  colour gives the nearest byte every time: flat patches of the wrong brightness with hard
+  edges where a gradient should be. So each pixel is first moved straight towards its own
+  grey until it is on the octagon: luminance and hue are kept, saturation gives way, and a
+  colour already inside is not touched. Measured on 729 flat colours spread over the cube
+  (host build): with the step the dithered patch has the luminance asked for within 0.4
+  of 255 on average and 5 at worst; without it 4.6 and 28, and 65 of the patches are one
+  flat byte.
+* **Where the octagon is too generous.** The model cuts dark and bright colours off at
+  black and white, and there the true reach is smaller. Worked out against the convex
+  hull of the 144 distinct colours: over a 17-step grid of the cube, what the step leaves
+  is 1 of 255 outside the hull on average and 16 at worst (dark reds near (128, 0, 0),
+  pale blue-greens near (144, 255, 255)); those come out a little greyer than asked. The
+  dither holds a colour and its error to the table's range, so what cannot be paid is
+  dropped and not carried along the row.
+* **Speed** (emulator, frames from the page flip to the finished picture, `bmpview` from
+  the card; the emulator does not charge the slot wait of RAM cycles, so a board's times
+  will be longer):
+
+  | picture | before | after |
+  |---|---|---|
+  | 320 x 240, 24 bits, a photograph-like picture | 926 frames, 15.5 s | 727 frames, 12.1 s |
+  | 320 x 240, 24 bits, a test card that is mostly out of reach | 927, 15.5 s | 758, 12.7 s |
+  | 640 x 480, 24 bits, halved | 1983, 33.1 s | 2029, 33.9 s |
+  | 200 x 150, 24 bits, enlarged | 818, 13.7 s | 820, 13.7 s |
+
+  With the reach step added and nothing else changed the first picture took 1078 frames.
+  The time came back from the dither's loop (one table read holds a value and gives its
+  share of the index; 16-bit arithmetic; the loop compiled once for each direction; no
+  division for a pixel) and from skipping the scaling passes when the picture is already
+  the right width or height, which is why the pictures that are scaled gained nothing.
+  Reading the file from the card is part of every figure: a raw screen, a third the size
+  of the 320 x 240 pictures, takes 44 frames.
+* **`plasma`** steps round the eight hues with three waves of luminance. Its rate is what
+  it was: 179 frames in 717 ticks before and after, 4 VBLANKs a frame (5 if built `-Os`;
+  the comment's "5" was rev C3's clock).
+* **`sstv`** builds its per-byte tables from `video_rgb`, so a receiver sees the colours
+  the screen shows. Its test card is drawn in the new byte and the decoder's checks pass
+  as they stand (bars within 5 of 255 where 40 is allowed).
+* **The editor**: text as the console, white on deep blue; selection white on blue-green
+  (luminance 6 of 15), cursor black on yellow (15), status line black on grey (10). With
+  MONO the four are dark, mid grey, white and light grey.
+* **Not known until a board exists.** All of this rests on the model. One thing the model
+  cannot show: a pattern of luminance that repeats every two pixels is at the subcarrier
+  frequency, and a colour set will show it as colour, as it will the 640-wide mode's
+  patterns. Floyd-Steinberg makes such patterns in flat mid-tones. If it is ugly on a
+  television the dither is the place to change (coarser patterns, or luminance error kept
+  off the two-pixel period); MONO is free of it.
+* Not done: `sdk/README.md`, the guides and `fw/README.md` (they still describe RGB332,
+  the old colours and `bmpview`'s old times); the figure script
+  `docs/users-guide/figures/diagrams.py`, which draws a guide figure from RGB332; BASIC.
 
 ### The console in two widths (Brad, 2026-11-26; not built)
 
@@ -400,7 +519,7 @@ arithmetic on the slot edges; none of this is built.
 | `hdl/` | (done 2026-11-27) CPLD1 constants and PAL removal; `rev2/cpld2_io.v` becomes the source, with a pin block for the new board; the whole-board testbench (pixel monitor on luminance and chroma, audio step, PS/2 hold, no PAL test) |
 | `emu/` | a table from the hue/saturation/luminance byte to screen colours (from a model of the resistors and an NTSC decoder; the true colours are not known until a television shows them); MONO; the 640-wide mode; the audio step; the hard-coded rates in its tests. Its PS/2 model already waits for the read |
 | `fw/` | console colours and the fault screen (RGB332 bytes today); a 640-wide console renderer and the mode switch; the GPIO shadow; the delays and SD slow mode above; the PAL path in `clock.c` and `main.c`; nothing in the PS/2 handler |
-| `sdk/` | the colour constants and macros; `bmp.c` (it dithers to RGB332: it needs a nearest-colour table for the new byte); `sstv` (its tables are per RGB332 channel); `plasma`, `bmpview`, `edit_ui`; `pdm` weights and rates; `newlib_shim.c` |
+| `sdk/` | (colours done 2026-11-28) the colour constants and macros; `bmp.c` (it dithers to RGB332: it needs a nearest-colour table for the new byte); `sstv` (its tables are per RGB332 channel); `plasma`, `bmpview`, `edit_ui`; `pdm` weights and rates; `newlib_shim.c` |
 | BASIC (`../polybasic`) | colour numbers and any statement that takes one |
 | the user's guide | every captured screen (the colours change), the colour chapter, timings and rates quoted, the board tour and pinouts, the quick-reference card |
 | other documents | `docs/architecture.md` (clock, margins, video, emulator model), `docs/programmers-guide.md`, `fw/README.md`, `sdk/README.md`, `emu/README.md`, `hdl/README.md` |

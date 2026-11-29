@@ -45,5 +45,8 @@ case SYS_time: ret = (uint32_t)bios_time(); break;
 case SYS_set_time: ret = (uint32_t)bios_set_time((uint32_t)f->d1); break;
 case SYS_joystick: ret = (uint32_t)bios_joystick(); break;
 case SYS_paddles: ret = (uint32_t)bios_paddles((struct paddles *)f->a0); break;
+case SYS_video_safe: ret = (uint32_t)bios_video_safe((struct video_safe *)f->a0); break;
+case SYS_set_video_safe: ret = (uint32_t)bios_set_video_safe((const struct video_safe *)f->a0); break;
+case SYS_con_layout: ret = (uint32_t)bios_con_layout((struct con_layout *)f->a0); break;
 default: ret = (uint32_t)E_NOSYS; break;
 }

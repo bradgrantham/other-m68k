@@ -73,7 +73,7 @@ README.md for usage, the exact emulator commands and their output.
 * `sdk/sstv.h`, `sdk/sstv_enc.c`: pure C99 slow-scan television encoder (Robot 36, Robot 72,
   Martin M1; VIS header; 1500..2300 Hz pixels; BT.601 studio-range Y, R-Y, B-Y for the Robot
   modes). 8-bit PCM at a rate given as a fraction; one 32.32 samples-owed accumulator across
-  all segments; 32-bit NCO with a 256-entry sine table; per-channel RGB332 -> step tables.
+  all segments; 32-bit NCO with a 256-entry sine table; per-channel step tables for each pixel byte (from `generated/palette.h` since 2026-11-28).
   `sdk/sstv_play.c`: PDM output through `pdm_encode` and `sstv_send`, which snapshots a page
   and plays it through the BIOS stream with a progress/abort callback.
 * `sdk/examples/sstv.c` (`SSTV.ELF` on C:): `sstv [--page 0|1] [--mode r36|r72|m1] [--loop]

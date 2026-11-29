@@ -259,7 +259,7 @@ static void usage(FILE *f)
         "  --text-dump FILE    at exit, write the 53x24 console text decoded from page 0 to FILE\n"
         "                      (- for stdout); the console is not on serial after the POST\n"
         "  --screenshot FILE   at exit, write the last frame as a PPM picture, 640 x 240 (shown at\n"
-        "                      twice that height on the screen); the colours are a model, see video.c\n"
+        "                      twice that height on the screen); the colours are a model, see generated/palette.h\n"
         "  --no-audio          disable audio output\n"
         "  --audio-wav FILE    write the rendered audio (48 kHz, 16-bit mono WAV) to FILE;\n"
         "                      works with --headless and --fast too\n"

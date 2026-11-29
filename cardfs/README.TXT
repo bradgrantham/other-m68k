@@ -5,7 +5,7 @@ card in before you connect the power.
 
 Programs: type the name at the prompt.
 
-  SSTV.ELF     sends a picture as slow-scan TV sound
+  SSTV.ELF     sends a picture as slow-scan TV
                sstv            the screen
                sstv PIC.BMP    a picture file
   FSTEST.ELF   checks that files can be written
@@ -24,7 +24,8 @@ type  basic D:NAME.BAS
   SKETCH.BAS   draw with the joystick
   CATCH.BAS    catch the falling stars
 
-GREET.CMD is the script from chapter 3: type  greet
+GREET.CMD is the script from chapter 3:
+type  greet
 
 To keep a program on drive C: so that it works
 without the card:  copy D:SSTV.ELF C:

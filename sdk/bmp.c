@@ -1,4 +1,5 @@
-/* bmp.c: BMP reader, streaming separable box scaler and Floyd-Steinberg dither to RGB332.
+/* bmp.c: BMP reader, streaming separable box scaler and Floyd-Steinberg dither to the
+ * board's pixel (hue, saturation, luminance: HSL() in hw.h).
  * See bmp.h for the API and examples/bmpview.c for the viewer built on it.
  *
  * The file is streamed one row at a time (a 1920-wide 24-bit row is 5.8 KB, the whole
@@ -11,8 +12,12 @@
  *      three 16x16 multiplies and the normalisation is a shift;
  *   2. the resulting dw-pixel row is box-filtered vertically with a second plan into one
  *      16-bit accumulator row; whenever a destination row is complete it is normalised,
- *      Floyd-Steinberg dithered to RGB332 (serpentine scan, 7/16 3/16 5/16 1/16) and
- *      written to the target.
+ *      brought inside what the screen can show (see "into reach"), Floyd-Steinberg
+ *      dithered to the board's bytes (serpentine scan, 7/16 3/16 5/16 1/16) and written
+ *      to the target.
+ *
+ * What a byte looks like comes from generated/palette.h, and so does the table that names
+ * the nearest byte to a colour: nothing here knows the hues.
  *
  * Works for both down- and up-scaling.  Supports uncompressed BMP with 1, 4, 8 (palette),
  * 16 (555 or bit fields), 24 and 32 (xRGB or bit fields) bits per pixel, bottom-up or
@@ -22,6 +27,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "bmp.h"
+#include "palette.h"
 
 #ifndef HOST
 #include "syscalls.h"
@@ -208,7 +214,7 @@ static void box_row(const struct axis *ax, const uint8_t *src, uint8_t *dst)
 }
 
 /* Vertical pass, streaming: add row (dw RGB888 pixels) with weight wt to the 16-bit
- * accumulators; emit normalises them into out. */
+ * accumulators; reach_row_sums normalises them when the last row is in. */
 __attribute__((noinline))
 static void vacc_add(uint16_t *acc, const uint8_t *row, int n3, uint16_t wt)
 {
@@ -216,62 +222,185 @@ static void vacc_add(uint16_t *acc, const uint8_t *row, int n3, uint16_t wt)
     else           { for (int i = 0; i < n3; i++) acc[i] += mul16(wt, row[i]); }
 }
 
+/* ------------------------------------------------------------------ into reach */
+/* The screen's colours are pale: a coloured byte is its grey plus a chroma of one fixed
+ * size (VIDEO_CHROMA_X256 in palette.h), in one of eight directions an eighth of a turn
+ * apart.  Dithering mixes bytes, and a mixture lies between the colours mixed, so no
+ * pattern of them is more saturated than the octagon those eight directions span.  A
+ * picture's strong red is far outside it.  Error diffusion fed such a colour never pays
+ * its debt: it gives the nearest byte every time, so a stretch of the picture comes out
+ * as one flat colour of the wrong brightness, with a hard edge where the next begins.
+ *
+ * So each pixel is brought inside before it is dithered.  It is split into its luminance
+ * Y = 0.299 R + 0.587 G + 0.114 B and what is left; the left-over is measured on the plane
+ * the model draws its hues on, U = 0.492 (B - Y) and V = 0.877 (R - Y); and if it reaches
+ * beyond the octagon the pixel is moved straight towards its own grey until it is on the
+ * edge.  Luminance and hue stay as they were and only saturation gives way, a colour that
+ * was inside is not touched, and the result cannot leave the range 0..255 because it lies
+ * between the pixel and a grey.
+ *
+ * The octagon's corners are on the U and V axes and the diagonals, so with hi the larger
+ * and lo the smaller of |U| and |V|, a point is inside when m = hi + tan(22.5 deg) * lo is
+ * no more than the chroma's size, and the chroma's size over m is how much of the pixel's
+ * colour to keep.  That is five table reads and a multiply for a pixel that is inside,
+ * and one more read and three more multiplies for one that is not.
+ *
+ * The model's darkest and brightest colours are cut off at black and white, which makes
+ * the true reach a little smaller than the octagon there: a dark red or a pale blue-green
+ * can come out of this still 16 parts in 255 beyond what mixing gives (under 1 on average
+ * over all colours; calculated 2026-11-28, docs/rev2-plan.md).  Such a pixel is shown a
+ * little greyer than asked, and the dither's own limit (below) stops the difference from
+ * being carried. */
+static uint16_t lum_r[256], lum_g[256], lum_b[256];    /* 0.299 R, 0.587 G and 0.114 B, times 256 */
+static uint16_t chr_u[256], chr_v[256];                /* 0.492 |B - Y| and 0.877 |R - Y|, times 128 */
+#define REACH (VIDEO_CHROMA_X256 / 2)                  /* the chroma's size, times 128 */
+#define TAN_22_5(x) ((uint16_t)(((uint32_t)(x) * 53u) >> 7))   /* 0.4141 x */
+#define KEEP_SHIFT 6
+static uint16_t keep[(65535 >> KEEP_SHIFT) + 1];       /* REACH * 256 / m for m >> KEEP_SHIFT: saves a division a pixel */
+
+static void reach_init(void)
+{
+    for (uint32_t v = 0; v < 256; v++) {
+        lum_r[v] = (uint16_t)((v * 19595u + 128) >> 8);            /* 0.299 * 65536 */
+        lum_g[v] = (uint16_t)((v * 38470u + 128) >> 8);
+        lum_b[v] = (uint16_t)((v * 7471u + 128) >> 8);
+        chr_u[v] = (uint16_t)((v * 16122u + 128) >> 8);            /* 0.492 * 128 * 256 */
+        chr_v[v] = (uint16_t)((v * 28738u + 128) >> 8);
+    }
+    uint32_t most = chr_v[255] + TAN_22_5(chr_u[255]);             /* the largest m there can be */
+    for (uint32_t i = REACH >> KEEP_SHIFT; i <= most >> KEEP_SHIFT; i++) {
+        uint32_t k = ((uint32_t)REACH << 8) / ((i << KEEP_SHIFT) + (1u << (KEEP_SHIFT - 1)));
+        keep[i] = (uint16_t)(k > 256 ? 256 : k);
+    }
+}
+
+/* One pixel into reach: r, g, b are int16_t variables holding 0..255 and are changed. */
+#define INTO_REACH(r, g, b) do { \
+        int16_t y_ = (int16_t)((uint16_t)(lum_r[r] + lum_g[g] + lum_b[b] + 128u) >> 8); \
+        int16_t dr_ = (int16_t)(r - y_), db_ = (int16_t)(b - y_); \
+        uint16_t u_ = chr_u[db_ < 0 ? -db_ : db_], v_ = chr_v[dr_ < 0 ? -dr_ : dr_]; \
+        uint16_t m_ = u_ > v_ ? (uint16_t)(u_ + TAN_22_5(v_)) : (uint16_t)(v_ + TAN_22_5(u_)); \
+        if (m_ > REACH) { \
+            int16_t s_ = (int16_t)keep[m_ >> KEEP_SHIFT];           /* of 256: how much of the colour is kept */ \
+            r = (int16_t)(y_ + (int16_t)(((int32_t)s_ * dr_) >> 8)); \
+            g = (int16_t)(y_ + (int16_t)(((int32_t)s_ * (int16_t)(g - y_)) >> 8)); \
+            b = (int16_t)(y_ + (int16_t)(((int32_t)s_ * db_) >> 8)); \
+        } \
+    } while (0)
+
+/* A row of n RGB888 pixels brought into reach. */
+__attribute__((noinline))
+static void reach_row(const uint8_t *in, uint8_t *rgb, int n)
+{
+    for (; n; n--, in += 3, rgb += 3) {
+        int16_t r = in[0], g = in[1], b = in[2];
+        INTO_REACH(r, g, b);
+        rgb[0] = (uint8_t)r; rgb[1] = (uint8_t)g; rgb[2] = (uint8_t)b;
+    }
+}
+
+/* The same for a finished row of the vertical pass: n pixels of 16-bit sums, which began
+ * at VACC_ROUND so that the top byte of each is the rounded value. */
+#define VACC_ROUND 128
+__attribute__((noinline))
+static void reach_row_sums(const uint16_t *acc, uint8_t *rgb, int n)
+{
+    for (; n; n--, acc += 3, rgb += 3) {
+        int16_t r = (int16_t)(acc[0] >> 8), g = (int16_t)(acc[1] >> 8), b = (int16_t)(acc[2] >> 8);
+        INTO_REACH(r, g, b);
+        rgb[0] = (uint8_t)r; rgb[1] = (uint8_t)g; rgb[2] = (uint8_t)b;
+    }
+}
+
 /* ------------------------------------------------------------------ dithering */
-/* Floyd-Steinberg to RGB332 with serpentine scanning.  err_cur/err_next: (dw + 2) * 3
- * int16 each, index pixel+1 so the edge spills are harmless.  Row direction alternates. */
-const uint8_t bmp_lvl3[8] = { 0, 36, 73, 109, 146, 182, 219, 255 };
-const uint8_t bmp_lvl2[4] = { 0, 85, 170, 255 };
-static uint8_t q3tab[256], q2tab[256];     /* 8-bit value -> nearest 3-bit / 2-bit level */
+/* Floyd-Steinberg in red, green and blue with serpentine scanning.  The byte for a pixel
+ * is read from video_nearest (palette.h) at the pixel's colour plus the error carried to
+ * it, with no search; the error passed on is that colour less the one the byte really
+ * shows (video_rgb), so the picture's average is right even though the table's steps are
+ * coarse.
+ *
+ * The colour with its error is held to the table's range before it is used, which is
+ * 0..255 and one step of the table more at each end.  No byte lies outside 0..255, so a
+ * debt that large cannot be paid and is dropped instead of being carried along the row;
+ * the step beyond is there because a colour at the very edge (a pale blue, which wants all
+ * the blue white has) is only reached by being a little in debt.
+ *
+ * A channel's value with its error is between -HELD_BIAS and 1023 - HELD_BIAS (the error
+ * carried is never more than one whole error, 255 and that step, and a little rounding),
+ * and one read of `held` gives both the value held to the range and the channel's share
+ * of the index into video_nearest.  The loop is written once and compiled for each
+ * direction, so that the three places an error goes are at fixed distances from one
+ * pointer, and the arithmetic is 16 bits wide, which is what the 68000 does quickly.
+ * err_cur/err_next: (dw + 2) * 3 int16 each, index pixel+1 so the edge spills are
+ * harmless.  Row direction alternates. */
+struct held { int16_t v; uint16_t cell; };
+#define HELD_BIAS 384
+static struct held held_r[1024], held_g[1024], held_b[1024];
+static uint8_t shown[256][4];           /* video_rgb, four bytes apart: no multiply to find an entry */
+
+#define HOLD(v, lo, hi) ((v) < (lo) ? (lo) : (v) > (hi) ? (hi) : (v))
 
 static void dither_init(void)
 {
-    for (int v = 0; v < 256; v++) { q3tab[v] = (uint8_t)((v * 7 + 127) / 255); q2tab[v] = (uint8_t)((v * 3 + 127) / 255); }
+    for (int i = 0; i < 1024; i++) {
+        int v = i - HELD_BIAS;
+        int r = HOLD(v, VIDEO_NEAREST_R_MIN, VIDEO_NEAREST_R_MAX);
+        int g = HOLD(v, VIDEO_NEAREST_G_MIN, VIDEO_NEAREST_G_MAX);
+        int b = HOLD(v, VIDEO_NEAREST_B_MIN, VIDEO_NEAREST_B_MAX);
+        /* the three shares add up to the index: each is taken with the others at their least */
+        held_r[i].v = (int16_t)r; held_r[i].cell = (uint16_t)VIDEO_NEAREST_INDEX(r, VIDEO_NEAREST_G_MIN, VIDEO_NEAREST_B_MIN);
+        held_g[i].v = (int16_t)g; held_g[i].cell = (uint16_t)VIDEO_NEAREST_INDEX(VIDEO_NEAREST_R_MIN, g, VIDEO_NEAREST_B_MIN);
+        held_b[i].v = (int16_t)b; held_b[i].cell = (uint16_t)VIDEO_NEAREST_INDEX(VIDEO_NEAREST_R_MIN, VIDEO_NEAREST_G_MIN, b);
+    }
+    for (int q = 0; q < 256; q++)
+        for (int c = 0; c < 3; c++) shown[q][c] = video_rgb[q][c];
+}
+
+/* channel c: the error of what was shown, 7/16 to the next pixel, 3/16, 5/16 and the rest
+ * (1/16) to the row below */
+#define SPREAD(c, carry) do { \
+        int16_t er = (int16_t)(h##c->v - is[c]); \
+        int16_t e7 = (int16_t)((int16_t)(er * 7) >> 4), e3 = (int16_t)((int16_t)(er * 3) >> 4), e5 = (int16_t)((int16_t)(er * 5) >> 4); \
+        carry = e7; en[-pstep + c] += e3; en[c] += e5; en[pstep + c] += (int16_t)(er - e7 - e3 - e5); \
+    } while (0)
+
+static inline __attribute__((always_inline))
+void dither_run(const uint8_t *p, int n, uint8_t *o, const int16_t *e, int16_t *en, const int step)
+{
+    const int pstep = 3 * step;
+    const struct held *const hr = held_r + HELD_BIAS, *const hg = held_g + HELD_BIAS, *const hb = held_b + HELD_BIAS;
+    int16_t carry0 = 0, carry1 = 0, carry2 = 0;
+    for (; n; n--) {
+        const struct held *h0 = &hr[(int16_t)(p[0] + e[0] + carry0)];
+        const struct held *h1 = &hg[(int16_t)(p[1] + e[1] + carry1)];
+        const struct held *h2 = &hb[(int16_t)(p[2] + e[2] + carry2)];
+        uint8_t q = video_nearest[(uint16_t)(h0->cell + h1->cell + h2->cell)];
+        const uint8_t *is = shown[q];
+        *o = q;
+        SPREAD(0, carry0);
+        SPREAD(1, carry1);
+        SPREAD(2, carry2);
+        o += step; p += pstep; e += pstep; en += pstep;
+    }
 }
 
 __attribute__((noinline))
 static void dither_row(const uint8_t *rgb, int dw, uint8_t *out, int16_t *err_cur, int16_t *err_next, int reverse)
 {
     memset(err_next, 0, (size_t)(dw + 2) * 3 * sizeof *err_next);
-    int step = reverse ? -1 : 1;
-    int x = reverse ? dw - 1 : 0;
-    const uint8_t *p = rgb + x * 3;
-    int16_t *e  = err_cur  + (x + 1) * 3;       /* this pixel's accumulated error */
-    int16_t *en = err_next + (x + 1) * 3;       /* same column on the next row */
-    int pstep = 3 * step;
-    /* error carried to the next pixel in scan direction, per channel (the 7/16 share) */
-    int16_t carry0 = 0, carry1 = 0, carry2 = 0;
-    for (int n = 0; n < dw; n++) {
-        int16_t v, er, e7, e3, e5;
-        unsigned q0, q1, q2;
-        /* red: 3 bits */
-        v = (int16_t)(p[0] + e[0] + carry0); if (v < 0) v = 0; else if (v > 255) v = 255;
-        q0 = q3tab[v]; er = (int16_t)(v - bmp_lvl3[q0]);
-        e7 = (int16_t)((er * 7) >> 4); e3 = (int16_t)((er * 3) >> 4); e5 = (int16_t)((er * 5) >> 4);
-        carry0 = e7; en[-pstep + 0] += e3; en[0] += e5; en[pstep + 0] += (int16_t)(er - e7 - e3 - e5);
-        /* green: 3 bits */
-        v = (int16_t)(p[1] + e[1] + carry1); if (v < 0) v = 0; else if (v > 255) v = 255;
-        q1 = q3tab[v]; er = (int16_t)(v - bmp_lvl3[q1]);
-        e7 = (int16_t)((er * 7) >> 4); e3 = (int16_t)((er * 3) >> 4); e5 = (int16_t)((er * 5) >> 4);
-        carry1 = e7; en[-pstep + 1] += e3; en[1] += e5; en[pstep + 1] += (int16_t)(er - e7 - e3 - e5);
-        /* blue: 2 bits */
-        v = (int16_t)(p[2] + e[2] + carry2); if (v < 0) v = 0; else if (v > 255) v = 255;
-        q2 = q2tab[v]; er = (int16_t)(v - bmp_lvl2[q2]);
-        e7 = (int16_t)((er * 7) >> 4); e3 = (int16_t)((er * 3) >> 4); e5 = (int16_t)((er * 5) >> 4);
-        carry2 = e7; en[-pstep + 2] += e3; en[2] += e5; en[pstep + 2] += (int16_t)(er - e7 - e3 - e5);
-
-        out[x] = (uint8_t)((q0 << 5) | (q1 << 2) | q2);
-        x += step; p += pstep; e += pstep; en += pstep;
-    }
+    if (reverse) dither_run(rgb + (dw - 1) * 3, dw, out + dw - 1, err_cur + dw * 3, err_next + dw * 3, -1);
+    else         dither_run(rgb, dw, out, err_cur + 3, err_next + 3, 1);
 }
 
 /* ------------------------------------------------------------------ the pipeline */
 
-/* ------------------------------------------------------------------ raw RGB332 blob */
-/* A file of exactly width*height bytes (no header) is a pre-dithered RGB332 screen as
- * produced by the host build (`bmpview in.bmp out.332 320 240`): just copy it in. */
+/* ------------------------------------------------------------------ raw screen */
+/* A file of exactly width*height bytes (no header) is a screen as it lies in a page, one
+ * byte a pixel in the board's format, as the host build writes it
+ * (`bmpview in.bmp out.raw 320 240`): just copy it in. */
 const char *bmp_show_raw(FILE *f, long size, struct bmp_target *t, int W, int H)
 {
-    if (size != (long)W * H) return "not a BMP and not a raw RGB332 screen";
+    if (size != (long)W * H) return "not a BMP and not a raw screen";
     if (fseek(f, 0, SEEK_SET) != 0) return "seek failed";
     for (int y = 0; y < H; y++)
         if (fread(t->fb + (size_t)y * t->stride, 1, (size_t)W, f) != (size_t)W) return "short raw data";
@@ -295,6 +424,7 @@ const char *bmp_show(struct bmp *b, int dw, int dh, struct bmp_target *t)
     if (!raw || !rgb || !hrow || !vacc || !drow || !out || !e0 || !e1 ||
         axis_build(&hx, sw, dw) != 0 || axis_build(&vx, sh, dh) != 0) { err = "out of memory"; goto done; }
     memset(e0, 0, (size_t)(dw + 2) * 3 * sizeof *e0);
+    reach_init();
     dither_init();
 
     int n3 = dw * 3;
@@ -303,21 +433,25 @@ const char *bmp_show(struct bmp *b, int dw, int dh, struct bmp_target *t)
     for (int y = 0; y < sh; y++) {
         if (fread(raw, 1, b->stride, b->f) != b->stride) { err = "short pixel data"; goto done; }
         bmp_decode_row(b, raw, rgb);
-        box_row(&hx, rgb, hrow);
+        const uint8_t *srow = rgb;      /* a picture as wide as its place needs no horizontal pass */
+        if (sw != dw) { box_row(&hx, rgb, hrow); srow = hrow; }
         /* destination rows touched by source row y: those whose span intersects [y*dh, (y+1)*dh) */
         int r_lo = (int)(((uint32_t)y * dh) / sh), r_hi = (int)((((uint32_t)y + 1) * dh - 1) / sh);
         for (int r = r_lo; r <= r_hi; r++) {
-            if (r != pending) { memset(vacc, 0, (size_t)n3 * sizeof *vacc); pending = r; }
-            vacc_add(vacc, hrow, n3, vx.w[vx.start[r] + (y - vx.s0[r])]);
-            if (y == vx.s0[r] + vx.cnt[r] - 1) {                        /* last source row of r */
-                for (int i = 0; i < n3; i++) drow[i] = (uint8_t)((vacc[i] + 128) >> 8);
+            if (vx.cnt[r] == 1) {       /* the row is this source row and no other: nothing to add up */
+                reach_row(srow, drow, dw);
+            } else {
+                if (r != pending) { for (int i = 0; i < n3; i++) vacc[i] = VACC_ROUND; pending = r; }
+                vacc_add(vacc, srow, n3, vx.w[vx.start[r] + (y - vx.s0[r])]);
+                if (y != vx.s0[r] + vx.cnt[r] - 1) continue;            /* not the last source row of r */
+                reach_row_sums(vacc, drow, dw);
                 pending = -1;
-                dither_row(drow, dw, out, e0, e1, reverse);
-                int16_t *tmp = e0; e0 = e1; e1 = tmp;
-                reverse ^= 1;
-                int row = b->topdown ? r : dh - 1 - r;                  /* file order -> screen row */
-                memcpy(t->fb + (size_t)(t->oy + row) * t->stride + t->ox, out, (size_t)dw);
             }
+            dither_row(drow, dw, out, e0, e1, reverse);
+            int16_t *tmp = e0; e0 = e1; e1 = tmp;
+            reverse ^= 1;
+            int row = b->topdown ? r : dh - 1 - r;                      /* file order -> screen row */
+            memcpy(t->fb + (size_t)(t->oy + row) * t->stride + t->ox, out, (size_t)dw);
         }
     }
 done:

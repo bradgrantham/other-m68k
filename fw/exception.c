@@ -26,8 +26,8 @@ void exception_print_regs(void)
 {
     if (!exc.valid) { kprintf("no exception recorded\n"); return; }
     kprintf("PC=%08x SR=%04x", exc.pc, exc.sr);
-    if (exc.group0)
-        kprintf(" fault %08x %s FC=%d IR=%04x", exc.fault_addr,
+    if (exc.group0)                         /* on a line of its own: the two together are 52 columns */
+        kprintf("\nfault %08x %s FC=%d IR=%04x", exc.fault_addr,
                 (exc.fc & 0x10) ? "read" : "write", exc.fc & 7, exc.ir);
     kprintf("\n");
     for (int i = 0; i < 8; i++)

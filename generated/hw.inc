@@ -385,3 +385,6 @@
 	.equ SYS_set_time, 39
 	.equ SYS_joystick, 40
 	.equ SYS_paddles, 41
+	.equ SYS_video_safe, 42
+	.equ SYS_set_video_safe, 43
+	.equ SYS_con_layout, 44

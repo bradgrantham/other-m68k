@@ -1,14 +1,19 @@
-/* bmpview: show a BMP file on the 320x240 RGB332 framebuffer.
+/* bmpview: show a BMP file on the 320x240 framebuffer.
  *
  *   run bmpview.elf PHOTO.BMP          fit inside the screen, aspect preserved, letterboxed
  *   run bmpview.elf PHOTO.BMP -s       stretch to the full screen
+ *
+ * "The screen" is the part of the page the display shows (video_safe_pixels: the monitor's
+ * `margin` sets it), so no edge of the picture is hidden; the rest of the page is black. A
+ * raw screen file is 76,800 bytes, a page as it lies in memory, and is copied in as it is.
  *
  * The reader, the streaming box scaler and the Floyd-Steinberg dither live in ../bmp.c
  * (libsys), shared with sstv; this file is the command line and the page handling.
  *
  * Build for the host with -DHOST (sdk Makefile target `host-bmpview`): then it is
- *   bmpview in.bmp out.ppm|out.332 [width height] [-s]
- * and writes the dithered RGB332 image expanded to 24-bit PPM (or the raw screen), for
+ *   bmpview in.bmp out.ppm|out.raw [width height] [-s]
+ * and writes a 24-bit PPM of what the board would show, each byte as generated/palette.h
+ * models it (or, to a name ending in .raw, the bytes themselves: a raw screen), for
  * checking the algorithm.
  */
 #include <stdio.h>
@@ -17,8 +22,13 @@
 #include <string.h>
 #include "bmp.h"
 
+#ifdef HOST
+#include "palette.h"
+#endif
+
 #ifndef HOST
 #include "syscalls.h"
+#include "video.h"
 #endif
 
 #ifdef HOST
@@ -34,7 +44,7 @@ int main(int argc, char **argv)
         else if (!outp) outp = argv[i];
         else if (nd < 2) dims[nd++] = atoi(argv[i]);
     }
-    if (!in || !outp) { fprintf(stderr, "usage: bmpview in.bmp out.ppm|out.332 [width height] [-s]\n"); return 2; }
+    if (!in || !outp) { fprintf(stderr, "usage: bmpview in.bmp out.ppm|out.raw [width height] [-s]\n"); return 2; }
     if (nd == 2) { W = dims[0]; H = dims[1]; }
     struct bmp b;
     const char *err = bmp_open(&b, in);
@@ -49,16 +59,14 @@ int main(int argc, char **argv)
     FILE *o = fopen(outp, "wb");
     if (!o) { perror(outp); return 1; }
     size_t ol = strlen(outp);
-    if (ol > 4 && !strcmp(outp + ol - 4, ".332")) {
-        fwrite(fb, 1, (size_t)W * H, o);            /* raw screen for the board to blit */
+    if (ol > 4 && !strcmp(outp + ol - 4, ".raw")) {
+        fwrite(fb, 1, (size_t)W * H, o);            /* raw screen for the board to copy in */
     } else {
         fprintf(o, "P6\n%d %d\n255\n", W, H);
-        for (int i = 0; i < W * H; i++) {
-            uint8_t c = fb[i], px[3] = { bmp_lvl3[c >> 5], bmp_lvl3[(c >> 2) & 7], bmp_lvl2[c & 3] };
-            fwrite(px, 1, 3, o);
-        }
+        for (int i = 0; i < W * H; i++) fwrite(video_rgb[fb[i]], 1, 3, o);
     }
     fclose(o);
+    free(fb);
     return 0;
 }
 #else
@@ -82,13 +90,15 @@ int main(int argc, char **argv)
     if (err && b.f) {                                   /* not a BMP: maybe a raw screen */
         fseek(b.f, 0, SEEK_END);
         long size = ftell(b.f);
-        printf("%s: raw RGB332 screen, any key returns\n", path);
+        printf("%s: raw screen, any key returns\n", path);
         sys_video_set_page(show);
         err = bmp_show_raw(b.f, size, &t, (int)vi.width, (int)vi.height);
     } else if (!err) {
         int dw, dh;
-        bmp_fit(b.w, b.h, (int)vi.width, (int)vi.height, stretch, &dw, &dh);
-        t.ox = ((int)vi.width - dw) / 2; t.oy = ((int)vi.height - dh) / 2;
+        struct video_safe safe;
+        video_safe_pixels(&safe);                       /* the whole page if the BIOS cannot say */
+        bmp_fit(b.w, b.h, (int)safe.width, (int)safe.height, stretch, &dw, &dh);
+        t.ox = (int)safe.x + ((int)safe.width - dw) / 2; t.oy = (int)safe.y + ((int)safe.height - dh) / 2;
         printf("%s: %ldx%ld %u bpp -> %dx%d, any key returns\n", path, (long)b.w, (long)b.h, b.bpp, dw, dh);
         memset(t.fb, 0, (size_t)vi.bytes_per_line * vi.height);
         sys_video_set_page(show);

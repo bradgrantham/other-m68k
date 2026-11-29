@@ -1,4 +1,4 @@
-/* bmp.h: BMP files onto the 320x240 RGB332 framebuffer (in build/libsys.a; see bmp.c).
+/* bmp.h: BMP files onto the 320x240 framebuffer (in build/libsys.a; see bmp.c).
  *
  *     struct bmp b;
  *     const char *err = bmp_open(&b, "PHOTO.BMP");           // NULL, or an error string
@@ -8,11 +8,13 @@
  *     fclose(b.f);
  *
  * bmp_show reads the pixel rows from b->f (left positioned by bmp_open), scales them to
- * dw x dh with a separable box filter and Floyd-Steinberg dithers them to RGB332 into
- * t->fb at (t->ox, t->oy), t->stride bytes per line.  Rows outside the target are the
- * caller's problem: dw + ox and dh + oy must fit.  Uses malloc for its row buffers
- * (about 8 x the source row) and frees them.  bmp_show_raw copies a headerless W*H
- * RGB332 file (as written by the host build of bmpview) instead. */
+ * dw x dh with a separable box filter, brings each pixel inside the colours the screen
+ * can show and Floyd-Steinberg dithers them to the board's bytes (hue, saturation,
+ * luminance: generated/palette.h says what each looks like) into t->fb at (t->ox, t->oy),
+ * t->stride bytes per line.  Rows outside the target are the caller's problem: dw + ox
+ * and dh + oy must fit.  Uses malloc for its row buffers (about 8 x the source row) and
+ * frees them.  bmp_show_raw copies a headerless file of W*H page bytes (as written by the
+ * host build of bmpview) instead. */
 #ifndef BMP_H
 #define BMP_H
 #include <stdio.h>
@@ -47,8 +49,6 @@ void        bmp_decode_row(const struct bmp *b, const uint8_t *raw, uint8_t *rgb
 const char *bmp_show(struct bmp *b, int dw, int dh, struct bmp_target *t);
 const char *bmp_show_raw(FILE *f, long size, struct bmp_target *t, int W, int H);
 void        bmp_fit(int w, int h, int W, int H, int stretch, int *dw, int *dh);   /* aspect-preserving size */
-
-extern const uint8_t bmp_lvl3[8], bmp_lvl2[4];       /* RGB332 channel levels expanded to 8 bits */
 
 #ifdef __cplusplus
 }

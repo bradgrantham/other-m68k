@@ -103,6 +103,18 @@ def gen_hw_h(d):
     for i, p in enumerate(v["pages"]):
         A("#define FB_PAGE%d_ADDR %sUL" % (i, hx(p)))
     A("#define FB_SIZE (VIDEO_BYTES_PER_LINE * VIDEO_HEIGHT)")
+    sa = v["safe_area"]
+    assert all(sa[k] >= 0 for k in ("left", "top", "right", "bottom")), "video.safe_area: no negative margins"
+    assert v["width"] - sa["left"] - sa["right"] >= sa["min_width"] and v["height"] - sa["top"] - sa["bottom"] >= sa["min_height"], \
+        "video.safe_area: the margins leave less than min_width x min_height"
+    A("/* the part of the page the display shows when the BIOS starts (video.safe_area); it is a setting:")
+    A(" * programs ask sys_video_safe, the monitor's margin command and sys_set_video_safe change it */")
+    A("#define VIDEO_SAFE_X %d" % sa["left"])
+    A("#define VIDEO_SAFE_Y %d" % sa["top"])
+    A("#define VIDEO_SAFE_WIDTH %d" % (v["width"] - sa["left"] - sa["right"]))
+    A("#define VIDEO_SAFE_HEIGHT %d" % (v["height"] - sa["top"] - sa["bottom"]))
+    A("#define VIDEO_SAFE_MIN_WIDTH %d   /* the least a rectangle may be: 40 columns and 20 rows of text */" % sa["min_width"])
+    A("#define VIDEO_SAFE_MIN_HEIGHT %d" % sa["min_height"])
     assert v["format"] == "HSL314", "the pixel macro below is for the HSL314 format"
     A("#define HSL(h, s, l) ((uint8_t)(((h) << 5) | ((s) << 4) | (l)))   /* a pixel: hue 0..7, saturation 0..1, luminance 0..15 */")
     A("#define VIDEO_HIRES_WIDTH %d   /* with GPIO_HIRES: this many pixels a line, VIDEO_HIRES_BPP bits each, luminance only */" % v["hires_width"])
@@ -308,6 +320,124 @@ def check_dac(d):
     # 100% colour bars reach 131 IRE and -23 IRE; stay about there
     assert r["high_ire"] < 135, "white with colour is %.0f IRE" % r["high_ire"]
     return r
+
+# ---------------------------------------------------------------- palette
+# What a television makes of a framebuffer byte.  This is a MODEL of an ideal NTSC receiver,
+# not a measurement: no revision 2 board exists yet.  It is stated here and nowhere else;
+# the emulator, the SDK and the host tools take generated/palette.h.
+#   luminance  the 16 codes as the four luminance resistors of video.dac weigh them (nearly
+#              even steps, black at the blanking level);
+#   chroma     a square wave whose size against the burst's is a ratio of the three chroma
+#              resistors.  The receiver scales everything so that the burst is 20 IRE of
+#              amplitude (40 peak to peak), and the burst is a square wave too, so the ratio
+#              is what counts: with the proposed values (1.49) a colour is 30 IRE of
+#              amplitude, 0.30 of white, whatever its luminance;
+#   hue        code n leads the burst by n eighths of a cycle, and the burst sits at 180
+#              degrees on the (B-Y, R-Y) plane, so the angle is 180 + 45 n degrees;
+#   red, green and blue from Y, U = 0.492 (B-Y) and V = 0.877 (R-Y) as broadcast, cut off at
+#              black and at white where a dark or a bright colour asks for more than the tube
+#              can give.
+# A real set will differ: the square wave has harmonics, and a pixel is only half a
+# subcarrier cycle long, so a single coloured pixel cannot show its hue (the model gives
+# every pixel its full colour).
+BURST_AMPLITUDE = 0.20          # of white
+HUE0_DEGREES, HUE_STEP_DEGREES = 180.0, 45.0
+# The nearest-colour table: steps of red, green and blue, and the weight of each in "nearest".
+# Green has the finest steps and the most weight because it carries most of the luminance,
+# and an eye sees an error of luminance before one of colour; blue has the coarsest.  The
+# table goes one step past each end of 0..255: error diffusion asks for colours that are a
+# little out of range when it is in debt against an edge (a pale blue wants more blue than
+# white has), and if the table could not see the debt its choice would never change to pay
+# it.  Of the divisions tried, this one left the least luminance noise in dithered pictures
+# for its size (2026-11-28, docs/rev2-plan.md).
+NEAREST_SHIFTS = (4, 3, 5)      # a step is 1 << shift: 19, 35 and 11 steps with the two beyond the ends
+NEAREST_WEIGHTS = (2, 4, 1)
+
+def palette_rgb(d):
+    """[(r, g, b)] * 256, each 0..255: the modelled colour of every framebuffer byte."""
+    import math
+    r = check_dac(d)
+    chroma = r["chroma_over_burst"] * BURST_AMPLITUDE
+    out = []
+    for byte in range(256):
+        hue, sat, lum = (byte >> 5) & 7, (byte >> 4) & 1, byte & 15
+        y = r["luma"][lum]
+        c = chroma if sat else 0.0
+        th = (HUE0_DEGREES + HUE_STEP_DEGREES * hue) * math.pi / 180.0
+        u, v = c * math.cos(th), c * math.sin(th)
+        rgb = (y + 1.140 * v, y - 0.395 * u - 0.581 * v, y + 2.032 * u)
+        out.append(tuple(int(min(max(x, 0.0), 1.0) * 255.0 + 0.5) for x in rgb))
+    return out
+
+def palette_nearest(pal):
+    """For red, green and blue in the steps of NEAREST_SHIFTS (-16, 0, 16 .. 256, 272 for a
+    shift of 4), the byte whose modelled colour is nearest, red varying slowest.  A grey is
+    the byte with hue 0, and of two bytes that look the same the lower is taken, so the
+    table does not depend on the machine that makes it."""
+    wr, wg, wb = NEAREST_WEIGHTS
+    seen, cand = set(), []
+    for byte, c in enumerate(pal):
+        if (byte >> 4) & 1 == 0 and byte >> 5:
+            continue                    # a grey with hue bits set looks like the grey without
+        if c not in seen:
+            seen.add(c); cand.append((c[0], c[1], c[2], byte))
+    rs, gs, bs = ([(k - 1) << sh for k in range((256 >> sh) + 3)] for sh in NEAREST_SHIFTS)
+    out = []
+    for r in rs:
+        dr = [(wr * (r - c[0]) ** 2, c) for c in cand]
+        for g in gs:
+            dg = [(x + wg * (g - c[1]) ** 2, c[2], c[3]) for x, c in dr]
+            for b in bs:
+                out.append(min((x + wb * (b - cb) ** 2, byte) for x, cb, byte in dg)[1])
+    return out
+
+def gen_palette_h(d):
+    pal = palette_rgb(d)
+    o = ["/* %s */" % HDR, "#ifndef PALETTE_H", "#define PALETTE_H", "#include <stdint.h>", ""]
+    A = o.append
+    A("/* The red, green and blue (0..255) that each framebuffer byte shows: a pixel is hue (bits 7..5),")
+    A(" * saturation (bit 4) and luminance (bits 3..0), HSL(h, s, l) in hw.h.  This is a MODEL of an ideal")
+    A(" * NTSC set fed by the resistors of spec video.dac (tools/gen.py, \"palette\"), not a measurement.")
+    A(" * It is the one statement of what the bytes look like: the emulator draws with it, and programs")
+    A(" * that turn pictures into bytes or bytes into pictures (sdk/bmp.c, sdk/sstv_enc.c) work from it. */")
+    A("static const uint8_t video_rgb[256][3] = {")
+    for byte in range(0, 256, 4):
+        row = ", ".join("{ %3d, %3d, %3d }" % pal[b] for b in range(byte, byte + 4))
+        note = ""
+        if byte % 16 == 0:
+            note = "   /* hue %d, %s */" % (byte >> 5, "colour" if byte & 16 else "grey")
+        A("    %s,%s" % (row, note))
+    A("};")
+    A("")
+    chroma = check_dac(d)["chroma_over_burst"] * BURST_AMPLITUDE
+    A("/* The model's colours before they are cut off at black and white: a coloured byte is its grey plus")
+    A(" * a chroma of this size (times 256, on the scale where white is 255), the same for every hue and")
+    A(" * luminance, at %d + %d * hue degrees on the plane of U = 0.492 (B - Y) and V = 0.877 (R - Y)." % (HUE0_DEGREES, HUE_STEP_DEGREES))
+    A(" * Mixing bytes cannot give a colour more saturated than that. */")
+    A("#define VIDEO_CHROMA_X256 %d" % int(chroma * 255.0 * 256.0 + 0.5))
+    A("")
+    near = palette_nearest(pal)
+    step = tuple(1 << sh for sh in NEAREST_SHIFTS)
+    nr, ng, nb = ((256 >> sh) + 3 for sh in NEAREST_SHIFTS)
+    A("/* The byte whose colour above is nearest to a given red, green and blue:")
+    A(" * video_nearest[VIDEO_NEAREST_INDEX(r, g, b)].  Each may be a little outside 0..255, between its")
+    A(" * VIDEO_NEAREST_x_MIN and _MAX, which is one step of the table past each end: error diffusion asks")
+    A(" * for such colours when it is in debt against an edge, and has to be answered.  The table has %d" % nr)
+    A(" * steps of red, %d of green and %d of blue, and nearest is by the squares of the differences" % (ng, nb))
+    A(" * weighted %d : %d : %d, so it is coarse: it is for error diffusion, which needs a good choice at once" % NEAREST_WEIGHTS)
+    A(" * and corrects the rest itself. */")
+    for name, st in zip("RGB", step):
+        A("#define VIDEO_NEAREST_%s_MIN (-%d)" % (name, st))
+        A("#define VIDEO_NEAREST_%s_MAX %d" % (name, 255 + st))
+    A("#define VIDEO_NEAREST_INDEX(r, g, b) (((((r) + %d) >> %d) * %d + (((g) + %d) >> %d)) * %d + (((b) + %d) >> %d))"
+      % (step[0] + step[0] // 2, NEAREST_SHIFTS[0], ng, step[1] + step[1] // 2, NEAREST_SHIFTS[1], nb, step[2] + step[2] // 2, NEAREST_SHIFTS[2]))
+    A("static const uint8_t video_nearest[%d * %d * %d] = {" % (nr, ng, nb))
+    for i in range(0, len(near), 2 * nb):
+        A("    " + ",".join("%3d" % x for x in near[i:i + 2 * nb]) + ",")
+    A("};")
+    A("")
+    A("#endif /* PALETTE_H */")
+    return "\n".join(o) + "\n"
 
 # ---------------------------------------------------------------- Verilog
 def gen_vh(d):
@@ -525,11 +655,6 @@ def gen_emu_map(d):
             A('    "%s",' % names.get(i, "?"))
         A("};")
         A("#define EMU_%s_REG_COUNT %d" % (prefix, cnt))
-    r = check_dac(d)
-    A("/* Composite video as the resistors in spec video.dac make it: the luminance of each of the 16")
-    A(" * codes as a fraction of white, and the size of a colour's chroma against the burst's. */")
-    A("static const double emu_video_luma[16] = { %s };" % ", ".join("%.5f" % x for x in r["luma"]))
-    A("#define EMU_VIDEO_CHROMA_OVER_BURST %.4f" % r["chroma_over_burst"])
     A("")
     A("static const char *const emu_syscall_names[] = {")
     names = {s["num"]: s["name"] for s in d["syscalls"]}
@@ -599,6 +724,11 @@ def gen_doc(d):
     A("| the node: lowest, highest, impedance | %.2f V, %.2f V, %.0f ohm | |" % (r["node_min_v"], r["node_max_v"], r["node_ohm"]))
     A("| most current from one pin | %.2f mA | |" % r["pin_ma"]); A("")
     A("Luminance codes 0..15 as a fraction of white: " + ", ".join("%.3f" % x for x in r["luma"]) + "."); A("")
+    A("What an ideal NTSC set would make of each of the 256 bytes, fed from these values, is `palette.h` "
+      "(`video_rgb`: red, green and blue for every byte), with a table of the nearest byte to a colour "
+      "(`video_nearest`). Both are a model, not a measurement; the emulator, `sdk/bmp.c` and `sdk/sstv_enc.c` "
+      "take their colours from it. A colour's chroma is %.2f of white at every luminance, so colours are "
+      "pale, and dark and bright ones are cut off at black and white." % (r["chroma_over_burst"] * BURST_AMPLITUDE)); A("")
 
     for blk_name, blk in d["registers"].items():
         A("## %s registers (base %s, %d-bit%s)" % (blk_name.upper(), hx(blk["base"]), blk["width"], ", byte access at odd addresses" if blk["width"] == 8 else "")); A("")
@@ -672,6 +802,7 @@ def main():
         "syscall_dispatch.inc": gen_syscall_dispatch(d),
         "bios_syscalls.h": gen_bios_protos(d),
         "emu_map.h": gen_emu_map(d),
+        "palette.h": gen_palette_h(d),
         "HARDWARE.md": gen_doc(d),
     }
     os.makedirs(a.out, exist_ok=True)

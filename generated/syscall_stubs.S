@@ -355,3 +355,27 @@ sys_paddles:
 	moveq #41,%d0
 	trap #15
 	rts
+
+	.globl sys_video_safe
+	.type sys_video_safe, @function
+sys_video_safe:
+	move.l 4(%sp),%a0
+	moveq #42,%d0
+	trap #15
+	rts
+
+	.globl sys_set_video_safe
+	.type sys_set_video_safe, @function
+sys_set_video_safe:
+	move.l 4(%sp),%a0
+	moveq #43,%d0
+	trap #15
+	rts
+
+	.globl sys_con_layout
+	.type sys_con_layout, @function
+sys_con_layout:
+	move.l 4(%sp),%a0
+	moveq #44,%d0
+	trap #15
+	rts

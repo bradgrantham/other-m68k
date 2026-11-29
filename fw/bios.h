@@ -98,8 +98,15 @@ extern uint32_t kbd_bat_answered, kbd_send_failures;
 /* ---- console.c: 53x24 text on a 320x240 page (one byte a pixel), 6x10 font ---- */
 #define CON_FONT_W 6
 #define CON_FONT_H 10
-#define CON_COLS (VIDEO_WIDTH / CON_FONT_W)
-#define CON_ROWS (VIDEO_HEIGHT / CON_FONT_H)
+#define CON_MAX_COLS (VIDEO_WIDTH / CON_FONT_W)     /* 53 x 24: the whole page */
+#define CON_MAX_ROWS (VIDEO_HEIGHT / CON_FONT_H)
+#define CON_COLS con_cols()             /* the cells in use: fewer when the display hides an edge (con_set_safe) */
+#define CON_ROWS con_rows()
+int con_cols(void);
+int con_rows(void);
+void con_get_safe(struct video_safe *r);         /* the part of the page the display shows */
+int con_set_safe(const struct video_safe *r);    /* 0, or -1 for a rectangle off the page or too small */
+void con_get_layout(struct con_layout *l);       /* where cell (0, 0) is, and the size of a cell */
 void con_init(uint8_t *fb);
 void con_clear(void);
 void con_putc(int c);

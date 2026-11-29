@@ -1,13 +1,16 @@
-/* host_test.c: the SSTV encoder on the host. Draws a test card, checks the sample budget of
- * every mode at the NTSC, PAL and 48 kHz rates (total length right to a sample, the same
- * stream whatever the chunk size, 1900 Hz lead-in), and writes card.ppm plus one 16-bit
- * WAV per mode and rate for decode.py.  Usage: host_test OUTDIR */
+/* host_test.c: the SSTV encoder on the host. Draws a test card in framebuffer bytes (hue,
+ * saturation, luminance), checks the sample budget of every mode at the board's rate,
+ * 15625 Hz and 48 kHz (total length right to a sample, the same stream whatever the chunk
+ * size, 1900 Hz lead-in), and writes card.ppm (the card as generated/palette.h says the
+ * screen shows it, which is what a receiver should see) plus one 16-bit WAV per mode and
+ * rate for decode.py.  Usage: host_test OUTDIR */
 #include <stdio.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #include "sstv_enc.c"
 #include "font6x10.h"
+#include "hw.h"
 
 static int checks, fails;
 #define CHECK(cond) do { checks++; if (!(cond)) { fails++; printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); } } while (0)
@@ -29,15 +32,17 @@ static void text(int x0, int y0, const char *s, uint8_t fg, int scale)
 
 static void draw_card(void)
 {
-    static const uint8_t bars[8] = { 0xFF, 0xFC, 0x1F, 0x1C, 0xE3, 0xE0, 0x03, 0x00 };   /* W Y C G M R B K */
+    /* white, six of the screen's hues from light to dark, black */
+    static const uint8_t bars[8] = { HSL(0, 0, 15), HSL(0, 1, 13), HSL(2, 1, 11), HSL(1, 1, 9),
+                                     HSL(5, 1, 8), HSL(6, 1, 7), HSL(4, 1, 5), HSL(0, 0, 0) };
     for (int y = 0; y < 160; y++)
         for (int x = 0; x < 320; x++) card[y][x] = bars[x / 40];
     for (int y = 160; y < 200; y++)
-        for (int x = 0; x < 320; x++) { int v = x * 255 / 319; card[y][x] = (uint8_t)(((v >> 5) << 5) | ((v >> 5) << 2) | (v >> 6)); }
+        for (int x = 0; x < 320; x++) card[y][x] = HSL(0, 0, x / 20);                       /* the 16 greys */
     for (int y = 200; y < 240; y++)
-        for (int x = 0; x < 320; x++) card[y][x] = 0x02;                                    /* dark blue */
-    text(8, 204, "Griffin Jr. SSTV", 0xFF, 2);
-    text(8, 226, "test card: bars, ramp, text", 0xFF, 1);
+        for (int x = 0; x < 320; x++) card[y][x] = HSL(4, 1, 1);                            /* the console's deep blue */
+    text(8, 204, "Griffin Jr. SSTV", HSL(0, 0, 15), 2);
+    text(8, 226, "test card: bars, ramp, text", HSL(0, 0, 15), 1);
 }
 
 static void write_ppm(const char *path)
@@ -45,11 +50,7 @@ static void write_ppm(const char *path)
     FILE *f = fopen(path, "wb");
     fprintf(f, "P6\n320 240\n255\n");
     for (int y = 0; y < 240; y++)
-        for (int x = 0; x < 320; x++) {
-            int c = card[y][x];
-            uint8_t px[3] = { (uint8_t)(((c >> 5) * 255 + 3) / 7), (uint8_t)((((c >> 2) & 7) * 255 + 3) / 7), (uint8_t)((c & 3) * 85) };
-            fwrite(px, 1, 3, f);
-        }
+        for (int x = 0; x < 320; x++) fwrite(video_rgb[card[y][x]], 1, 3, f);
     fclose(f);
 }
 
@@ -76,7 +77,7 @@ int main(int argc, char **argv)
     snprintf(path, sizeof path, "%s/card.ppm", out); write_ppm(path);
 
     static const struct { const char *name; uint32_t num, den; } rates[] = {
-        { "ntsc", 12000000, 764 }, { "pal", 12000000, 768 }, { "48k", 48000, 1 } };
+        { "board", CPU_CLOCK_HZ, VIDEO_NTSC_LINE_CLOCKS }, { "15625", 15625, 1 }, { "48k", 48000, 1 } };
     static const char *mnames[3] = { "r36", "r72", "m1" };
     static sstv_enc_t e;
     for (int m = 0; m < 3; m++) {
@@ -107,7 +108,7 @@ int main(int argc, char **argv)
             CHECK(rises >= 948 && rises <= 952);
             /* the trailer is silence */
             CHECK(pcm[n - 1] == 128 && pcm[n - 100] == 128);
-            printf("%-9s %-4s %9u samples (%.3f s), lead-in %u cycles\n", sstv_mode_name(mode), rates[r].name, n,
+            printf("%-9s %-5s %9u samples (%.3f s), lead-in %u cycles\n", sstv_mode_name(mode), rates[r].name, n,
                    (double)n * rates[r].den / rates[r].num, rises);
             snprintf(path, sizeof path, "%s/%s-%s.wav", out, mnames[m], rates[r].name);
             write_wav(path, pcm, n, (rates[r].num + rates[r].den / 2) / rates[r].den);

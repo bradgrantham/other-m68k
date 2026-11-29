@@ -107,6 +107,21 @@ int bios_video_info(struct video_info *info)
     return 0;
 }
 
+/* The part of the page the display shows. The console keeps the rectangle (it is the one
+ * that has to obey it); the units are the 320 x 240 page's whatever the mode. */
+int bios_video_safe(struct video_safe *r)
+{
+    if (!user_range_ok(r, sizeof *r)) return E_FAULT;
+    con_get_safe(r);
+    return 0;
+}
+
+int bios_set_video_safe(const struct video_safe *r)
+{
+    if (!user_range_ok(r, sizeof *r)) return E_FAULT;
+    return con_set_safe(r) ? E_INVAL : 0;
+}
+
 int bios_video_set_page(int page)
 {
     if (page == 0) SW_PAGE0_SET();
@@ -299,6 +314,13 @@ int bios_con_set_cursor(int x, int y)
 }
 
 int bios_con_clear(void) { con_clear(); return 0; }
+
+int bios_con_layout(struct con_layout *l)
+{
+    if (!user_range_ok(l, sizeof *l)) return E_FAULT;
+    con_get_layout(l);
+    return 0;
+}
 
 int bios_con_info(struct con_info *info)
 {

@@ -1,4 +1,4 @@
-# other-m68k SDK: libsys.a (syscall stubs + newlib shim + PDM audio encoder + BMP loader + SSTV encoder), crt0, and example programs.
+# other-m68k SDK: libsys.a (syscall stubs + newlib shim + video rectangle + BMP loader + SSTV encoder + editor), crt0, and example programs.
 # See README.md. Add a program: put foo.c (or foo.cpp) in examples/ and add it to EXAMPLES.
 
 XTOOLS ?= $(HOME)/x-tools/m68k-unknown-elf/bin
@@ -45,7 +45,7 @@ check-sources:
 $(B):
 	mkdir -p $(B)
 
-$(B)/libsys.a: $(B)/syscall_stubs.o $(B)/newlib_shim.o $(B)/bmp.o $(B)/sstv_enc.o $(B)/sstv_play.o \
+$(B)/libsys.a: $(B)/syscall_stubs.o $(B)/newlib_shim.o $(B)/video.o $(B)/bmp.o $(B)/sstv_enc.o $(B)/sstv_play.o \
              $(B)/edit_core.o $(B)/edit_ui.o
 	$(AR) rcs $@ $^
 
@@ -66,7 +66,7 @@ $(B)/%.o: examples/%.cpp | $(B)
 
 $(B)/bmp.o: CFLAGS += -O2            # pixel loops: speed over size
 $(B)/sstv_enc.o: CFLAGS += -O2          # per-sample NCO loop: speed over size
-$(B)/plasma.o: CFLAGS += -O2         # inner loop: 5 VBLANKs a frame against 6 at -Os
+$(B)/plasma.o: CFLAGS += -O2         # inner loop: 4 VBLANKs a frame against 5 at -Os
 $(B)/edit_ui.o: CFLAGS += -O2        # the redraw: typing and scrolling speed
 
 $(B)/%.elf: $(B)/%.o $(B)/crt0.o $(B)/libsys.a user.ld $(GEN)/user.ld
@@ -79,9 +79,9 @@ $(B)/%.srec: $(B)/%.elf
 # host build of the BMP viewer's scaler/dither pipeline (writes a PPM); see examples/bmpview.c
 host-bmpview: $(B)/host/bmpview
 
-$(B)/host/bmpview: examples/bmpview.c bmp.c bmp.h
+$(B)/host/bmpview: examples/bmpview.c bmp.c bmp.h $(GEN)/palette.h
 	mkdir -p $(B)/host
-	gcc -std=gnu11 -O2 -Wall -Wextra -DHOST -I. -o $@ examples/bmpview.c bmp.c
+	gcc -std=gnu11 -O2 -Wall -Wextra -DHOST -I. -I$(GEN) -o $@ examples/bmpview.c bmp.c
 
 clean:
 	rm -rf $(B)

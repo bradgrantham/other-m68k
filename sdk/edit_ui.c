@@ -1,7 +1,8 @@
 /* edit_ui.c: the editor's screen and keyboard (edit.h; the editing is in edit_core.c).
  *
- * The screen is drawn on framebuffer page 1 with the BIOS's 6x10 font, 53 columns by 24
- * rows: 23 rows of text and a status line.  The BIOS console on page 0 is not touched, so
+ * The screen is drawn on framebuffer page 1 with the BIOS's 6x10 font, in the console's
+ * place and size (53 columns by 24 rows when the display shows the whole page): all rows
+ * but the last are text, and the last is a status line.  The BIOS console on page 0 is not touched, so
  * it is as it was when the editor returns.  A shadow of what each cell shows lets a redraw
  * touch only the cells that changed.  The keyboard is read as raw events (sys_key_event) so
  * that Shift and Ctrl are known for every key, the cursor keys included.
@@ -10,39 +11,53 @@
 #include <stdlib.h>
 #include <string.h>
 #include "syscalls.h"
+#include "hw.h"
 #include "edit.h"
 #include "../fw/font6x10.h"
 
-#define COLS 53
-#define ROWS 24
+/* The screen is the console's: its size from sys_con_info and the place of its first cell
+ * from sys_con_layout (53 x 24 at 0, 0 is the whole page and the most the arrays hold; the
+ * monitor's `margin` makes it smaller). COLS and ROWS read the session's ui, `u`. */
+#define MAX_COLS 53
+#define MAX_ROWS 24
+#define COLS (u->cols)
+#define ROWS (u->rows)
 #define TEXT_ROWS (ROWS - 1)
 #define CELL_W FONT6X10_W
 #define CELL_H FONT6X10_H
-                                        /* 53 * 6 = 318 of the 320 pixels: two spare on the right */
 #define UNDO_BYTES 32768u
 #define TAB_STOP 4
 
-/* RGB332 */
-#define C_TEXT   0xFF
-#define C_BACK   0x01                   /* the console's dark blue */
+/* Colours: HSL(hue, saturation, luminance) in hw.h.  Normal text is the console's, white on
+ * deep blue.  A selection, the cursor and the status line are each told from it and from
+ * one another by luminance alone, because the monochrome mode shows nothing else: their
+ * backgrounds are 6, 15 and 10 of 15 where the text's is 1, with light letters on the
+ * darker one and dark letters on the two lighter.  In colour the selection is blue-green
+ * and the cursor yellow; a cell's background is six pixels of one hue, three cycles of
+ * the colour subcarrier, so the hue shows on a television. */
+#define C_WHITE  HSL(0, 0, 15)
+#define C_BLACK  HSL(0, 0, 0)
+#define C_BACK   HSL(4, 1, 1)           /* the console's deep blue */
 enum { A_NORMAL, A_SELECT, A_CURSOR, A_STATUS, A_COUNT };
-static const uint8_t attr_fg[A_COUNT] = { C_TEXT, 0x00, 0x00, 0x00 };
-static const uint8_t attr_bg[A_COUNT] = { C_BACK, 0x1F, 0xFC, 0xB6 };
+static const uint8_t attr_fg[A_COUNT] = { C_WHITE, C_WHITE,      C_BLACK,       C_BLACK };
+static const uint8_t attr_bg[A_COUNT] = { C_BACK,  HSL(2, 1, 6), HSL(0, 1, 15), HSL(0, 0, 10) };
 
 struct ui {
     struct edit_session *s;
     struct edit_buf e;
-    uint8_t *fb;                        /* page 1 */
+    uint8_t *fb;                        /* page 1: the top left pixel of cell (0, 0) */
+    uint8_t *line0;                     /* the start of that pixel's line (long aligned, for the scroll) */
     uint32_t stride;
+    int cols, rows;
     size_t top;                         /* offset of the first line shown */
     long top_line;                      /* its 1-based number */
     long left;                          /* first column shown */
-    uint8_t ch[ROWS][COLS], at[ROWS][COLS];     /* what the screen shows now */
+    uint8_t ch[MAX_ROWS][MAX_COLS], at[MAX_ROWS][MAX_COLS];     /* what the screen shows now */
     long drawn_top_line, drawn_left;    /* the view the screen shows now */
     /* one glyph row as three 16-bit words (six pixels), for each attribute and each of
      * the 64 six-bit patterns: a cell is 30 word moves */
     uint16_t pat[A_COUNT][64][3];
-    char message[COLS + 1];             /* shown on the status line until the next key */
+    char message[MAX_COLS + 1];         /* shown on the status line until the next key */
     char find[40];
     int shift, ctrl, caps;
 };
@@ -60,7 +75,7 @@ static void make_patterns(struct ui *u)
             }
 }
 
-/* Cell x is 6 * col, always even, so the pixels can be written as words. */
+/* Cell x is the console's left edge + 6 * col, always even, so the pixels can be written as words. */
 static void draw_cell(struct ui *u, int row, int col, int c, int attr)
 {
     u->ch[row][col] = (uint8_t)c;
@@ -83,7 +98,7 @@ static void draw_cell(struct ui *u, int row, int col, int c, int attr)
 
 static void status(struct ui *u)
 {
-    char line[COLS + 16], right[32];
+    char line[MAX_COLS + 16], right[32];
     long ln = u->top_line + eb_count_lines(&u->e, u->top, u->e.cursor);
     snprintf(right, sizeof right, "Ln %ld Col %ld", ln, eb_col_of(&u->e, u->e.cursor) + 1);
     if (u->message[0])
@@ -129,16 +144,16 @@ static void render(struct ui *u)
     if (u->left == u->drawn_left && d != 0 && d < TEXT_ROWS && d > -TEXT_ROWS) {
         size_t rowbytes = CELL_H * u->stride;
         if (d > 0) {
-            memcpy(u->fb, u->fb + (size_t)d * rowbytes, (size_t)(TEXT_ROWS - d) * rowbytes);
-            memmove(u->ch[0], u->ch[d], (size_t)(TEXT_ROWS - d) * COLS);
-            memmove(u->at[0], u->at[d], (size_t)(TEXT_ROWS - d) * COLS);
+            memcpy(u->line0, u->line0 + (size_t)d * rowbytes, (size_t)(TEXT_ROWS - d) * rowbytes);
+            memmove(u->ch[0], u->ch[d], (size_t)(TEXT_ROWS - d) * MAX_COLS);
+            memmove(u->at[0], u->at[d], (size_t)(TEXT_ROWS - d) * MAX_COLS);
         } else {
             /* downwards a row at a time from the bottom: rows never overlap, so memcpy
              * (long moves) serves; newlib's memmove goes backwards a byte at a time */
             for (long r = TEXT_ROWS - 1; r >= -d; r--)
-                memcpy(u->fb + (size_t)r * rowbytes, u->fb + (size_t)(r + d) * rowbytes, rowbytes);
-            memmove(u->ch[-d], u->ch[0], (size_t)(TEXT_ROWS + d) * COLS);
-            memmove(u->at[-d], u->at[0], (size_t)(TEXT_ROWS + d) * COLS);
+                memcpy(u->line0 + (size_t)r * rowbytes, u->line0 + (size_t)(r + d) * rowbytes, rowbytes);
+            memmove(u->ch[-d], u->ch[0], (size_t)(TEXT_ROWS + d) * MAX_COLS);
+            memmove(u->at[-d], u->at[0], (size_t)(TEXT_ROWS + d) * MAX_COLS);
         }
     }
     u->drawn_top_line = u->top_line;
@@ -367,15 +382,26 @@ static int command(struct ui *u, int k)
 int edit_run(struct edit_session *s)
 {
     struct video_info vi;
+    struct con_layout lay;
+    struct con_info ci;
     struct ui *u = calloc(1, sizeof *u);
     if (!u) return E_NOMEM;
     if (sys_video_info(&vi) || eb_init(&u->e, s->text, s->len, s->cap, UNDO_BYTES)) { free(u); return E_NOMEM; }
+    if (sys_con_info(&ci) || sys_con_layout(&lay) || (lay.x & 1) ||
+        lay.cell_width != CELL_W || lay.cell_height != CELL_H) {    /* not a console this code can share */
+        lay.x = lay.y = 0;
+        ci.cols = vi.width / CELL_W;
+        ci.rows = vi.height / CELL_H;
+    }
+    u->cols = (int)ci.cols > MAX_COLS ? MAX_COLS : (int)ci.cols;
+    u->rows = (int)ci.rows > MAX_ROWS ? MAX_ROWS : (int)ci.rows;
     u->s = s;
-    u->fb = (uint8_t *)vi.page_addr[1];
     u->stride = vi.bytes_per_line;
+    u->line0 = (uint8_t *)vi.page_addr[1] + lay.y * u->stride;
+    u->fb = u->line0 + lay.x;
     u->top_line = 1;
     make_patterns(u);
-    memset(u->fb, C_BACK, vi.bytes_per_line * vi.height);
+    memset((uint8_t *)vi.page_addr[1], C_BACK, vi.bytes_per_line * vi.height);
     memset(u->ch, ' ', sizeof u->ch);                   /* matches the cleared page: A_NORMAL blanks */
     if (s->start_line > 1) {
         eb_goto(&u->e, eb_line_pos(&u->e, s->start_line), 0);

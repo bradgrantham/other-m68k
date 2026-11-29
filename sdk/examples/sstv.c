@@ -7,8 +7,9 @@
  * page 1 keeps the console with a status line. A BMP is fitted into 320x240 (letterboxed,
  * black borders), shown on page 1 and sent from there. --loop repeats until ESC. --wav PATH
  * writes the 8-bit mono PCM as a WAV file (D: only, the flash volume is too small) instead of
- * playing. ESC on the keyboard or on serial port A aborts. The audio rate follows the video
- * standard (NTSC 15706.8 Hz, PAL 15625 Hz), see sstv.h.
+ * playing. ESC on the keyboard or on serial port A aborts. The audio rate is the board's
+ * line rate (15699.8 Hz), see sstv.h. The picture is sent in the colours the screen shows
+ * with colour on at 320 pixels a line, whatever the video mode is.
  * Exit status: 0 sent, 1 bad arguments or file, 2 aborted. Receive with the Robot36 app or
  * any SSTV decoder; a smeared picture means the CPU stalled (an interrupt storm or a flash
  * write), a slanted one means the receiver assumes the wrong sample rate. */
@@ -49,8 +50,8 @@ static int progress(int line, int total, void *ctx)
     if (u->bar) {
         int w = (int)((long)line * VIDEO_WIDTH / total);
         for (int y = 230; y < 234; y++) {
-            memset(u->bar + y * VIDEO_BYTES_PER_LINE, 0xFF, (size_t)w);
-            memset(u->bar + y * VIDEO_BYTES_PER_LINE + w, 0x49, (size_t)(VIDEO_WIDTH - w));
+            memset(u->bar + y * VIDEO_BYTES_PER_LINE, HSL(0, 0, 15), (size_t)w);                    /* white on dark grey */
+            memset(u->bar + y * VIDEO_BYTES_PER_LINE + w, HSL(0, 0, 4), (size_t)(VIDEO_WIDTH - w));
         }
     } else if (u->console && (line % 8 == 0 || line == total)) {
         sys_con_set_cursor(0, u->row);
@@ -148,7 +149,7 @@ int main(int argc, char **argv)
         src = (const uint8_t *)vi.page_addr[page];
         if (!noui) {
             if (page == 0) {                  /* the console is the picture: progress bar on page 1 */
-                memset(page1, 0x00, FB_SIZE);
+                memset(page1, HSL(0, 0, 0), FB_SIZE);
                 u.bar = page1;
                 sys_video_set_page(1); shown = 1;
             } else {

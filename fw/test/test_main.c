@@ -149,13 +149,31 @@ static uint8_t *fb;
 static int glyph_matches(int x, int y, int c, uint8_t fgc, uint8_t bgc)
 {
     extern const unsigned char *test_font_row(int c, int r);
+    struct con_layout l;
+    con_get_layout(&l);
     for (int r = 0; r < CON_FONT_H; r++) {
         unsigned row = *test_font_row(c, r);
         for (int px = 0; px < CON_FONT_W; px++) {
             uint8_t want = (row >> (CON_FONT_W - 1 - px)) & 1 ? fgc : bgc;
-            if (fb[(y * CON_FONT_H + r) * VIDEO_BYTES_PER_LINE + x * CON_FONT_W + px] != want) return 0;
+            if (fb[(l.y + y * CON_FONT_H + r) * VIDEO_BYTES_PER_LINE + l.x + x * CON_FONT_W + px] != want) return 0;
         }
     }
+    return 1;
+}
+
+/* 1 if every pixel outside the console's cells, and outside rectangle r, is colour bgc */
+static int margins_clean(const struct video_safe *r, uint8_t bgc)
+{
+    struct con_layout l;
+    con_get_layout(&l);
+    for (int py = 0; py < VIDEO_HEIGHT; py++)
+        for (int px = 0; px < VIDEO_WIDTH; px++) {
+            int cell = px >= (int)l.x && px < (int)l.x + CON_COLS * CON_FONT_W &&
+                       py >= (int)l.y && py < (int)l.y + CON_ROWS * CON_FONT_H;
+            int shown = px >= (int)r->x && px < (int)(r->x + r->width) && py >= (int)r->y && py < (int)(r->y + r->height);
+            if (cell && !shown) return 0;                       /* a cell the display hides */
+            if (!cell && fb[py * VIDEO_BYTES_PER_LINE + px] != bgc) return 0;
+        }
     return 1;
 }
 
@@ -196,6 +214,60 @@ static void test_console(void)
     CHECK(glyph_matches(5, 5, 'Q', 0x01, 0xFF));  /* inverted while the cursor is shown */
     con_cursor_show(0);
     CHECK(glyph_matches(5, 5, 'Q', 0xFF, 0x01));
+    /* ---- the part of the page the display shows (the monitor's margin, sys_set_video_safe) */
+    struct video_safe whole = { 0, 0, VIDEO_WIDTH, VIDEO_HEIGHT }, r, got;
+    struct con_layout l;
+    con_get_safe(&got); con_get_layout(&l);
+    CHECK(CON_COLS == 53 && CON_ROWS == 24 && l.x == 0 && l.y == 0 && l.cell_width == 6 && l.cell_height == 10);
+    CHECK(got.x == 0 && got.y == 0 && got.width == VIDEO_WIDTH && got.height == VIDEO_HEIGHT);
+    con_set_cursor(CON_COLS - 1, CON_ROWS - 1); con_putc('#');     /* the last cell */
+    CHECK(glyph_matches(CON_COLS - 1, CON_ROWS - 1, '#', 0xFF, 0x01));
+    CHECK(margins_clean(&whole, 0x01));
+    /* rev C3's display: 18 pixels at the left and 10 lines at the top hidden. The text is
+     * laid out again: the cursor was on the last of 24 rows, so everything moves up one */
+    r = (struct video_safe){ 18, 10, 302, 230 };
+    CHECK(con_set_safe(&r) == 0);
+    con_get_layout(&l); con_get_safe(&got);
+    CHECK(CON_COLS == 50 && CON_ROWS == 23 && l.x == 18 && l.y == 10);
+    CHECK(got.x == 18 && got.y == 10 && got.width == 302 && got.height == 230);
+    con_get_cursor(&x, &y); CHECK(x == 50 && y == 22);
+    CHECK(glyph_matches(5, 4, 'Q', 0xFF, 0x01));                   /* was at (5, 5) */
+    CHECK(glyph_matches(0, CON_ROWS - 2, 'Z', 0xFF, 0x01));                /* was on row 22 of 24 */
+    CHECK(margins_clean(&r, 0x01));
+    for (int i = 0; i < 3 * CON_COLS; i++) con_putc('m');          /* full lines, wraps and scrolls */
+    con_get_cursor(&x, &y); CHECK(x == CON_COLS && y == CON_ROWS - 1);
+    CHECK(glyph_matches(CON_COLS - 1, CON_ROWS - 1, 'm', 0xFF, 0x01));
+    CHECK(margins_clean(&r, 0x01));
+    /* any pixels will do: the cells are centred, with the left edge on an even pixel */
+    r = (struct video_safe){ 19, 7, 301, 233 };                    /* 50 x 23 with one pixel and three lines over */
+    CHECK(con_set_safe(&r) == 0);
+    con_get_layout(&l);
+    CHECK(CON_COLS == 50 && CON_ROWS == 23 && l.x == 20 && l.y == 8);
+    CHECK(glyph_matches(CON_COLS - 1, CON_ROWS - 1, 'm', 0xFF, 0x01));
+    CHECK(margins_clean(&r, 0x01));
+    r = (struct video_safe){ 1, 0, 318, 240 };                     /* 53 columns fit, but not from an even pixel */
+    CHECK(con_set_safe(&r) == 0);
+    con_get_layout(&l);
+    CHECK(CON_COLS == 52 && CON_ROWS == 24 && l.x == 4 && l.y == 0);
+    CHECK(margins_clean(&r, 0x01));
+    r = (struct video_safe){ 30, 20, 262, 201 };                   /* 43 x 20, centred: 2 pixels and 1 line over */
+    CHECK(con_set_safe(&r) == 0);
+    con_get_layout(&l);
+    CHECK(CON_COLS == 43 && CON_ROWS == 20 && l.x == 32 && l.y == 20);
+    con_get_cursor(&x, &y); CHECK(y == CON_ROWS - 1);
+    CHECK(margins_clean(&r, 0x01));
+    /* refused, and nothing changes: too small, or off the page */
+    r = (struct video_safe){ 0, 0, VIDEO_SAFE_MIN_WIDTH - 1, 240 };  CHECK(con_set_safe(&r) == -1);
+    r = (struct video_safe){ 0, 0, 320, VIDEO_SAFE_MIN_HEIGHT - 1 }; CHECK(con_set_safe(&r) == -1);
+    r = (struct video_safe){ 100, 0, 300, 240 };                     CHECK(con_set_safe(&r) == -1);
+    r = (struct video_safe){ 0, 50, 320, 240 };                      CHECK(con_set_safe(&r) == -1);
+    r = (struct video_safe){ 0xFFFFFFF0u, 0, 320, 240 };             CHECK(con_set_safe(&r) == -1);
+    con_get_safe(&got); CHECK(got.x == 30 && got.width == 262 && CON_COLS == 43);
+    CHECK(con_set_safe(&whole) == 0);
+    con_get_layout(&l);
+    CHECK(CON_COLS == 53 && CON_ROWS == 24 && l.x == 0 && l.y == 0);
+    CHECK(glyph_matches(42, 19, 'm', 0xFF, 0x01));                 /* the text came along, cut to 43 columns */
+    CHECK(margins_clean(&whole, 0x01));
     con_set_colors(0xE0, 0x00);
     con_set_cursor(0, 0); con_putc('R');
     CHECK(glyph_matches(0, 0, 'R', 0xE0, 0x00));

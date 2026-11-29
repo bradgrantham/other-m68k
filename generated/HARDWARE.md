@@ -100,6 +100,8 @@ Computed from those, with the pins' high level taken as 3.9 V and a 75 ohm load:
 
 Luminance codes 0..15 as a fraction of white: 0.000, 0.067, 0.134, 0.202, 0.260, 0.328, 0.395, 0.462, 0.538, 0.605, 0.672, 0.740, 0.798, 0.866, 0.933, 1.000.
 
+What an ideal NTSC set would make of each of the 256 bytes, fed from these values, is `palette.h` (`video_rgb`: red, green and blue for every byte), with a table of the nearest byte to a colour (`video_nearest`). Both are a model, not a measurement; the emulator, `sdk/bmp.c` and `sdk/sstv_enc.c` take their colours from it. A colour's chroma is 0.30 of white at every luminance, so colours are pale, and dark and bright ones are cut off at black and white.
+
 ## IO registers (base 0xF00000, 16-bit)
 
 CPLD2 peripheral registers. 16-bit word access only; address bits A4..A15 are not decoded, so the 16-byte register block repeats through the region. INTEN, GPIO and AUDIO are write-only (read as 0): the fitter budget does not allow read-back; software keeps shadows. SDIO reads back the six card lines.
@@ -463,6 +465,9 @@ TRAP #15 with the call number in D0.W. Integer args in D1..D3, pointer args in A
 | 39 | set_time | `int sys_set_time(uint32_t secs)` | Set the BIOS clock (seconds since 1970-01-01 00:00 local time). Used by the monitor's `date` command; a program may set it too. |
 | 40 | joystick | `int sys_joystick(void)` | Joystick switches as a bit mask (JOY_UP, JOY_DOWN, JOY_LEFT, JOY_RIGHT, JOY_FIRE; 1 = pressed), read directly from the DUART input port. With paddles plugged in, left and right are the paddle buttons and up/down are the pot lines (meaningless). |
 | 41 | paddles | `int sys_paddles(struct paddles * p)` | Paddle positions: a and b are 0..PADDLE_FULL (1023 = the nominal 12 ms full scale), valid has PADDLE_A_VALID/PADDLE_B_VALID for the lines that fell during the measured frame (clear: no paddle, or at the end stop; the value is then 1023), frame is the ticks value of the measurement. The first call switches measuring on (that call returns valid 0; data follows a frame later); p == NULL switches it off and leaves the capacitors discharged so up/down read as a joystick again. Off at program exit. |
+| 42 | video_safe | `int sys_video_safe(struct video_safe * safe)` | The part of the page the display shows (video.safe_area, as last set): x and y of its top left corner, width and height, in units of the 320 x 240 page (1/320 of the picture's width, 1/240 of its height) whatever the video mode. In the 320-wide mode those are pixels; the SDK's video_safe_pixels() gives pixels of the mode in use. Read it when the program starts; it changes only when someone changes the margins. |
+| 43 | set_video_safe | `int sys_set_video_safe(const struct video_safe * safe)` | Set the part of the page the display shows, in the units of video_safe. The console is laid out again inside it (whole cells, centred), the page is repainted from the console's copy of its text, and lines that no longer fit are cut off at the right and dropped from the top. E_INVAL, with nothing changed, if the rectangle leaves the page or is smaller than video.safe_area's min_width by min_height. This is what the monitor's `margin` command calls; the setting lasts until reset. |
+| 44 | con_layout | `int sys_con_layout(struct con_layout * layout)` | Where the console's cells are on the page: x and y of the top left pixel of cell (0, 0), and the width and height of a cell, in pixels of the video mode in use (6 x 10 in the 320-wide mode). With sys_con_info's columns and rows this is all a program needs to draw text of its own in the console's place, as the editor does. x is even. |
 
 ### ABI constants
 
@@ -516,6 +521,10 @@ TRAP #15 with the call number in D0.W. Integer args in D1..D3, pointer args in A
 `struct video_info { uint32_t width; uint32_t height; uint32_t bpp; uint32_t bytes_per_line; uint32_t page_addr[2]; uint32_t current_page; uint32_t standard; }`
 
 `struct mem_info { uint32_t user_start; uint32_t user_end; uint32_t user_end_without_fb1; }`
+
+`struct video_safe { uint32_t x; uint32_t y; uint32_t width; uint32_t height; }`
+
+`struct con_layout { uint32_t x; uint32_t y; uint32_t cell_width; uint32_t cell_height; }`
 
 `struct con_info { uint32_t cols; uint32_t rows; uint32_t cursor_x; uint32_t cursor_y; }`
 
