@@ -32,6 +32,7 @@ the branch `rev-c3-bringup`. The table below is revision 2.
 | `docs/experience-plan.md` | the programs and systems the machine should have |
 | `docs/bringup-rev-c3.md` | bring-up record of the first rev C3 board: what was tested, each fault and how it was found, and what to carry to other boards |
 | `docs/rev2-plan.md` | board revision 2: the state of `main`, what the revision fixes and adds, the decisions and the checks behind them |
+| `docs/rp2350-proposal.md` | a proposal under consideration, not decided: an RP2350 on the board for HDMI, sound through the display and a USB keyboard and mouse; also why a board of 1983 parts was set aside |
 | `docs/tape-in-brief.md` | the brief that asked for an audio input built from a few parts; what became of it (a converter timed by CPLD2) is in the rev 2 plan and the spec's `audio_in` |
 | `hdl/` | Verilog for both CPLDs plus a system testbench with a 68000 bus model |
 | `emu/` | SDL2 emulator (Musashi 68000 core), used to run the firmware and user programs |

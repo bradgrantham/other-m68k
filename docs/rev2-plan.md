@@ -287,6 +287,11 @@ accepts the faster CPU clock. The goals above are left as written until he resta
 **The RP2350 is out (Brad, 2026-11-29):** rejected "because of the purpose of the board". The
 RP2350 in goal 2, and the port of the emulator to it in the last sentence above, go with it.
 
+**Reopened as a proposal (Brad, 2026-11-30), not decided:** an RP2350 on the board for an
+HDMI display, sound through it, and a USB keyboard and mouse, with the 68000, its bus and
+composite video left as they are. It is in `docs/rp2350-proposal.md`. The rejection above
+stands until he decides.
+
 ## Constraints
 
 * **Cost: under $100 for the boards**, counting the parts already in hand as free. The rev
@@ -938,6 +943,11 @@ answered on 2026-11-26 above: a machine of old chips only, with the feel of the 
 computers. (That reading of "the purpose" is mine.) The assessment that stood here is in the
 git history, in this file before 2026-11-29; none of it was built or tried. The 68681, the
 PS/2 ports and composite video stay as they are.
+
+**2026-11-30:** a different form is proposed in `docs/rp2350-proposal.md` (on the board,
+listening to the video pins and acting as the keyboard and mouse over DUART channel B; not
+on the bus, not the console). Brad is considering it; nothing is decided and nothing in
+this file changes until it is.
 
 ### Audio: a pulse of variable width (2026-11-28)
 
