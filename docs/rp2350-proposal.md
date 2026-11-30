@@ -7,6 +7,12 @@ adapter") stands until he says otherwise; this file is the proposal that would r
 What he has already said about its shape is under "Settled within the proposal" below, so
 that the soak starts from the right picture.
 
+**Read "Second pass" first.** Later on 2026-11-30 Brad asked for the larger chip on the bus
+and allowed a frame store. That section changes three things in the sections after it: how
+the picture keeps step (a frame store and standard timing, no lock), how keys and the mouse
+reach the 68000 (through CPLD2, with channel B left free), and the chip (RP2350B). The
+later sections are kept as written, as the working behind it.
+
 Each figure below says where it comes from: the repository, a calculation made for this
 file, a source read on 2026-11-30 (listed at the end), or memory. The ones from memory are
 collected under "To check".
@@ -61,8 +67,8 @@ link and not a PS/2 port, and that is the one place the machine's own definition
 | current limits and protection on the new ports | yes ("Yes on power conditioning") |
 | composite video | kept ("Keep composite for novelty") |
 | PS/2 | dropped ("dump PS/2") |
-| how keys and mouse reach the 68000 | the 68681's channel B ("kbd and mouse over port B seems fine") |
-| the picture locked to the board's video | wanted: "Locking to the video output would be best if that can work" |
+| how keys and mouse reach the 68000 | the 68681's channel B ("kbd and mouse over port B seems fine") ; a route through CPLD2 is advised in "Second pass" and not yet answered |
+| the picture locked to the board's video | wanted: "Locking to the video output would be best if that can work" ; given up later the same day for standard timing from a frame store ("Second pass") |
 | the keyboard depending on the RP2350's firmware | accepted: "I'm not worried about the RP2350 firmware failing and killing keyboard" |
 | sound through the display | wanted ("Right, sound; I will want that") |
 | audio input | wanted, and unchanged from what is committed (see "Audio input") |
@@ -70,6 +76,130 @@ link and not a PS/2 port, and that is the one place the machine's own definition
 Not said in so many words, and assumed from "keep composite": the pixel stays the byte of
 hue, saturation and luminance. Going back to R3G3B2 was raised and advised against (see
 "The pixel byte").
+
+## Second pass: the larger chip, listening on the bus, and a frame store (2026-11-30)
+
+Brad, after reading the above: "Why not put on the bus an rp2350 with more pins? Then it
+can do its own service of keyboard and mouse and receive sound writes. I imagine old or
+marginal displays won't handle off-spec video streams. Maybe it's okay to store a
+framebuffer on the RP2350; I'm not prioritizing low latency for this project."
+
+### A frame store and standard timing
+
+Agreed, and it makes the design simpler. This replaces the order of preference in "Keeping
+step with the board's video" below: its third way becomes the only one.
+
+* The RP2350 keeps its own 12 MHz crystal. One PLL gives 126 MHz for the serialiser, a
+  pixel clock of exactly 25.2 MHz, and the picture is 800 x 525 in total: the 60.00 Hz form
+  of standard 640 x 480, which is the mode every display has to accept. The other PLL
+  gives 240 MHz, from which 120 MHz for the system and 48 MHz for USB are exact. The boot
+  ROM finds the crystal it expects. No feed from the board's oscillator, no one-time
+  settings, no line of varying length.
+* The capture writes the pixel bytes as they come, 320 a line and 240 lines: 76.8 KB a
+  frame in either video mode, converted to colours as they are sent. Two stores (153.6 KB
+  of the chip's 520 KB), swapped between frames, so that no frame is shown half new.
+* The source makes 59.92 frames a second and the display takes 60.00, so about every 13
+  seconds one frame is shown twice. The delay from the 68000's write to the display is one
+  to two frames, 17 to 33 ms, which Brad accepts.
+* Sound no longer shares a clock with the display, so the conversion from the line rate to
+  48 kHz has to follow two clocks that drift against each other: a short buffer and a
+  ratio that is nudged to keep it half full.
+* "Store a framebuffer" is read here as this store of captured pixels. The other reading,
+  the machine's own frame buffer living in the RP2350 with the 68000 writing pixels to it,
+  is not proposed: it ends composite, and it is the point where the RP2350 could do the
+  job alone.
+
+### On the bus
+
+The line drawn above ("not on the bus") was drawn too wide. A keyboard register and a
+sound register on the bus are peripherals as a 68681 or a sound chip are, and they pass
+the test that section sets (the RP2350 could not do the job without the 68000). What is
+against it is practical, and it separates into listening, which is cheap, and answering,
+which is not.
+
+**Why not as a peripheral that is selected and answers:**
+
+* **There is no select for it.** CPLD1 has no pin left (`hdl/STATUS.md`). The RP2350 would
+  decode the address itself: A16 to A23 and AS on top of data, register address, R/W,
+  DTACK and an interrupt, about 24 pins. With the 26 the display, the capture and USB
+  take, that is 50, and the larger chip has 48. CPLD1's logic would change as well, so
+  that the region is neither a bus error nor answered by CPLD1.
+* **A read is answered by firmware.** The RP2350 would drive the 5 V data bus and DTACK.
+  If its firmware has stopped, the 68000 waits for DTACK for ever, or two parts drive the
+  bus at once. That is a machine that does not boot, which is a different failure from
+  the one accepted above (a machine that boots and cannot be typed at).
+* **Inside the I/O region instead,** where CPLD2 could make the select, DTACK is CPLD1's
+  and on the slot: a read would have to be on the bus about 55 ns after the select
+  (`docs/architecture.md`, section 2: IOCS at E5, the CPU's sample at E7). PIO can drive
+  a byte it already holds in that time; it cannot compute one.
+
+**Listening costs 13 pins and can do no harm.** The RP2350 watches writes to the I/O
+region on the SRAM side of the transceivers: D0 to D7, A1 to A3, IOCS and R/W. It never
+drives a pin and nothing waits for it. It hears:
+
+* writes to AUDIO: the samples themselves, which is "receive sound writes". The pulse
+  need not be timed and its pin is not needed;
+* writes to GPIO: HIRES and MONO, so the video mode needs neither two CPLD2 pins nor a
+  message;
+* writes to AUDCTL: REC, to be silent during a recording;
+* writes to an address that only it acts on, for what the 68000 has to tell it (the
+  keyboard's lights, a version query). All eight I/O addresses are taken, but PS2DATA at
+  offset 8 is read-only, and a write there would do. To check that CPLD2 ignores it.
+
+The write data is on those wires from about 192 ns into the slot until after the E0 at
+which CPLD2 takes it, a window of some 90 ns, which a PIO program started by IOCS can
+sample.
+
+**Answering: through CPLD2's receiver, which is already a mailbox.** CPLD2 has a serial
+receiver with a register on the bus (PS2DATA), an interrupt of its own (level 2), and flow
+control: it holds the sender's clock low from the stop bit until the 68000 has read the
+byte (`spec/board.json`, PS2DATA). Two wires from the RP2350 to CPLD2, no socket, and
+every key and mouse event is a byte the 68000 reads from a register on an interrupt. The
+bytes are the board's own messages ("The link to the 68000" below), not PS/2 scan codes.
+
+| | DUART channel B (as settled above) | CPLD2's receiver |
+|---|---|---|
+| serial channel B | used up | stays free, with its header |
+| pacing | to settle: a three-byte buffer behind the line interrupt | built in: the clock is held until the byte is read |
+| CPLD2 | the receiver goes: about 25 flip-flops and four pins back | one port of the receiver stays; the second port's two pins and the two spare make four |
+| those four pins | `pix[7:4]`, with two over | `pix[7:4]` exactly; the mode comes from listening |
+| BIOS | a new driver on the DUART | the bottom of `fw/ps2.c` stays; the scan-code decoder above it gives way to the messages |
+| 68000 to RP2350 | the same link | a write it hears on the bus |
+
+Advised: CPLD2's receiver. Brad has not answered this; "kbd and mouse over port B seems
+fine" was said before it was offered.
+
+### The chip and its pins
+
+RP2350B (80 pins, 48 for use), which is what "with more pins" asks for.
+
+| use | pins |
+|---|---|
+| HSTX to the HDMI socket (GPIO 12 to 19) | 8 |
+| pixel byte | 8 |
+| HSYNC, VSYNC, CPUCLK | 3 |
+| listening to I/O writes: D0 to D7, A1 to A3, IOCS, R/W | 13 |
+| to CPLD2's receiver: clock, data | 2 |
+| two USB host ports | 4 |
+| USB-A power: enable, fault | 2 |
+| a status LED | 1 |
+| **total** | **41** |
+
+Twenty-six of them are inputs from 5 V logic, so the note on 5 V under "Pins" below
+applies to twice as many.
+
+### What this changes in the rest of this file
+
+* "Keeping step": ways 1 and 2 are not pursued. The PLL figures there stay as a record.
+* "Sound": the samples come from the bus and not from the pulse; the rest holds.
+* "The link to the 68000": the messages hold; the wires are CPLD2's receiver if Brad
+  agrees, and channel B and J11 stay as they are.
+* "Pins" and "The chip on the board": RP2350B and the table above.
+* "What it changes in the repository": PS2DATA, its interrupt and the receiver stay in the
+  spec and in CPLD2 under another name; the second PS/2 port and the GPIO bits that drive
+  the lines go. The DUART is not touched.
+* "To check": the lock items go. Added: the listener's sampling window on a real board,
+  a write to offset 8, and the fit of CPLD2 with one receiver port and four pixel pins.
 
 ## What the RP2350 does
 
