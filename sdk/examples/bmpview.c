@@ -98,7 +98,7 @@ int main(int argc, char **argv)
         int dw, dh;
         struct video_safe safe;
         video_safe_pixels(&safe);                       /* the whole page if the BIOS cannot say */
-        bmp_fit(b.w, b.h, (int)safe.width, (int)safe.height, stretch, &dw, &dh);
+        bmp_fit_file(&b, (int)safe.width, (int)safe.height, 6, 7, stretch, &dw, &dh);   /* 6/7: the shape of a pixel at 320 a line */
         t.ox = (int)safe.x + ((int)safe.width - dw) / 2; t.oy = (int)safe.y + ((int)safe.height - dh) / 2;
         printf("%s: %ldx%ld %u bpp -> %dx%d\nany key returns\n", path, (long)b.w, (long)b.h, b.bpp, dw, dh);
         memset(t.fb, 0, (size_t)vi.bytes_per_line * vi.height);

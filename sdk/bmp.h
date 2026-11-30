@@ -36,6 +36,7 @@ struct bmp {
     unsigned shift[3], bits[3];
     uint32_t pal[256];          /* 0x00RRGGBB */
     unsigned npal;
+    uint32_t xppm, yppm;        /* pixels per meter across and down, as the file says (0: it does not) */
 };
 
 struct bmp_target {
@@ -49,6 +50,11 @@ void        bmp_decode_row(const struct bmp *b, const uint8_t *raw, uint8_t *rgb
 const char *bmp_show(struct bmp *b, int dw, int dh, struct bmp_target *t);
 const char *bmp_show_raw(FILE *f, long size, struct bmp_target *t, int W, int H);
 void        bmp_fit(int w, int h, int W, int H, int stretch, int *dw, int *dh);   /* aspect-preserving size */
+/* bmp_fit for a file that says its pixels are not square (xppm != yppm; the files
+ * gfx_save_bmp writes do), onto pixels dst_num / dst_den as wide as they are high
+ * (gfx_aspect: 6/7 at 320 a line, 3/7 at 640). A file that says nothing, or says square,
+ * is fitted as bmp_fit does, taking its pixels to be the shape of the screen's. */
+void        bmp_fit_file(const struct bmp *b, int W, int H, int dst_num, int dst_den, int stretch, int *dw, int *dh);
 
 #ifdef __cplusplus
 }

@@ -1,4 +1,4 @@
-# other-m68k SDK: libsys.a (syscall stubs + newlib shim + video rectangle + BMP loader + SSTV encoder + editor + audio input), crt0, and example programs.
+# other-m68k SDK: libsys.a (syscall stubs + newlib shim + video rectangle + graphics + BMP loader + SSTV encoder + editor + audio input), crt0, and example programs.
 # See README.md. Add a program: put foo.c (or foo.cpp) in examples/ and add it to EXAMPLES.
 
 XTOOLS ?= $(HOME)/x-tools/m68k-unknown-elf/bin
@@ -32,9 +32,9 @@ ASFLAGS = -m68000 -I$(GEN) -I. -x assembler-with-cpp
 LDFLAGS = -m68000 -nostartfiles -T user.ld -Wl,--gc-sections -Wl,-n -Wl,--no-warn-rwx-segments -L$(B)
 LDLIBS  = -Wl,--start-group -lc -lsys -Wl,--end-group -lgcc
 
-EXAMPLES = hello plasma ls cat fstest bmpview tune abench sdplay term joytest sstv ctors edit record
+EXAMPLES = hello plasma ls cat fstest bmpview tune abench sdplay term joytest sstv ctors edit record demo gfxbench gfxtest
 
-.PHONY: all clean check-sources host-bmpview
+.PHONY: all clean check-sources host-bmpview test
 
 all: check-sources $(B)/libsys.a $(B)/crt0.o $(EXAMPLES:%=$(B)/%.elf) $(EXAMPLES:%=$(B)/%.srec)
 
@@ -46,7 +46,8 @@ $(B):
 	mkdir -p $(B)
 
 $(B)/libsys.a: $(B)/syscall_stubs.o $(B)/newlib_shim.o $(B)/video.o $(B)/bmp.o $(B)/sstv_enc.o $(B)/sstv_play.o \
-             $(B)/edit_core.o $(B)/edit_ui.o $(B)/audioin.o
+             $(B)/edit_core.o $(B)/edit_ui.o $(B)/audioin.o \
+             $(B)/gfx_core.o $(B)/gfx_shape.o $(B)/gfx_blit.o $(B)/gfx_text.o $(B)/gfx_color.o $(B)/gfx_screen.o $(B)/gfx_bmp.o
 	$(AR) rcs $@ $^
 
 $(B)/syscall_stubs.o: $(GEN)/syscall_stubs.S | $(B)
@@ -68,6 +69,9 @@ $(B)/bmp.o: CFLAGS += -O2            # pixel loops: speed over size
 $(B)/sstv_enc.o: CFLAGS += -O2          # per-sample NCO loop: speed over size
 $(B)/plasma.o: CFLAGS += -O2         # inner loop: speed over size (frame times are in plasma.c)
 $(B)/edit_ui.o: CFLAGS += -O2        # the redraw: typing and scrolling speed
+$(B)/gfx_core.o $(B)/gfx_shape.o $(B)/gfx_blit.o $(B)/gfx_text.o: CFLAGS += -O2   # drawing loops (times in the programmer's guide)
+
+$(B)/gfxtest.elf: LDLIBS = -Wl,--start-group -lm -lc -lsys -Wl,--end-group -lgcc   # sqrt, for the test's own arithmetic
 
 $(B)/%.elf: $(B)/%.o $(B)/crt0.o $(B)/libsys.a user.ld $(GEN)/user.ld
 	$(CC) $(LDFLAGS) -o $@ $(B)/crt0.o $< $(LDLIBS)
@@ -82,6 +86,16 @@ host-bmpview: $(B)/host/bmpview
 $(B)/host/bmpview: examples/bmpview.c bmp.c bmp.h $(GEN)/palette.h
 	mkdir -p $(B)/host
 	gcc -std=gnu11 -O2 -Wall -Wextra -DHOST -I. -I$(GEN) -o $@ examples/bmpview.c bmp.c
+
+# the graphics library checked on the PC against slow, obvious versions of each call
+# (test/gfx_test.c), with the compiler's address and undefined-behavior checks on
+GFX_HOST = gfx_core.c gfx_shape.c gfx_blit.c gfx_text.c gfx_color.c gfx_bmp.c bmp.c
+test: $(B)/host/gfx_test
+	$(B)/host/gfx_test
+
+$(B)/host/gfx_test: test/gfx_test.c $(GFX_HOST) gfx.h gfx_impl.h bmp.h $(GEN)/palette.h
+	mkdir -p $(B)/host
+	gcc -std=gnu11 -O1 -g -fsanitize=address,undefined -Wall -Wextra -DHOST -I. -I$(GEN) -o $@ test/gfx_test.c $(GFX_HOST) -lm
 
 clean:
 	rm -rf $(B)

@@ -69,6 +69,13 @@ first asks for the 320 screen with `sys_video_mode`, in case the wide one is on,
 BIOS puts the user's own choice back when the program ends. `plasma` is the example to
 read first: it is short, and it shows the mode, drawing, page flipping and the keyboard.
 
+[]{.ix t="graphics library; `demo`!source of"}A program does not have to work out every
+byte for itself. The SDK has a graphics library, `gfx.h`, with lines, circles, filled
+shapes, letters at any size, small pictures that move over a background, and pictures
+saved to and loaded from BMP files, and it works on both screen widths. `demo` is written
+with it, and its source, `sdk/examples/demo.c`, has a short example of each. The
+programmer's guide lists the calls and says how long each one takes.
+
 ## Trying a program without the card {ix="`srec`; `go`; emulator"}
 
 Carrying the card back and forth for every change soon becomes tiresome. There are two

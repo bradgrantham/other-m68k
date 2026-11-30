@@ -119,7 +119,8 @@ integer-only `printf` of [1.3](#the-c-library)) and links it with
 
 `libsys.a` holds the syscall stubs, `newlib_shim.c` (the `read`/`write`/`sbrk`/`open`...
 layer newlib calls), `video.c` (`sdk/video.h`: the part of the screen that shows, see
-[1.5](#the-part-of-the-screen-that-shows)), the BMP reader and scaler `bmp.c` (`sdk/bmp.h`),
+[1.5](#the-part-of-the-screen-that-shows)), the graphics library `gfx_*.c` (`sdk/gfx.h`, see
+[1.5](#the-graphics-library)), the BMP reader and scaler `bmp.c` (`sdk/bmp.h`),
 the SSTV encoder `sstv_enc.c`/`sstv_play.c` (`sdk/sstv.h`, see
 [1.8](#slow-scan-television)), the text editor (`sdk/edit.h`) and the recorder for the audio
 input, `audioin.c` (`sdk/audioin.h`, see [1.8](#recording)). `user.ld` places everything in
@@ -903,6 +904,189 @@ after changing the mode. After reset it is the whole page, and a setting must le
 242 x 200 (`VIDEO_SAFE_MIN_WIDTH`, `VIDEO_SAFE_MIN_HEIGHT`: 40 columns and 20 rows of text).
 A program that only prints needs none of this. `bmpview` fits its picture into the rectangle,
 and `hello` prints it.
+
+### The graphics library
+
+`sdk/gfx.h` (in `libsys.a`) draws on either page, and on buffers of the program's own, in
+both video modes: runs, rectangles, lines, circles and ellipses, filled polygons, flood
+fill, copies with a see-through color, sprites, the BIOS's two sets of letters at any
+position and size, and BMP files written and read back. A program carries only the parts it
+calls. `examples/demo.c` (`demo` on C:) uses most of it.
+
+```c
+#include "gfx.h"
+
+struct gfx_surface s;
+gfx_back(&s);                                  /* the page that is not on show */
+gfx_clear(&s, HSL(3, 1, 4));
+gfx_fcircle(&s, 160, 120, 50, HSL(7, 1, 12));
+gfx_text(&s, 10, 10, "Hello", HSL(0, 0, 15), GFX_CLEAR);
+gfx_flip();                                    /* show it at the next frame */
+```
+
+**Surfaces.** Every call draws into a `struct gfx_surface`: memory that holds a picture, its
+size, its format and a clip rectangle. `gfx_screen(&s, page)` makes one of a page in the
+video mode in use, `gfx_back(&s)` of the page that is not on show, and
+`gfx_buffer(&s, mem, w, h, format)` of memory of the program's (`h` lines of
+`gfx_stride(w, format)` bytes). Nothing is written outside the clip rectangle, so a shape may
+hang off any edge and coordinates may be anything an `int16_t` holds. A page starts clipped
+to the part of the screen that shows (above); `gfx_clip` narrows the rectangle and
+`gfx_unclip` makes it the whole surface.
+
+The format is `GFX_COLOR` (a byte a pixel, 320 to a line) or `GFX_WIDE` (a byte is two
+pixels of 16 grays, 640 to a line), the formats of [the two video modes](#the-two-video-modes),
+and every call works on both. A color is the pixel's value: a byte made with `HSL()`, or
+0..15 on a wide surface. `gfx_mode(VIDEO_MODE_640)` is `sys_video_mode`; surfaces made of
+the pages before a change of mode are stale, so make them again. Copies go only between
+surfaces of one format.
+
+**Pages.** `gfx_flip()` shows the other page at the next frame and waits for it, so a
+picture drawn on `gfx_back`'s page never shows half done. `gfx_done()` puts back the page
+that was on show when the library was first used. `gfx_page_format(page)` is
+`sys_video_page_mode` as a format.
+
+| call | what it draws |
+|---|---|
+| `gfx_clear(s, c)` | the clip rectangle, filled |
+| `gfx_pixel(s, x, y, c)`, `gfx_get(s, x, y)` | one pixel written; one read (-1 outside the surface) |
+| `gfx_hline(s, x, y, n, c)`, `gfx_vline(s, x, y, n, c)` | `n` pixels to the right, or down |
+| `gfx_frect(s, x, y, w, h, c)` | a filled rectangle |
+| `gfx_dot(s, x, y, c)` | the pen, once |
+| `gfx_line(s, x0, y0, x1, y1, c)` | a line with the pen, both ends included, the same pixels whichever end comes first |
+| `gfx_rect(s, x, y, w, h, c)` | the outline of what `gfx_frect` fills, its sides drawn inward |
+| `gfx_circle(s, x, y, r, c)`, `gfx_fcircle` | a circle round on the screen, `r` in lines (see the shape of a pixel) |
+| `gfx_ellipse(s, x, y, rx, ry, c)`, `gfx_fellipse` | an ellipse with its radii in pixels, as given |
+| `gfx_poly(s, pts, n, c)` | a closed outline through `n` points |
+| `gfx_fpoly(s, pts, n, c)` | a filled polygon of 3 to 32 corners, any shape, by the even-odd rule |
+| `gfx_ftri(s, x0, y0, x1, y1, x2, y2, c)` | a filled triangle: the same pixels as `gfx_fpoly` of three corners, faster |
+| `gfx_flood(s, x, y, c)` | the area of one color around a point, filled; `GFX_E_FULL` if it was too tangled to finish in one go |
+| `gfx_blit(dst, dx, dy, src, sx, sy, w, h)` | a rectangle copied; the two may overlap |
+| `gfx_blit_key(..., key)` | the same, leaving out pixels of `src` that hold the color `key` |
+| `gfx_text(s, x, y, str, fg, bg)` | a string; `bg` a color, or `GFX_CLEAR` to leave the picture between the strokes |
+
+A filled polygon covers the lines `top <= y < bottom` of each edge and, on a line, from each
+odd crossing up to and not including the next even one. Shapes that share an edge therefore
+share no pixel and leave none out, which is what a solid made of triangles needs.
+
+**The pen.** `gfx_dot`, `gfx_line` and the outlines stamp a rectangle, the pen, at each of
+their points; it reaches right and down from the point. It starts 1 x 1 and
+`gfx_pen(&s, w, h)` sets it (up to 8 x 8). Erasing is drawing again in the background color
+with the same pen. `gfx_pixel`, the runs, the filled shapes, copies and text do not use it.
+
+**Thin colored lines.** The library draws what it is told, and on a television a colored
+mark one pixel wide comes out with the right brightness and little or none of its hue. The
+reason is in [2.4](#the-framebuffer): a pixel lasts half a cycle of the color subcarrier,
+and a hue is the phase of a whole cycle. Two pixels side by side are the least that carry
+one, so a program that wants thin colored lines sets a pen two wide (`gfx_pen(&s, 2, 1)`)
+and makes its smallest colored details two pixels across. Grays are not affected, and
+neither is anything at 640 a line, which has no color. The emulator shows a thin colored
+line in full color; `demo 5` draws both pens side by side for looking at on a television.
+Letters have strokes one pixel wide, so colored text keeps its hue only when enlarged.
+
+**The shape of a pixel.** Pixels are not square. By the clock, 320 pixels take 44.7 us of
+a line whose visible part is about 52.7 us, on a picture four units wide and three high,
+which makes a color pixel about 6/7 as wide as it is high and a wide one 3/7
+(`gfx_aspect(&s, &num, &den)`). No board has been measured against a television. Only
+`gfx_circle` and `gfx_fcircle` allow for it: they are `r` lines high and 7/6 or 7/3 as many
+pixels across. Everything else is in pixels, so that a line or a copy lands where its
+numbers say; a program that wants a square square multiplies by `den / num` itself. The
+emulator's window shows pixels square, so a circle looks wide there. BASIC's `CIRCLE` is
+not corrected.
+
+**Text.** `gfx_text_font(&s, GFX_FONT_6X10)` or `GFX_FONT_8X10` chooses between the letters
+of the 53-column and the 80-column console (a surface starts with its mode's), and
+`gfx_text_scale(&s, kx, ky)` enlarges them by whole numbers. A newline goes to the start
+of the next line of text. `gfx_text_width` and `gfx_text_height` give the room a string
+takes. On a wide surface the 6 x 10 letters fit 106 to a line.
+
+**Sprites.** A `struct gfx_sprite` is a picture (a buffer surface), a see-through color,
+and room to remember what it was drawn over on each of two surfaces:
+
+```c
+gfx_sprite_init(&sp, &image, HSL(0, 0, 0));    /* malloc: 0 or GFX_E_NOMEM */
+...
+int page = gfx_back(&s);
+gfx_sprite_erase(&sp, page);                   /* what was drawn on this page two frames ago */
+gfx_sprite_draw(&sp, page, &s, x, y);
+gfx_flip();
+```
+
+With several, draw them in one order and erase them in the opposite order.
+
+**Pictures in files.** `gfx_save_bmp(&s, path)` writes a surface as a BMP: 8 bits a pixel
+with the color table of `generated/palette.h` for a color surface, 4 bits and 16 grays for
+a wide one. `gfx_load_bmp(&s, path)` reads such a file back byte for byte when the formats
+match, and puts any other BMP that `bmp.h` reads onto a color surface, fitted and dithered.
+The file's resolution fields record the shape of the pixels, and `bmp_fit_file` (which
+`bmpview` and `sstv` use) heeds them when they say the pixels are not square, so a 640-wide
+picture keeps its proportions when it is shown at 320. Most programs on a PC ignore those
+fields and show a 640 x 240 file stretched sideways.
+
+#### How fast it is
+
+Measured in the emulator, which counts the bus's alignment waits
+([2.3](#the-alignment-penalty)), by `examples/gfxbench.c` at `-O2`, in frames (a frame is
+1/60 s, about 239,000 clocks). The 640 column draws the same part of the screen, so twice
+as many pixels across.
+
+| call | 320 | 640 |
+|---|---|---|
+| `gfx_clear` of a page | 0.91 | 0.91 |
+| `gfx_blit` of a page onto the other | 2.40 | 2.54 |
+| `gfx_frect`, 32 x 32 at 320 | 0.057 | 0.077 |
+| `gfx_pixel` | 0.0021 | 0.0024 |
+| `gfx_hline`, 100 pixels at 320 | 0.006 | 0.008 |
+| `gfx_vline`, 100 lines | 0.018 | 0.065 |
+| `gfx_line`, 100 pixels long, inside the clip | 0.035 | 0.117 |
+| the same with a 2 x 1 pen | 0.17 | 1.3 |
+| `gfx_circle`, r 20 | 0.27 | 0.28 |
+| `gfx_fcircle`, r 20 | 0.19 | 0.26 |
+| `gfx_fcircle`, r 100 | 1.46 | 1.79 |
+| `gfx_ftri` over a tenth of the page | 0.62 | 0.81 |
+| `gfx_fpoly`, 6 corners, about a tenth of the page | 1.25 | 1.30 |
+| `gfx_text`, 20 letters with a background | 0.25 | 0.32 |
+| the same over the picture (`GFX_CLEAR`) | 0.20 | 0.29 |
+| the same at twice the size | 1.9 | 2.2 |
+| `gfx_blit`, 16 x 16 at 320 | 0.041 | 0.067 |
+| `gfx_blit_key`, the same | 0.077 | 0.14 |
+| `gfx_blit_key` between an odd and an even x | | 0.42 |
+| a sprite that size, drawn and erased | 0.14 | 0.21 |
+| `gfx_flood` of an empty page | 8.7 | 22.7 |
+
+What follows from the figures:
+
+* **A call costs about 250 clocks** before it draws anything (arguments on the stack,
+  registers saved, the clip tested), which is a thousandth of a frame and as much as
+  filling 40 pixels. Plot many separate pixels through `gfx_pixel` only when there is no
+  shape that says the same thing.
+* **Six sprites of 16 x 16 move at 60 pictures a second** on two pages (`demo 2` does); a
+  dozen take two frames. Clearing a whole page is nearly a frame by itself and copying one
+  is two and a half, so a program that moves things restores what it disturbed (sprites,
+  or a rectangle round the thing) and neither clears nor copies.
+* **Long fills are quick, short ones are not.** A rectangle of whole lines, or one 160
+  pixels or more across on a color surface, is filled 52 bytes to an instruction (the
+  `movem` of [2.4](#filling-fast)) at under 3 clocks a byte. Shorter runs, and the runs of
+  circles, triangles and polygons whatever their length, go a long word at a time at about
+  6, after some 250 clocks of preparation for each line of the shape.
+* **A wide surface is slower wherever a pixel is half a byte:** at the ends of every run,
+  and in lines, pens and copies that do not line up. Text is quickest starting on an even
+  pixel, and a sprite at an even x.
+* **Enlarged text and wide pens are drawn as rectangles** and cost several times what the
+  plain forms do. They are for titles and brushes.
+* A filled ellipse with `rx * ry` of 32,768 or more (a circle of radius 181) does its sums
+  in 64 bits and is about a quarter slower a line.
+
+The library is C but for that one fill. Sprites compiled to code, or kept with a mask and
+drawn a long word at a time, would be several times quicker than the copy with a key, and
+are the next thing to do if a game needs more of them.
+
+**Testing.** `make -C sdk test` builds the library for the PC and checks each call, on
+both formats, against the same thing done the slow and obvious way or against the shape's
+definition, with random clip rectangles and guard bytes round the memory (36,500 checks).
+`examples/gfxtest.c` is the same tests in fewer repetitions as a program for the machine
+itself; run it in the emulator with a card (`d:gfxtest`) after changing the library or the
+compiler. It has found one fault the PC build could not: gcc 15.2 for the 68000 at `-O2`
+left out a store in `gfx_flood` as first written (the note is in `gfx_shape.c`).
 
 ## 1.6 Timing
 

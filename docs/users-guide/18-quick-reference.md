@@ -110,8 +110,8 @@
     [`record FILE`], [Record sound to a file on D:. Add `--time 30`, `--rate 15700`],
     [`joytest [-j]`], [Show the paddles. With `-j`, the joystick],
     [`term [-echo]`], [A terminal on serial port A. #k[ESC] leaves],
-    [`plasma`  `tune`], [Moving color; music],
-    [`hello`  `abench`], [Facts; what sound costs],
+    [`plasma`  `demo`], [Moving color; a tour],
+    [`tune`  `hello`], [Music; facts],
     [`sstv [FILE]`], [On the card. Send a picture as sound. `--mode r36`, `r72` or `m1`, `--loop`],
   )
   #qr-group("Colors", w: 26%,

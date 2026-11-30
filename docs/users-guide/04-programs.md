@@ -14,6 +14,7 @@ and the last section of this chapter describes that package.
 | `basic` | The BASIC language. Chapter 6 is all about it |
 | `hello` | Prints a few facts about the machine |
 | `plasma` | A moving pattern of color |
+| `demo` | A tour of what the screen can do, a scene at a time |
 | `bmpview` | Shows a picture file |
 | `tune` | Plays a piece of music |
 | `sdplay` | Plays a sound file from the SD card |
@@ -62,6 +63,51 @@ other one.
 
 Because you only ever see finished pictures, the movement is clean. Chapter 7 shows how to
 flip pages yourself.
+:::
+
+## demo {ix="`demo`; sprites; pictures!moving; 640-pixel screen!in `demo`"}
+
+```
+demo
+```
+
+`demo` is a tour of what the Griffin Jr. can put on the screen. It has six scenes and
+shows each for about twelve seconds before moving to the next, round and round. Press the
+space bar, or the button on a joystick, to move on at once, and [ESC]{.key} when you have
+seen enough.
+
+![The first scene of `demo`: every color the machine has.](shots/demo.png){width=62%}
+
+| Scene | What it shows |
+|---|--------------------|
+| 1 | All 144 colors: the eight hues and the grays, each from dark to light |
+| 2 | Six balls bouncing over a landscape, with a new picture sixty times a second |
+| 3 | A cube turning in space, built from filled triangles |
+| 4 | Words laid over a moving picture, and a line of words traveling along the bottom |
+| 5 | The same thin colored figures drawn with a fine pen and with one twice as wide |
+| 6 | The 640-pixel screen: fine lines, sixteen grays and 106 letters to a line |
+
+To start at a particular scene, give its number: `demo 5` begins with the thin lines.
+
+Scene 2 uses the two pages you met under `plasma`. The landscape is on both of them, and
+for each new picture the program moves the balls on the page you cannot see and then
+flips. Before it moves a ball it puts back the piece of landscape the ball was covering,
+which is far less work than drawing the whole landscape again, and is how the scene keeps
+up with the television.
+
+Scene 5 is worth a look on a real television. The star and the circle on the left are
+drawn one pixel wide and those on the right two pixels wide, in the same colors. On the
+television the left side keeps its brightness and loses most of its color, and chapter 7
+says why. On the emulator both sides look the same.
+
+::: curious
+**One library behind all six**
+
+Every scene is drawn by the same set of ready-made routines, which programmers call a
+library. It knows how to draw lines, circles, filled shapes and letters, how to copy a
+small picture onto a big one, and how to do all of it on either page and at either screen
+width. The source of `demo` is `sdk/examples/demo.c`, and it is the place to start if you
+want moving pictures in a program of your own. Chapter 11 says more.
 :::
 
 ## bmpview {ix="`bmpview`; BMP file; pictures!from a file; dithering"}

@@ -36,7 +36,7 @@ the branch `rev-c3-bringup`. The table below is revision 2.
 | `hdl/` | Verilog for both CPLDs plus a system testbench with a 68000 bus model |
 | `emu/` | SDL2 emulator (Musashi 68000 core), used to run the firmware and user programs |
 | `fw/` | BIOS/monitor ROM: POST, serial, video console, PS/2, exceptions, monitor (drives C: and D:, scripts, AUTOEXEC.CMD), syscalls, FatFs with long names, flash volume driver, clock, ELF loader |
-| `sdk/` | user-program crt0, linker script, syscall library, newlib shim, examples |
+| `sdk/` | user-program crt0, linker script, syscall library, newlib shim, the graphics library (`gfx.h`), examples |
 | `flashfs/` | the files that go into the C: volume besides the SDK examples (AUTOEXEC.CMD, README.TXT) |
 | `kicad/` | generated schematic and PCB |
 | `enclosure/` | printed case generated from the released board (OpenSCAD) |

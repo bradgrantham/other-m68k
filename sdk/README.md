@@ -13,7 +13,8 @@ run in the emulator and have run on no board. (Rev C3, the board that was built,
 tag `rev-c3`.) `docs/programmers-guide.md` is the full account; this file is the map.
 
 ```
-make -C sdk      # build/libsys.a, build/crt0.o, build/{hello,plasma,ls,cat,fstest,bmpview,tune,abench,sdplay,term,joytest,sstv,ctors,edit,record}.elf + .srec
+make -C sdk      # build/libsys.a, build/crt0.o, build/{hello,plasma,demo,ls,cat,fstest,bmpview,tune,abench,sdplay,term,joytest,sstv,ctors,edit,record,gfxbench,gfxtest}.elf + .srec
+make -C sdk test # the graphics library checked on the PC (test/gfx_test.c)
 ```
 
 The `.elf` files are what `run` loads (ELF32 big-endian m68k, one `PT_LOAD` segment at
@@ -40,12 +41,17 @@ serial upload path.
 | `newlib_shim.c` | the libgloss-style functions this newlib calls (`write read sbrk open close lseek fstat isatty kill getpid _exit stat link unlink rename mkdir rmdir chdir getcwd times gettimeofday settimeofday`, no leading underscore) mapped onto TRAP #15; translates newlib's `O_CREAT/O_TRUNC/O_APPEND` values to the ABI's. `environ` is newlib's own (time functions pull in `getenv` for `TZ`, and with it newlib's `environ.o`) |
 | `../generated/syscall_stubs.S` | `sys_*` functions (`#include "syscalls.h"`); compiled into `build/libsys.a` |
 | `video.c`, `video.h` | the part of the screen a program may draw on: `video_safe_pixels(&r)` gives the rectangle the display shows (the monitor's `margin`) in pixels of the video mode in use; `video_use_320()` leaves the 640-wide mode for a program that draws a byte a pixel |
+| `gfx.h`, `gfx_core.c`, `gfx_shape.c`, `gfx_blit.c`, `gfx_text.c`, `gfx_color.c`, `gfx_screen.c`, `gfx_bmp.c` (`gfx_impl.h` is theirs alone) | the graphics library: surfaces (a page or a buffer, in the 320-wide color format or the 640-wide gray one) with a clip rectangle; runs, rectangles, lines with a pen, circles round on the screen, ellipses, filled polygons and triangles, flood fill; copies with a see-through color and sprites that remember what was under them; the BIOS's two fonts at any position and whole-number size; page flipping; BMP files written and read back exactly. Programmer's guide 1.5 has the calls and the measured times |
+| `test/gfx_test.c` | the graphics library's tests: every call on both formats against a slow, obvious version of itself or the shape's definition, with random clips and guard bytes. `make test` runs them on the PC with the compiler's address and undefined-behavior checks; `examples/gfxtest.c` is the same file as a program for the machine |
 | `bmp.c`, `bmp.h` | BMP reader, streaming separable box scaler and Floyd-Steinberg dither to the board's pixel byte (hue, saturation, luminance; the colors each byte shows come from `../generated/palette.h`) (`bmp_open`, `bmp_fit`, `bmp_show` into a `struct bmp_target`, `bmp_show_raw`); in `build/libsys.a`, used by `bmpview` and `sstv`, builds on the host with `-DHOST` |
 | `edit.h`, `edit_core.c`, `edit_ui.c` | the full-screen text editor as a library: `edit_run(&session)` edits a malloc'd block of text on page 1 (in the 320-wide mode and the console's cells, up to 53x24 and inside the margins; the BIOS font, raw key events) and returns `EDIT_KEEP` or `EDIT_DISCARD`. `edit_core.c` (gap buffer, selection, clipboard, undo log) has no BIOS calls and is tested on the host; `edit_ui.c` is the screen and keyboard. `examples/edit.c` is the file editor on top of it; another program (BASIC) can call the same function on its own text. Tests: `tests/edit` |
 | `sstv.h`, `sstv_enc.c`, `sstv_play.c` | slow-scan television encoder (see below): `sstv_encoder_init/next_pcm` is pure C99 (8-bit PCM at any rate given as a fraction, no BIOS calls; `tests/sstv` builds it on the host), `sstv_encoder_next` fills a buffer of the BIOS stream, `sstv_send(fb, scratch, mode, progress, ctx)` snapshots a page and plays it through the stream; a framebuffer byte is sent as the color `palette.h` gives it |
 | `audioin.c`, `audioin.h` | recording from the audio input: `audio_in_start(buf, n)`, `audio_in_count()`, `audio_in_stop()` record a fixed length into memory, and `audio_in_stream(ring, size)`, `audio_in_avail()`, `audio_in_take(dst, max)`, `audio_in_lost()` record without end into a ring that the program empties; one unsigned 8-bit sample a video line (128 = silence, line level = full scale), taken by the BIOS's line interrupt (`sys_audio_rec_start`, `sys_audio_rec_count`); `tests/audioin` records tones with them in the emulator (`--audio-in`) |
 | `examples/hello.c` | printf, `sys_video_info`, `video_safe_pixels`, `sys_mem_info`, `sys_con_info`, wait for a key |
 | `examples/plasma.c` | double-buffered color effect in 80 x 80 blocks of 4 pixels by 3 lines, the colors made from hue and luminance (`HSL()`), page flip + `sys_wait_vblank`, any key exits; the sine terms are tabulated per frame and the colors kept as 4-byte words (5 VBLANKs a frame at `-O2`, see the programmer's guide) |
+| `examples/demo.c` | the graphics library and both video modes, a scene at a time: the 144 colors, six sprites on two pages at 60 pictures a second, a turning cube of filled triangles, text over a moving picture, thin colored lines with a pen one and two pixels wide, and the 640-wide mode. Space or the joystick button moves on, ESC ends; `demo N` starts at scene N |
+| `examples/gfxbench.c` | times the graphics library's calls on page 1 (`gfxbench`, `gfxbench 640`); the source of the table in the programmer's guide. Not on C: or the card |
+| `examples/gfxtest.c` | `test/gfx_test.c` built for the machine, a twentieth of the repetitions: checks the library as the 68000 compiler built it. Writes and deletes `D:GFXTEST.BMP`; some hours of the machine's time (between one and three million frames), a quarter of an hour or so in the emulator with `--fast`. Not on C: or the card |
 | `examples/ls.c` | `sys_opendir`/`sys_readdir`/`sys_closedir`, prints `argv` and `sys_getcwd`; lists the current directory by default (`ls.elf [path]`; plain `ls` is the monitor's built-in) with long names, sizes and stamps (`strftime`/`gmtime` of `dirent.mtime`) |
 | `examples/cat.c` | stdio `fopen`/`fread` on files (-> `sys_open`/`sys_read`); `cat.elf FILE...` (plain `cat` is the monitor's) |
 | `examples/fstest.c` | writes `TEST.TXT` with stdio (`O_CREAT`, `O_APPEND`), reads it back with the raw calls, reports OK/FAIL; `run fstest.elf exec ls.elf` then chains with `sys_exec` |
@@ -178,7 +184,7 @@ into `examples/` and adding `foo` to `EXAMPLES`.
   `-lc` inside the `--start-group` brings them in (a small program using `new`, `delete`
   and a virtual destructor grows from 36 KB to 56 KB and runs); exceptions stay off the
   table because `user.ld` discards `.eh_frame`. `syscalls.h`, `video.h`, `audioin.h`, `bmp.h`,
-  `sstv.h` and `edit.h` declare their functions `extern "C"`, so a C++ source includes them as they are.
+  `sstv.h`, `gfx.h` and `edit.h` declare their functions `extern "C"`, so a C++ source includes them as they are.
 
 ## bmpview: pictures from the card
 

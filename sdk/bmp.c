@@ -62,6 +62,8 @@ const char *bmp_open(struct bmp *b, const char *path)
     b->bpp = rd16(hdr + 28);
     b->compression = rd32(hdr + 30);
     uint32_t colors_used = rd32(hdr + 46);
+    b->xppm = rd32(hdr + 38);
+    b->yppm = rd32(hdr + 42);
     if (b->h < 0) { b->topdown = 1; b->h = -b->h; }
     if (b->w <= 0 || b->h <= 0 || b->w > 4096 || b->h > 4096) return "bad image size (max 4096x4096)";
     if (b->compression != 0 && b->compression != 3) return "compressed BMP not supported";
@@ -469,4 +471,21 @@ void bmp_fit(int w, int h, int W, int H, int stretch, int *dw, int *dh)
     else                            { *dh = H; *dw = (int)(((long)w * H + h / 2) / h); }
     if (*dw < 1) *dw = 1;
     if (*dh < 1) *dh = 1;
+}
+
+void bmp_fit_file(const struct bmp *b, int W, int H, int dst_num, int dst_den, int stretch, int *dw, int *dh)
+{
+    if (stretch || !b->xppm || !b->yppm || b->xppm == b->yppm || b->xppm > 1000000 || b->yppm > 1000000) {
+        bmp_fit((int)b->w, (int)b->h, W, H, stretch, dw, dh);
+        return;
+    }
+    /* the picture is pw : ph in real distance, and the room W * dst_num : H * dst_den */
+    long long pw = (long long)b->w * b->yppm, ph = (long long)b->h * b->xppm;
+    long long rw = (long long)W * dst_num, rh = (long long)H * dst_den;
+    if (pw * rh >= ph * rw) { *dw = W; *dh = (int)((rw * ph + pw * dst_den / 2) / (pw * dst_den)); }
+    else                    { *dh = H; *dw = (int)((rh * pw + ph * dst_num / 2) / (ph * dst_num)); }
+    if (*dw < 1) *dw = 1;
+    if (*dh < 1) *dh = 1;
+    if (*dw > W) *dw = W;
+    if (*dh > H) *dh = H;
 }

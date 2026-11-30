@@ -6,7 +6,7 @@ should exist so that the machine rewards that exploration. Nothing here is desig
 each item gets its own design discussion before it is built.
 
 Already in place: the monitor (line editor, scripts, drives C: and D:), the SDK examples
-(`cat`, `ls`, `bmpview`, `plasma`, `sdplay`, `sstv`, `term`, `tune`, `joytest`), and BASIC
+(`cat`, `ls`, `bmpview`, `plasma`, `demo`, `sdplay`, `sstv`, `term`, `tune`, `joytest`), and BASIC
 with graphics and sound, which lives in its own tree (`../polybasic`, `make griffinjr`
 builds `BASIC.ELF`) and is therefore not on this list.
 
@@ -33,9 +33,16 @@ builds `BASIC.ELF`) and is therefore not on this list.
 6. **Music tracker or soft-synth.** A 3- or 4-voice wavetable player with a pattern editor
    on the audio stream (one 8-bit sample per video line, about 15.7 kHz). A MOD player is the
    stretch goal.
-7. **Graphics library and demo.** Page-flipped sprites, scrolling, lines and polygons, text
-   over graphics, as an SDK library with a showpiece demo. The paint program and the games
-   build on it.
+7. **Graphics library and demo.** DONE 2026-11-29: `sdk/gfx.h` (surfaces on either page or
+   a buffer, in the 320-wide color format and the 640-wide gray one; lines with a pen,
+   circles, filled polygons, flood fill, copies with a see-through color, sprites, the two
+   console fonts at any size, BMP files saved and loaded) and `demo` on C: (six scenes;
+   guide chapter 4). Tested on the PC and, the same tests, on the machine in the emulator;
+   the times of the calls are in the programmer's guide, 1.5. Left for when a game needs
+   them: scrolling and tile maps, and sprites faster than a copy with a key (six of
+   16 x 16 keep up with the television today). The paint program and the games build on
+   it. The original note: Page-flipped sprites, scrolling, lines and polygons, text over
+   graphics, as an SDK library with a showpiece demo.
 8. **Paddle and joystick games.** A Breakout-style and a two-player Pong-style game for the
    paddles, plus an original joystick game, with the source on C: as worked examples.
 9. **System inspector.** Live memory map, DUART state, a logic-probe view of the joystick

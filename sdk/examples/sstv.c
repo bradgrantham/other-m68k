@@ -158,7 +158,7 @@ int main(int argc, char **argv)
         const char *err = bmp_open(&b, file);
         if (err) { if (b.f) fclose(b.f); printf("sstv: %s: %s\n", file, err); return 1; }
         int dw, dh;
-        bmp_fit((int)b.w, (int)b.h, VIDEO_WIDTH, VIDEO_HEIGHT, 0, &dw, &dh);
+        bmp_fit_file(&b, VIDEO_WIDTH, VIDEO_HEIGHT, 6, 7, 0, &dw, &dh);   /* 6/7: the shape of a pixel at 320 a line */
         struct bmp_target t = { pic, VIDEO_BYTES_PER_LINE, (VIDEO_WIDTH - dw) / 2, (VIDEO_HEIGHT - dh) / 2 };
         memset(pic, 0, sizeof pic);
         err = bmp_show(&b, dw, dh, &t);
