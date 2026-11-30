@@ -1,4 +1,5 @@
-/* Host-to-keyboard transmission and the answer to the keyboard's power-on code.
+/* Host-to-device transmission on the PS/2 ports, and the answer to the keyboard's power-on
+ * code. (The mouse on port B is started by mouse.c, with ps2_send from here.)
  *
  * A PS/2 keyboard sends 0xAA when its self-test has passed. Some keyboards (the one this
  * board was built around is one) send it again and again, and send no keys, until the host
@@ -27,6 +28,13 @@
  * does. Interrupts are masked from step 2 to step 5, about 1.2 ms, so that nothing delays
  * a bit and the PS/2 interrupt does not take the meaningless byte for a key. A playing
  * sound repeats one pattern byte for those lines.
+ *
+ * Port B, the mouse, is sent to the same way with the ports changed over: GPIO.PS2SEL is
+ * set for the exchange, so the two drive bits and the two INTSTAT bits are port B's, and
+ * GPIO.PS2INH then holds port A's clock. With port A's clock low the receiver stays turned
+ * to port A and sees none of the frame (hdl/README.md, "Two PS/2 ports"), so there is no
+ * meaningless byte and step 5 is left out. A keyboard stopped in the middle of a byte by
+ * the hold sends it again, as the protocol has it do.
  *
  * kbd_service runs once a frame from the VBLANK interrupt (level 1), below the PS/2
  * interrupt, so the acknowledge bytes reach ps2_feed and kbd_response while it waits from
@@ -61,8 +69,9 @@ static int wait_clock(int level, uint32_t loops)
     return 0;
 }
 
-/* Send one byte to the keyboard. 1 = the keyboard clocked it in and acknowledged. */
-int kbd_send(uint8_t b)
+/* Send one byte to the device on a port (0 = A, the keyboard; 1 = B, the mouse).
+ * 1 = the device clocked it in and acknowledged. */
+int ps2_send(int port, uint8_t b)
 {
     uint16_t bits = b;                  /* ten bits after the start bit: data, parity, stop */
     uint8_t p = b;
@@ -71,7 +80,7 @@ int kbd_send(uint8_t b)
     bits |= 0x200;                      /* stop */
     int ok = 0;
 
-    gpio_set(GPIO_PS2INH);              /* port B waits */
+    gpio_set(port ? GPIO_PS2SEL | GPIO_PS2INH : GPIO_PS2INH);   /* the other port waits */
     gpio_clear(GPIO_PS2CLK);
     delay_us(350);
     uint16_t sr = irq_disable();
@@ -90,10 +99,18 @@ int kbd_send(uint8_t b)
     for (loops = KBD_BIT_LOOPS; loops && !(IO_INTSTAT & INTSTAT_PS2DAT); loops--) ;
 out:
     gpio_set(GPIO_PS2CLK | GPIO_PS2DAT);
-    (void)IO_PS2DATA;                   /* what the receiver made of the frame; frees the clock */
-    IO_INTSTAT = INTSTAT_PS2ERR;
-    gpio_clear(GPIO_PS2INH);
+    if (!port) {
+        (void)IO_PS2DATA;               /* what the receiver made of the frame; frees the clock */
+        IO_INTSTAT = INTSTAT_PS2ERR;
+    }
+    gpio_clear(GPIO_PS2SEL | GPIO_PS2INH);
     irq_restore(sr);
+    return ok;
+}
+
+int kbd_send(uint8_t b)
+{
+    int ok = ps2_send(0, b);
     if (!ok) kbd_send_failures++;
     return ok;
 }

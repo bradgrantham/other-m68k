@@ -398,3 +398,5 @@
 	.equ SYS_audio_rec_start, 47
 	.equ SYS_audio_rec_count, 48
 	.equ SYS_video_page_mode, 49
+	.equ SYS_mouse, 50
+	.equ SYS_mouse_next, 51

@@ -26,8 +26,9 @@ void io_update_ipl(void);
 int  io_current_ipl(void);
 
 /* Peripheral deliveries. */
-void io_ps2_deliver(uint16_t data9, int frame_error);   /* byte and parity bit; frame_error = stop bit not 1 */
+void io_ps2_deliver(int port, uint16_t data9, int frame_error);   /* from port 0 (A) or 1 (B): byte and parity bit; frame_error = stop bit not 1 */
 int  io_ps2_ready(void);                   /* PS2RDY still set (byte unread) */
+int  io_ps2_receiver_hears(int port);      /* would CPLD2's receiver follow a frame the host sends to this port now? */
 
 /* Current GPIO output register (LEDs for the window title, etc.).  The
  * register is write-only for the CPU; this is the emulator's view of the pins. */

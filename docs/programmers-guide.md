@@ -31,8 +31,10 @@ What revision 2 changes for a program written for rev C3:
   `AUDCTL`, `sys_audio_rec`, `sys_audio_rec_start` and `sys_audio_rec_count` (calls 46 to 48),
   the SDK's `audio_in_start` and `audio_in_stream`, and the program `record`
   ([1.8](#recording), [2.8](#the-audio-input)).
-* **A second PS/2 port** on the one receiver, for a mouse; the BIOS queues its bytes and
-  does nothing more with them yet ([2.9](#the-second-port)).
+* **A mouse** on a second PS/2 port, served by the one receiver. The BIOS starts it, queues
+  its reports, and gives them to a program whole (`sys_mouse`, call 50) or one at a time
+  (`sys_mouse_next`, call 51); the program `mousetest` shows them
+  ([1.4](#the-mouse), [2.9](#the-second-port-the-mouse)).
 
 Every address, bit and syscall name below comes from `spec/board.json` or from the headers generated from it
 (`generated/hw.h`, `generated/syscalls.h`, `generated/hw.inc`); `generated/HARDWARE.md` is the
@@ -210,7 +212,8 @@ cycle 0; works headless and with `--fast`, so you can check sound without a soun
 `--audio-edge-log FILE` (every edge of the audio pin, stamped in fast clocks, two to a CPU
 clock) and `--audio-in FILE.wav` (a sound file played into the audio input jack,
 [1.8](#recording)). `--joy` and
-`--paddle` put a joystick or paddles on the Atari port ([1.4](#joystick-and-paddles)). See
+`--paddle` put a joystick or paddles on the Atari port ([1.4](#joystick-and-paddles)), and
+`--mouse` and the `\<m:..>` steps of `--type` are the mouse ([1.4](#the-mouse)). See
 `emu/README.md` for the full list.
 
 Make images and cards 64 MB or larger for FAT32 (a FAT32 volume needs at least 65,525
@@ -603,6 +606,106 @@ moves by a count from one frame to the next). `stick` prints
 ` up fire` with `--joy up,fire` (*measured*). `sdk/examples/joytest.c` (`joytest` at the
 prompt; `joytest -j` reads the joystick only and leaves measuring off) prints the mask and
 both paddles six times a second: `--L-F   A  303  B  705` with the first options.
+
+### The mouse
+
+A PS/2 mouse goes in the second PS/2 socket, J13 (port B). The BIOS starts it without being
+asked, half a second after it starts itself and again whenever a mouse is plugged in, and
+from then on keeps a queue of what the mouse reports. Two calls read the queue, into the
+same structure:
+
+| call | what it does |
+|---|---|
+| `sys_mouse(&m)` | everything the mouse has done since the last call, added up. Returns the number of reports that went into the sum, 0 if the mouse has not moved |
+| `sys_mouse_next(&m)` | the oldest report still waiting, by itself. Returns 1, or 0 when there is none |
+
+Both return `E_NODEV`, with the structure zeroed, while no mouse is answering, and `E_FAULT`
+for a bad pointer. `struct mouse` is eight 32-bit fields:
+
+| field | |
+|---|---|
+| `dx`, `dy` | counts moved, signed: right and down are positive. `MOUSE_COUNTS_PER_MM` (4) counts are a millimeter on the desk |
+| `wheel` | notches the wheel turned, signed: toward the user is positive (the direction that scrolls a page down) |
+| `buttons` | `MOUSE_LEFT` 1, `MOUSE_RIGHT` 2, `MOUSE_MIDDLE` 4: the buttons held down after the report, or now if there was none |
+| `pressed`, `released` | the buttons that went down, and that came up, in what was taken |
+| `tick` | the `sys_ticks` value when the report arrived (the newest, for `sys_mouse`), or the present one if there was none |
+| `flags` | `MOUSE_WHEEL` 1: the mouse has a wheel. `MOUSE_OVERRUN` 2: see below |
+
+**A report** is what the mouse sends when something has changed: how far it moved since its
+last report, the buttons, and the wheel. The BIOS asks the mouse for `MOUSE_RATE` (60) a
+second, one a frame, and a mouse at rest sends none. There is no pointer in the BIOS and
+nothing is drawn: a program keeps a position of its own, adds `dx` and `dy` to it, and
+keeps it on the screen. One count to a pixel suits the 320-wide mode, down and across; in
+the 640-wide mode a pixel is half as wide, so use two pixels a count across. A pointer is a
+sprite of the graphics library ([The graphics library](#the-graphics-library)), drawn by
+the program in its own loop; `sdk/examples/mousetest.c` does it in a page of code.
+
+**Which call.** A program that only wants to know where the pointer is now, once a frame,
+calls `sys_mouse` and uses the sum. `pressed` and `released` are there so that a click
+shorter than the program's loop is not missed: a button that went down and came up between
+two calls shows in both. A program that draws, or that cares where on the screen a button
+changed, takes the reports one at a time with `sys_mouse_next` until it returns 0. It then
+gets a point for every report, in order, with each press and release at the position the
+pointer had when it happened, even when a pass of its loop took several frames:
+
+```c
+/* point.c: follow the mouse and say where the left button went down and came up.
+ * Any key quits. */
+#include <stdio.h>
+#include "syscalls.h"
+
+int main(void)
+{
+    struct mouse m;
+    int x = 160, y = 120;                           /* a pointer of our own, on a 320 x 240 page */
+    if (sys_mouse(&m) == E_NODEV) { printf("no mouse\n"); return 1; }
+    printf("press the left button; any key quits\n");
+    while (sys_pollchar() < 0) {
+        sys_wait_vblank();
+        while (sys_mouse_next(&m) == 1) {           /* every report since last frame, oldest first */
+            x += m.dx; if (x < 0) x = 0; if (x > 319) x = 319;
+            y += m.dy; if (y < 0) y = 0; if (y > 239) y = 239;
+            if (m.pressed & MOUSE_LEFT) printf("down at %d, %d\n", x, y);
+            if (m.released & MOUSE_LEFT) printf("up at %d, %d\n", x, y);
+        }
+    }
+    return 0;
+}
+```
+
+Moved 60 left and 20 up, pressed, moved 60 right and 20 down in two steps and let go, it
+prints `down at 100, 100` and `up at 160, 120` (*measured*). The two calls take from the
+same queue and may be mixed.
+
+**The queue** holds `MOUSE_QUEUE` (64) reports, a second of steady movement. When it is full
+the BIOS adds each new report into the newest entry and marks that entry `MOUSE_OVERRUN`:
+the total movement and the buttons that changed are still right, and what is lost is the
+shape of the path within that one entry. A program more than a second behind the mouse
+therefore draws a straight line where the hand drew a curve, and loses nothing else. The
+BIOS empties the queue when a program starts, so nothing the mouse did at the prompt is
+seen; `buttons` is right from the first call all the same, since it is the buttons as they
+are.
+
+**No mouse.** `E_NODEV` means none is answering now. A mouse takes a little over a second
+to start (1.2 s from the BIOS's start in the emulator, of which half a second is the BIOS
+waiting and half the mouse testing itself), so a program run from `AUTOEXEC.CMD` may see
+`E_NODEV` at first, and a mouse plugged in while a program runs comes up by itself. A
+program that needs one can go on asking. A PS/2 port cannot tell the BIOS that the mouse
+was pulled out: the calls go on returning 0, as for a mouse at rest.
+
+**What it costs.** Each byte of a report is an interrupt at level 2, three bytes a report or
+four with a wheel. A mouse in steady motion took 1.7 % of the processor in the emulator, at
+50 reports of four bytes a second (*measured*: a counting loop ran 52,215 times in two
+seconds against 53,135 with the mouse at rest), and a mouse at rest takes nothing.
+
+In the emulator the mouse is the host's: click in the window to give it to the board and
+press Ctrl+Alt+G to take it back. `--mouse plain` is a mouse without a wheel and `--mouse
+none` an empty socket. For a run without a window, `--type` takes steps of the mouse among
+its keys: `\<m:DX,DY>` moves it by counts, `\<m:+l>` and `\<m:-l>` press and let go of the
+left button (`r` and `m` are the others), and `\<m:wN>` turns the wheel N notches. Each step
+takes 20 ms, so each is a report of its own. `mousetest` at the prompt prints a line when
+something changes, `x 170 y 115  L--  wheel 0  reports 2` after `\<m:10,-5>\<m:+l>`
+(*measured*), and `mousetest -p` shows a pointer that draws while the left button is held.
 
 ### Serial port A is yours: `/dev/ttya`
 
@@ -1742,6 +1845,8 @@ so a file of samples can stream straight into it (`sdk/examples/sdplay.c` does t
 | 47 | `int sys_audio_rec_start(uint8_t *buf, uint32_t size, int loop)` | Record from the audio input into `buf`: recording is turned on and the line interrupt stores one sample a video line, an unsigned byte with 128 for silence, as the stream plays them. `loop` 0: it stops by itself when `size` bytes are stored. `loop` not 0: `buf` is a ring, and the program must take the samples out before they are overwritten. It returns when the first sample is due, a few lines later. End it with `sys_audio_rec(0)`. `E_INVAL` for a size of 0, while an audio stream is open or while an audio callback is installed; `E_FAULT` if the buffer is not in the program's memory. The SDK's `audio_in_start` and `audio_in_stream` wrap it ([1.8](#recording)) |
 | 48 | `uint32_t sys_audio_rec_count(void)` | Samples stored since `sys_audio_rec_start` (it goes on past `size` for a ring: the newest is at (count - 1) modulo `size`). It stays readable after the recording is ended, until the next begins or the program ends |
 | 49 | `int sys_video_page_mode(int page)` | The video mode (`VIDEO_MODE_*`) the picture on a page was made for. Page 0, the console's: the mode in use. Page 1: the mode in use when a program last had it on show (noted by `sys_video_set_page(1)`, and by `sys_video_mode` while page 1 is on show; not by the BIOS's return to the monitor when a program ends or faults, nor by the monitor's `page` and `mode`); `VIDEO_MODE_320` until then. `E_INVAL` for another page |
+| 50 | `int sys_mouse(struct mouse *m)` | Everything the mouse on PS/2 port B has done since the last call, added up: `dx`, `dy` (counts, right and down positive), `wheel` (notches, toward the user positive), `buttons` now, `pressed` and `released` among what was taken, `tick`, `flags` (`MOUSE_WHEEL`, `MOUSE_OVERRUN`). Returns the number of reports in the sum (0: nothing new), `E_NODEV` if no mouse is answering, `E_FAULT`. ([The mouse](#the-mouse)) |
+| 51 | `int sys_mouse_next(struct mouse *m)` | The oldest report in the mouse's queue, by itself, in the same structure. 1, or 0 if none is waiting; `E_NODEV`, `E_FAULT`. The queue holds `MOUSE_QUEUE` (64); a full one adds new reports into its newest entry and marks it `MOUSE_OVERRUN`. |
 
 Any other number returns `E_NOSYS`. The constants and structures (`O_*`, `SEEK_*`, `ATTR_*`,
 `VIDEO_STD_NTSC`, `VIDEO_MODE_*`, `KEY_*`, `AUDIO_BUF_MAX`, `AUDIO_NBUF`, `JOY_*`, `PADDLE_FULL`, `PADDLE_A_VALID`,
@@ -2333,8 +2438,8 @@ level-4 hook is installed or an audio buffer is playing or queued. The handlers:
 
 | level | BIOS handler |
 |---|---|
-| 1 | clear VBLANK, `ticks++`, advance the clock; while paddles are measured, store the frame's paddle result and short the capacitors, or, if no line rose after the last short, note the counter/timer and release them ([2.11](#the-input-and-output-ports)); take a step of the answer to a keyboard's power-on code if one is owed ([2.9](#the-bios-decoder)); call the level-1 hook |
-| 2 | read INTSTAT and PS2DATA; on PS2ERR clear it and count an error; on wrong parity (bits 8..0 of PS2DATA) count an error; else, by `INTSTAT_PS2PORT`, decode a keyboard byte into the character and key-event queues or put a byte from the second port in its queue; call the level-2 hook |
+| 1 | clear VBLANK, `ticks++`, advance the clock; while paddles are measured, store the frame's paddle result and short the capacitors, or, if no line rose after the last short, note the counter/timer and release them ([2.11](#the-input-and-output-ports)); take a step of the answer to a keyboard's power-on code if one is owed ([2.9](#the-bios-decoder)), and a step of starting a mouse ([2.9](#the-second-port-the-mouse)); call the level-1 hook |
+| 2 | read INTSTAT and PS2DATA; on PS2ERR clear it and count an error; on wrong parity (bits 8..0 of PS2DATA) count an error; else, by `INTSTAT_PS2PORT`, decode a keyboard byte into the character and key-event queues or give a byte from the second port to the mouse driver, which queues a report when one is complete; call the level-2 hook |
 | 3 | read the DUART ISR; if RXRDYA, pop RBA into the 512-byte serial ring while SRA.RXRDY (counting overruns, clearing OE); if IPC (enabled only while paddles are measured), read IPCR, which clears it, and the counter/timer; after a short, a rising line means the discharge has been seen, and the handler notes the count and releases the capacitors; after the release, it records the paddle whose line fell; call the level-3 hook. The ring is what `sys_serial_getc` and `/dev/ttya` read; it fills whether or not a program reads it |
 | 4 | `irq_hsync.S`, assembler, two handlers. `irq_hsync_fast` (no callback, no level-4 hook): clear HSYNC, write the next sample of the playing stream buffer to AUDIO; at the end of a buffer release it and take the next queued one, or, with none queued, clear `INTEN_HSYNC` (through `inten_shadow`), writing the idle level 0x80 first if the stream was closed with `sys_audio_last`. `irq_hsync_slow`: clear HSYNC, call the audio callback if one is installed, otherwise run the same stream step in C (leaving the interrupt on while a hook is installed), then call the level-4 hook |
 | 7 | through the exception path: print registers, enter the monitor |
@@ -2371,7 +2476,7 @@ I/O and waits.
    acknowledge the source yourself, preserve every register, end with `rte`, keep the enable
    bit set, and put the old vector back before the program exits. Replacing level 1 stops
    `sys_ticks`, `sys_wait_vblank`, `sys_sleep_ms` and the paddle measurement (chain to the old
-   handler or count ticks yourself); replacing level 2 starves the BIOS's keyboard queues and
+   handler or count ticks yourself, and the BIOS no longer starts a mouse); replacing level 2 starves the BIOS's keyboard queues and the mouse's, and
    level 3 its serial ring (`sys_serial_getc`, `/dev/ttya`) and the paddles, and at level 3
    your handler must drain the receiver (or clear RXRDYA from IMR), and read IPCR while paddles
    are measured, or the level-sensitive DUART request never goes away.
@@ -2810,15 +2915,59 @@ some keyboards (the one this board was built around is one) repeat `AA` and send
 the host has spoken. Otherwise it relies on the keyboard's power-on defaults (scan code set 2,
 typematic on), and the keyboard's LEDs stay off.
 
-### The second port
+### The second port: the mouse
 
 There are two PS/2 ports, A for the keyboard and B for a mouse, and one receiver. A byte
 from either raises the same interrupt; `INTSTAT_PS2PORT`, read before PS2DATA, says which
 port it came from. While the byte waits both ports' clocks are held, and a device that was
 in the middle of its own byte gives it up and sends it again afterwards. The BIOS decodes
-port A's bytes as keys and puts port B's bytes, as they are, in a small queue: there is no
-mouse driver and no system call for it yet, and a PS/2 mouse says nothing until it has been
-sent the enable command (`F4`).
+port A's bytes as keys and gives port B's to its mouse driver, `fw/mouse.c`.
+
+**Starting a mouse.** A PS/2 mouse says nothing until the host has enabled it. The driver
+is stepped from the VBLANK interrupt, a byte a frame, each acknowledged by the mouse with
+`FA`:
+
+| sent | |
+|---|---|
+| `FF` | reset. The mouse answers `FA`, tests itself for about half a second, then sends `AA 00` |
+| `F3 C8`, `F3 64`, `F3 50` | sample rates 200, 100 and 80 in a row, which is how a host asks a wheel mouse to turn its wheel on; a mouse without one takes them as three rates |
+| `F2` | identify: `03` from a mouse whose wheel is now on, whose reports are four bytes from here; `00` from one without |
+| `F3 3C` | 60 reports a second (`MOUSE_RATE`) |
+| `F4` | start reporting |
+
+This begins 30 frames after the BIOS starts. It also begins, from the first `F3`, whenever
+`AA 00` arrives unasked, which is what a mouse sends when it gets power: a mouse plugged in
+later comes up by itself. With nothing in the socket nobody clocks the reset in; the sender
+gives up after 15 ms with interrupts masked, the reset is tried once more a frame later,
+and that is all an empty socket costs. `info` says what was found and `info hw` counts the
+starts, the failed sends, the reports, and the times the driver lost and found its place.
+
+**A report** is three bytes, or four with a wheel:
+
+| byte | |
+|---|---|
+| 0 | bit 0 left, bit 1 right, bit 2 middle button; bit 3 always 1; bit 4 the sign of X, bit 5 the sign of Y; bits 6 and 7 X and Y overflow |
+| 1 | X: the low eight bits of a nine-bit count, right positive |
+| 2 | Y, likewise. Away from the user is positive, so the driver negates it: `dy` is positive down the screen |
+| 3 | the wheel, a signed byte, toward the user positive |
+
+Nothing marks the first byte of a report but bit 3, so the driver counts bytes, and three
+rules put the count right when it has gone wrong. A first byte without bit 3 is refused. A
+report whose bytes are three frames apart is begun again. And after a byte that arrived
+with a bad parity or stop bit, or was refused, everything is dropped until the mouse has
+been silent for two frames, so that the tail of a broken report is never taken for the head
+of the next: a damaged byte costs the report it was in and whatever follows until the mouse
+next pauses. `--mouse-bad-parity N` in the emulator damages the mouse's Nth byte to show it.
+
+**Not known.** No real mouse has been on this port: revision 2 is not built, and rev C3 has
+one port. Two things want trying on the board. CPLD2 holds a port's clock low from the stop
+bit until the byte is read, and whether every mouse takes a clock still low at the end of
+the stop bit as a byte delivered is not known (the same question as for keyboards). And the
+wheel's sign is the convention as remembered, not one read from a mouse.
+
+To read the mouse yourself, take the level-2 interrupt as for the keyboard (below) and look
+at `INTSTAT_PS2PORT`: with vector 26 replaced the BIOS's queue stays empty, and its driver
+still starts the mouse from the VBLANK interrupt.
 
 ### Owning the keyboard
 
@@ -2844,17 +2993,24 @@ pulse until the sender reads PS2DATA; a routine that waits for it to rise waits 
 level-2 interrupt has to be kept away for the length of the frame, or the BIOS would read
 that byte itself.
 
-The BIOS's sender is `kbd_send` in `fw/kbd.c`, and it is the tested form of all this (the
+The BIOS's sender is `ps2_send` in `fw/kbd.c` (`kbd_send` is that, to port A), and it is the tested form of all this (the
 emulator's keyboard takes bytes from the host, and the glue logic's testbench runs the same
 sequence against CPLD2). It holds the clock low for 350 us, not 100, so that the receiver's
 watchdog has dropped any frame the keyboard was in the middle of; it masks all interrupts
 from the start bit to the read of PS2DATA, about 1.2 ms; it sets `GPIO_PS2INH` for the whole
 exchange, so that the mouse port stays quiet and the one receiver stays turned to the
-keyboard; and it changes GPIO only through the BIOS's shadow of that register. It is used for one purpose, the answer to `AA`, and is
-stepped from the VBLANK interrupt.
+keyboard; and it changes GPIO only through the BIOS's shadow of that register. To the
+keyboard it is used for one purpose, the answer to `AA`, and is stepped from the VBLANK
+interrupt.
+
+Sending to the mouse is the same with the ports changed over. `GPIO_PS2SEL` is set as well,
+so the two drive bits and the two INTSTAT bits are port B's and `GPIO_PS2INH` holds port A's
+clock. With port A's clock low the receiver stays turned to port A and sees nothing of the
+frame: there is no meaningless byte to read afterwards, and PS2DATA is left alone. A
+keyboard stopped in the middle of a byte by the hold sends it again.
 
 There is no system call for sending to the keyboard yet. A program that needs one (to light
-the keyboard's LEDs, or to set the typematic rate) has to copy `kbd_send` and must keep the
+the keyboard's LEDs, or to set the typematic rate) has to copy `ps2_send` and must keep the
 GPIO bits it does not own as the BIOS left them, which it cannot read back; this wants a
 system call before it is relied on. The commands a keyboard takes: `ED` then a byte with bit 0
 Scroll Lock, bit 1 Num Lock, bit 2 Caps Lock to set the LEDs; `F3` then a byte to set the
@@ -3680,7 +3836,7 @@ What depends on what, if you still want parts of the BIOS:
 | any system call | vector 47 intact, BIOS data 0x000400-0x007FFF intact, room on the supervisor stack |
 | files, raw blocks, `sys_exec` | the above; works with interrupts masked (the SD driver polls, and C:'s flash routine masks them anyway) |
 | console output | the above; page 0 is drawn on (the DUART is not touched) |
-| `sys_getchar`, `sys_pollchar`, `sys_key_event`, stdin | the level-2 BIOS handler (vector 26, `INTEN_PS2`, mask below 2) |
+| `sys_getchar`, `sys_pollchar`, `sys_key_event`, stdin, `sys_mouse`, `sys_mouse_next` | the level-2 BIOS handler (vector 26, `INTEN_PS2`, mask below 2) |
 | `sys_serial_getc`, reads of `/dev/ttya` | the level-3 BIOS handler (vector 27, `INTEN_DUART`, `IMR_RXRDYA`, mask below 3); a `/dev/ttya` read waits for ever otherwise |
 | `sys_serial_putc`, writes to `/dev/ttya` | channel A's transmitter as the BIOS set it up; works with interrupts masked (it polls) |
 | `sys_joystick` | nothing but the DUART's input port; works with interrupts masked |

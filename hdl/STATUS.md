@@ -169,10 +169,12 @@ board goes on the branch `rev-c3-bringup`.
    end of the stop bit. One that does not would send the byte again (doubled keys). The
    fallback is one flip-flop that starts the hold after the clock has risen. It could be
    tried on the rev C3 board, but only once the PS/2 fault on that board is found.
-3. **The second PS/2 port has no software.** The BIOS queues port B's bytes raw; there is
-   no mouse driver, no system call, and the emulator has no mouse. The hold that stops a
-   device which was not heard relies on that device giving its frame up and sending again,
-   which the protocol requires and no real mouse has been asked to do here.
+3. **The second PS/2 port has met no real mouse.** Its software exists as of 2026-11-30
+   (`fw/mouse.c`, `sys_mouse` and `sys_mouse_next`, a mouse in the emulator, `tests/mouse`),
+   and all of it has run only against the emulator's model and the testbench's. The hold
+   that stops a device which was not heard relies on that device giving its frame up and
+   sending again, which the protocol requires and no real mouse has been asked to do here;
+   and the hold after the stop bit (item 2) is as untried for mice as for keyboards.
 4. **The 68681 may hold DTACK for 100 ns after its select ends** and the 68000 allows
    110 ns after AS: 2.5 ns to spare by the worst figures.
 5. **CPLD2 is at 121 of 128** since the audio became a pulse (it was 126 and full). The

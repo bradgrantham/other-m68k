@@ -20,6 +20,7 @@ and the last section of this chapter describes that package.
 | `sdplay` | Plays a sound file from the SD card |
 | `record` | Records sound from the audio input to a file on the SD card |
 | `joytest` | Shows what the joystick and paddles are doing |
+| `mousetest` | Shows what the mouse is doing, and draws with it |
 | `term` | Turns the Griffin Jr. into a terminal on serial port A |
 | `abench` | Measures what sound costs the processor |
 | `sstv` | Sends a picture as sound, to a phone or a radio. On the card |
@@ -283,6 +284,49 @@ see all the time if no paddle is plugged in. The number at the end of the line c
 frames, so you can see how often readings arrive.
 
 The buttons on a pair of paddles show up as the left and right switches.
+
+## mousetest {ix="`mousetest`; mouse!testing; mouse!drawing with"}
+
+`mousetest` shows what the mouse is doing. Run it, move the mouse and press its buttons,
+and it prints a line each time something has changed, until you press a key:
+
+```{.screen session=mousetest}
+```
+
+`x` and `y` say where a pointer would be on a screen 320 across and 240 down, counted from
+the left edge and from the top, and they start in the middle. The three places after them
+stand for the left, middle and right buttons: a letter shows for a button that has been
+down since the line before, and a dash for one that has not. `wheel` counts the notches
+the wheel has turned, upward as you roll it toward you, and `reports` counts the messages
+the mouse has sent. Here the mouse went up and to the right, its left button was held
+while it came back down, and then the wheel was turned two notches.
+
+If no mouse is plugged in, `mousetest` says so and waits for one.
+
+Add `-p` and the program puts a pointer on the screen:
+
+```
+mousetest -p
+```
+
+![`mousetest -p`, after a little drawing. The square in the corner shows the color in use.](shots/mousedraw.png){width=62%}
+
+The arrow follows the mouse. Hold the left button down and it draws a line as it goes.
+The right button wipes the screen, and the wheel changes the color, as the middle button
+does on a mouse that has no wheel. Press any key to leave.
+
+::: curious
+[]{.ix t="mouse!how it is read; pointer"}**Where the pointer lives**
+
+The Griffin Jr. itself has no pointer. A mouse does not know where it is, only how far it
+has moved, and up to sixty times a second it sends a report of that with the state of its
+buttons. The BIOS keeps those reports in a queue, in the order they came, and a program
+collects them when it is ready. Adding them up into a position, and drawing an arrow
+there, is the program's job, which is why the arrow in one program need not look like the
+arrow in another. It is also why a line drawn with `mousetest -p` follows the path your
+hand took even if the program was busy for a moment: no report is thrown away until
+sixty-four are waiting.
+:::
 
 ::: curious
 []{.ix t="paddles!how they are read"}**Why the -j?**

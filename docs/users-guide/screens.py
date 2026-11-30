@@ -9,7 +9,9 @@ to the sessions by name, so a firmware or program change shows up in the guide a
 next build instead of leaving a stale listing behind.
 
 Session fields:
-  keys     text typed on the PS/2 keyboard (\\n = Enter); default none
+  keys     text typed on the PS/2 keyboard (\\n = Enter); default none. It is the emulator's
+           --type, so \\p waits half a second and \\<m:DX,DY>, \\<m:+l>, \\<m:-l> and \\<m:wN>
+           move the mouse, press and let go of a button and turn the wheel (emu/README.md)
   frames   how long to run, in video frames (60 per second); default 900
   delay    frames to wait before typing; default 350 (the power-on test takes ~250)
   sd       true: fit the guide's SD card (the files in card/) as drive D:

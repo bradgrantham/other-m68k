@@ -144,6 +144,18 @@ int bios_video_mode(int mode)
     return old;
 }
 
+int bios_mouse(struct mouse *m)
+{
+    if (!user_range_ok(m, sizeof *m)) return E_FAULT;
+    return mouse_take(m, 1);
+}
+
+int bios_mouse_next(struct mouse *m)
+{
+    if (!user_range_ok(m, sizeof *m)) return E_FAULT;
+    return mouse_take(m, 0);
+}
+
 int bios_video_page_mode(int page)
 {
     if (page == 0) return (int)video_mode;          /* the console's page */

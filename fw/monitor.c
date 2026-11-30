@@ -346,6 +346,8 @@ static void cmd_info(int argc, char **argv)
         kprintf("Serial A  SRA %02x, %u overruns\n", DUART_SRA, serial_rx_overruns);
         kprintf("PS/2      %u errors\n", ps2_errors);
         kprintf("Keyboard  answered %u, %u failed sends\n", kbd_bat_answered, kbd_send_failures);
+        kprintf("Mouse     started %u, %u failed sends\n", mouse_starts, mouse_send_failures);
+        kprintf("          %u reports, %u resyncs, %u overruns\n", mouse_reports, mouse_resyncs, mouse_overruns);
         kprintf("Flash C:  %u writes since start%s\n", flashdisk_programs, flashdisk_dirty() ? ", one waiting" : "");
         uint8_t lo, hi;                         /* 32 lines of the audio input: 128 is silence */
         if (audio_in_probe(&lo, &hi) == 0) {
@@ -373,6 +375,7 @@ static void cmd_info(int argc, char **argv)
     kprintf("Clock     %s\n", d);
     kprintf("Serial A  %u 8N1\n", (unsigned)SERIAL_BAUD);
     kprintf("Keyboard  %s\n", kbd_bat_answered ? "answered at power-on" : "no power-on code seen");
+    kprintf("Mouse     %s\n", !mouse_present() ? "none" : mouse_has_wheel() ? "with a wheel" : "no wheel");
 }
 
 static uint8_t blockbuf[SD_BLOCK_SIZE];

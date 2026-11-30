@@ -103,5 +103,6 @@ void user_launch(uint32_t entry, const char *argv0, const char *args)
     *--w = argv_addr;
     *--w = (uint32_t)argc;
     *--w = (uint32_t)(uintptr_t)user_exit_stub;
+    mouse_flush();                      /* a program sees nothing the mouse did before it started */
     run_user(entry, (uint32_t)(uintptr_t)w);
 }

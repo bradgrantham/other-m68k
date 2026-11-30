@@ -102,6 +102,8 @@ static const char *const emu_syscall_names[] = {
     "audio_rec_start",
     "audio_rec_count",
     "video_page_mode",
+    "mouse",
+    "mouse_next",
 };
 
 #endif

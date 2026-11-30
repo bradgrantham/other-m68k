@@ -136,15 +136,22 @@ static void build_maps(void)
     keymap_ready = 1;
 }
 
-/* ---- byte queue ------------------------------------------------------------- */
+/* ---- queue of what is typed ---------------------------------------------------- */
 
-/* Bytes waiting to go to the keyboard port.  A value of 0x100 + n is not a byte: it holds
- * the queue back for n tenths of a second (\\p in typed text). */
-static uint16_t *queue;
+/* What waits to go to the keyboard port, in the order it was typed.  The top four bits say
+ * what an entry is: a byte for the keyboard to send, or something from --type that is not a
+ * byte (a pause, or a step of the mouse, which is kept here so that it happens in its place
+ * among the keys). */
+#define Q_BYTE    0u
+#define Q_PAUSE   1u                    /* low bits: tenths of a second (\p is five) */
+#define Q_MOVE    2u                    /* bits 23..12 dx, 11..0 dy, each with 2048 added */
+#define Q_BUTTON  3u                    /* bit 8: down; bits 2..0: the button's mask */
+#define Q_WHEEL   4u                    /* low bits: notches, with 2048 added */
+#define Q(tag, v) (((uint32_t)(tag) << 28) | (uint32_t)(v))
+static uint32_t *queue;
 static size_t q_len, q_cap, q_head;
-static uint64_t next_deliver;
 
-static void push(uint16_t b)
+static void push(uint32_t b)
 {
     if (q_len == q_cap) {
         if (q_head) {
@@ -164,21 +171,31 @@ static void push(uint16_t b)
     queue[q_len++] = b;
 }
 
-/* ---- the keyboard as a device ---------------------------------------------------
+/* ---- a PS/2 device: the keyboard on port A, the mouse on port B ------------------
  *
  * Host-to-device frames.  The host asks to send by holding the clock low for at least
- * 100 us and then leaving the data line low with the clock released.  The keyboard
+ * 100 us and then leaving the data line low with the clock released.  The device
  * answers with eleven clock pulses (40 us low, 40 us high here).  It takes a bit from
  * the data line at each of the first ten rising edges (eight data bits, odd parity,
  * stop) and pulls the data line low itself during the eleventh pulse to acknowledge.
  * The lines are evaluated lazily: io.c calls ps2_host_lines() before every change the
  * host makes and ps2_dev_clk()/ps2_dev_dat() whenever the host looks, and each call
- * first plays the keyboard's edges that are due.
+ * first plays the device's edges that are due.
  *
- * CPLD2's receiver sees those clock pulses like any others.  It samples the data line
- * at each falling edge, a moment before the host changes it, so it shifts in the
- * host's bits one late; at the eleventh edge it sees the acknowledge where a stop bit
- * should be and sets PS2RDY with PS2ERR.  That is delivered here as it would happen.
+ * CPLD2's receiver sees those clock pulses like any others, if it is turned to that
+ * port: always for port A; for port B only when the host is not holding port A's clock
+ * (the BIOS does hold it, with GPIO.PS2INH, so a byte to the mouse is not heard).  It
+ * samples the data line at each falling edge, a moment before the host changes it, so
+ * it shifts in the host's bits one late; at the eleventh edge it sees the acknowledge
+ * where a stop bit should be and sets PS2RDY with PS2ERR.  That is delivered here as it
+ * would happen.
+ *
+ * Device-to-host bytes are not played edge by edge: a byte is handed to CPLD2 whole
+ * (io_ps2_deliver) when the device may send, which is when its clock is not held by the
+ * host or by CPLD2 (a byte waiting to be read holds both ports), no frame from the host
+ * is in progress, and a millisecond has passed since the last byte on either port, the
+ * time a frame takes.  On the board two devices that start together both run their
+ * clocks and the loser sends again; here the second one waits, which comes to the same.
  *
  * Every byte goes to CPLD2 with its parity bit (PS2DATA bit 8): the host checks parity. */
 #define BAT_DELAY   (CPU_CLOCK_HZ / 2)          /* self-test takes half a second */
@@ -187,21 +204,38 @@ static void push(uint16_t b)
 #define RTS_MIN     (CPU_CLOCK_HZ / 10000)      /* the request: clock low for 100 us */
 #define RTS_DELAY   (CPU_CLOCK_HZ / 2000)       /* clocking starts 0.5 ms after the request */
 
+struct dev {
+    const char *name;
+    int port;                           /* 0 = A, 1 = B */
+    uint64_t bat_due;                   /* when the next power-on code goes out; 0 = none */
+    uint64_t next_deliver;              /* nothing from this device before then */
+    uint8_t reply_q[16];
+    int reply_n;
+    int host_clk, host_dat;             /* the lines as the host's GPIO drives them, 1 = released */
+    uint64_t host_clk_low_since;
+    int dev_clk, dev_dat;               /* as the device drives them */
+    int rx_active, rx_event;            /* a host-to-device frame; event 2k = falling edge k, 2k+1 = rising */
+    int rx_heard;                       /* CPLD2's receiver is following this frame */
+    uint64_t rx_t0;
+    uint16_t rx_bits;                   /* what the device sampled */
+    uint16_t cpld_bits;                 /* what CPLD2's receiver sampled: data in bits 7..0, parity bit 8 */
+    void (*command)(uint64_t now, uint8_t b);
+    void (*bat)(struct dev *d, uint64_t now);
+};
+static void kbd_command(uint64_t now, uint8_t b);
+static void mouse_command(uint64_t now, uint8_t b);
+static void kbd_bat(struct dev *d, uint64_t now);
+static void mouse_bat(struct dev *d, uint64_t now);
+static struct dev kbd = { .name = "keyboard", .port = 0, .host_clk = 1, .host_dat = 1, .dev_clk = 1, .dev_dat = 1,
+                          .command = kbd_command, .bat = kbd_bat };
+static struct dev mouse = { .name = "mouse", .port = 1, .host_clk = 1, .host_dat = 1, .dev_clk = 1, .dev_dat = 1,
+                            .command = mouse_command, .bat = mouse_bat };
+static uint64_t wire_free;              /* the receiver is busy with a frame until then */
+
 static int powered;
-static uint64_t bat_due;                /* when the next 0xAA goes out; 0 = none */
-static int host_spoke;                  /* the host has sent a byte since power-on or a reset command */
+static int host_spoke;                  /* the host has sent the keyboard a byte since power-on or a reset command */
 static int scanning = 1;
 static uint8_t pending_cmd, leds;
-static uint8_t reply_q[8];
-static int reply_n;
-
-static int host_clk = 1, host_dat = 1;  /* the lines as the host's GPIO drives them, 1 = released */
-static uint64_t host_clk_low_since;
-static int dev_clk = 1, dev_dat = 1;    /* as the keyboard drives them */
-static int rx_active, rx_event;         /* a host-to-device frame; event 2k = falling edge k, 2k+1 = rising */
-static uint64_t rx_t0;
-static uint16_t rx_bits;                /* what the keyboard sampled */
-static uint16_t cpld_bits;              /* what CPLD2's receiver sampled: data in bits 7..0, parity bit 8 */
 
 /* A byte as a frame carries it: the odd parity bit in bit 8. */
 static uint16_t framed(uint8_t b)
@@ -212,129 +246,288 @@ static uint16_t framed(uint8_t b)
     return (uint16_t)(b | ((ones & 1) ? 0 : 0x100));
 }
 
-/* --ps2-bad-parity N: the Nth byte the keyboard sends goes out with its parity bit wrong. */
-static long sent_count;
-static uint16_t next_frame(uint8_t b)
+/* --ps2-bad-parity N: the Nth byte the keyboard sends goes out with its parity bit wrong;
+ * --mouse-bad-parity N: the same for the mouse. */
+static long sent_count[2];
+static uint16_t next_frame(struct dev *d, uint8_t b)
 {
     uint16_t f = framed(b);
-    if (++sent_count == opts.ps2_bad_parity)
+    if (++sent_count[d->port] == (d->port ? opts.mouse_bad_parity : opts.ps2_bad_parity))
         f ^= 0x100;
     return f;
 }
 
-static void reply(uint8_t b)
+static void reply(struct dev *d, uint8_t b)
 {
-    if (reply_n < (int)sizeof reply_q)
-        reply_q[reply_n++] = b;
+    if (d->reply_n < (int)sizeof d->reply_q)
+        d->reply_q[d->reply_n++] = b;
 }
 
-static void command(uint64_t now, uint8_t b)
+static void kbd_bat(struct dev *d, uint64_t now)
 {
+    if (d->reply_n == 0)
+        reply(d, 0xAA);
+    d->bat_due = host_spoke ? 0 : now + BAT_REPEAT;
+}
+
+static void kbd_command(uint64_t now, uint8_t b)
+{
+    struct dev *d = &kbd;
     host_spoke = 1;
-    bat_due = 0;                                        /* no more power-on codes once spoken to */
-    if (opts.io_trace)
-        fprintf(stderr, "m68k-emu: ps2: %10llu host -> keyboard %02X\n", (unsigned long long)now, b);
+    d->bat_due = 0;                                     /* no more power-on codes once spoken to */
     if (pending_cmd == 0xED || pending_cmd == 0xF3) {   /* the data byte of set LEDs / set typematic */
         if (pending_cmd == 0xED)
             leds = b;
         pending_cmd = 0;
-        reply(0xFA);
+        reply(d, 0xFA);
         return;
     }
     switch (b) {
     case 0xFF:                                          /* reset: acknowledge, then the self-test again */
         q_len = q_head = 0;
-        reply_n = 0;
+        d->reply_n = 0;
         leds = 0;
         scanning = 1;
         host_spoke = 0;
-        reply(0xFA);
-        bat_due = now + BAT_DELAY;
+        reply(d, 0xFA);
+        d->bat_due = now + BAT_DELAY;
         break;
-    case 0xF2: reply(0xFA); reply(0xAB); reply(0x83); break;    /* identify: an MF2 keyboard */
-    case 0xED: case 0xF3: pending_cmd = b; reply(0xFA); break;
-    case 0xF4: scanning = 1; reply(0xFA); break;
-    case 0xF5: scanning = 0; reply(0xFA); break;
-    case 0xEE: reply(0xEE); break;                              /* echo */
-    default:   reply(0xFE); break;                              /* not understood: send it again */
+    case 0xF2: reply(d, 0xFA); reply(d, 0xAB); reply(d, 0x83); break;   /* identify: an MF2 keyboard */
+    case 0xED: case 0xF3: pending_cmd = b; reply(d, 0xFA); break;
+    case 0xF4: scanning = 1; reply(d, 0xFA); break;
+    case 0xF5: scanning = 0; reply(d, 0xFA); break;
+    case 0xEE: reply(d, 0xEE); break;                           /* echo */
+    default:   reply(d, 0xFE); break;                           /* not understood: send it again */
     }
 }
 
-/* Play the keyboard's side up to `now`. */
-static void advance(uint64_t now)
+/* ---- the mouse -------------------------------------------------------------------
+ *
+ * A standard PS/2 mouse (--mouse plain) or one with a wheel (--mouse wheel, the default),
+ * which is a standard mouse until the host sets the sample rate to 200, 100 and 80 in a
+ * row; after that it answers "identify" with 3 and its reports have a fourth byte.
+ * --mouse none leaves the socket empty: the lines stay high and nothing clocks a byte in.
+ *
+ * It says 0xAA 0x00 half a second after power-on and after a reset command, and reports
+ * nothing until the host enables it (0xF4).  Then, at its sample rate and only when
+ * something has changed, it sends a report of what the host's mouse (or --type's \<m:..>
+ * steps) did since the last one.  A count that does not fit in a report (255 either way,
+ * 7 notches) is carried to the next, where a real mouse would set its overflow bit. */
+static struct {
+    int kind;                           /* 0 none, 1 plain, 2 wheel */
+    int reporting, rate, wheel_on;
+    uint8_t pending, rates[3];
+    int dx, dy, dz;                     /* not yet reported; dy as the screen has it, down positive */
+    uint8_t buttons, sent_buttons;
+    uint64_t next_report;
+    uint8_t out[4];
+    int out_n, out_i;
+} ms = { .kind = 2, .rate = 100 };
+
+static void mouse_defaults(void)
 {
-    if (bat_due && now >= bat_due) {
-        if (reply_n == 0)
-            reply(0xAA);
-        bat_due = host_spoke ? 0 : now + BAT_REPEAT;
+    ms.reporting = 0;
+    ms.rate = 100;
+    ms.pending = 0;
+    ms.dx = ms.dy = ms.dz = 0;
+    ms.out_n = ms.out_i = 0;
+    ms.sent_buttons = ms.buttons;
+}
+
+static void mouse_bat(struct dev *d, uint64_t now)
+{
+    (void)now;
+    reply(d, 0xAA);
+    reply(d, 0x00);
+    d->bat_due = 0;
+}
+
+static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
+
+/* Build a report from what has gathered. */
+static void mouse_packet(void)
+{
+    int dx = clampi(ms.dx, -255, 255), dy = clampi(-ms.dy, -255, 255), dz = clampi(ms.dz, -8, 7);
+    ms.dx -= dx;
+    ms.dy += dy;
+    ms.dz -= dz;
+    ms.sent_buttons = ms.buttons;
+    ms.out[0] = (uint8_t)(0x08 | ms.buttons | (dx < 0 ? 0x10 : 0) | (dy < 0 ? 0x20 : 0));
+    ms.out[1] = (uint8_t)dx;
+    ms.out[2] = (uint8_t)dy;
+    ms.out[3] = (uint8_t)dz;
+    ms.out_n = ms.wheel_on ? 4 : 3;
+    ms.out_i = 0;
+}
+
+static void mouse_command(uint64_t now, uint8_t b)
+{
+    struct dev *d = &mouse;
+    ms.out_n = ms.out_i = 0;                            /* a command cuts a report short */
+    if (ms.pending) {
+        if (ms.pending == 0xF3) {
+            ms.rates[0] = ms.rates[1]; ms.rates[1] = ms.rates[2]; ms.rates[2] = b;
+            ms.rate = b ? b : 100;
+            if (ms.kind == 2 && ms.rates[0] == 200 && ms.rates[1] == 100 && ms.rates[2] == 80)
+                ms.wheel_on = 1;
+        }
+        ms.pending = 0;
+        reply(d, 0xFA);
+        return;
     }
-    while (rx_active) {
-        int k = rx_event >> 1;
-        uint64_t t = rx_t0 + (uint64_t)k * 2 * CLK_HALF + ((rx_event & 1) ? CLK_HALF : 0);
+    switch (b) {
+    case 0xFF:                                          /* reset: acknowledge, the self-test, then 0xAA 0x00 */
+        d->reply_n = 0;
+        mouse_defaults();
+        ms.wheel_on = 0;
+        memset(ms.rates, 0, sizeof ms.rates);
+        reply(d, 0xFA);
+        d->bat_due = now + BAT_DELAY;
+        break;
+    case 0xF2: reply(d, 0xFA); reply(d, ms.wheel_on ? 0x03 : 0x00); break;
+    case 0xF3: case 0xE8: ms.pending = b; reply(d, 0xFA); break;    /* sample rate, resolution: a byte follows */
+    case 0xF4: mouse_defaults(); ms.reporting = 1; ms.next_report = now; reply(d, 0xFA); break;
+    case 0xF5: ms.reporting = 0; reply(d, 0xFA); break;
+    case 0xF6: mouse_defaults(); reply(d, 0xFA); break;
+    case 0xE6: case 0xE7: case 0xEA: reply(d, 0xFA); break;         /* scaling 1:1, 2:1, stream mode */
+    case 0xE9:                                                      /* status: flags, resolution, rate */
+        reply(d, 0xFA);
+        reply(d, (uint8_t)((ms.reporting ? 0x20 : 0) | ((ms.buttons & 1) << 2) | (ms.buttons & 2) | ((ms.buttons & 4) >> 2)));
+        reply(d, 0x02);
+        reply(d, (uint8_t)ms.rate);
+        break;
+    case 0xEB:                                                      /* read data: one report now */
+        reply(d, 0xFA);
+        mouse_packet();
+        for (int i = 0; i < ms.out_n; i++)
+            reply(d, ms.out[i]);
+        ms.out_n = 0;
+        break;
+    default: reply(d, 0xFE); break;
+    }
+}
+
+void ps2_mouse_kind(int kind)
+{
+    ms.kind = kind;
+}
+
+int ps2_mouse_present(void)
+{
+    return ms.kind != 0;
+}
+
+void ps2_mouse_move(int dx, int dy)
+{
+    if (!ms.reporting)
+        return;
+    ms.dx += dx;
+    ms.dy += dy;
+}
+
+void ps2_mouse_button(int mask, int down)
+{
+    ms.buttons = (uint8_t)(down ? ms.buttons | mask : ms.buttons & ~mask);
+}
+
+void ps2_mouse_wheel(int notches)
+{
+    if (ms.reporting && ms.wheel_on)
+        ms.dz += notches;
+}
+
+/* ---- both devices ---------------------------------------------------------------- */
+
+/* Play a device's side up to `now`. */
+static void advance(struct dev *d, uint64_t now)
+{
+    if (d->bat_due && now >= d->bat_due)
+        d->bat(d, now);
+    while (d->rx_active) {
+        int k = d->rx_event >> 1;
+        uint64_t t = d->rx_t0 + (uint64_t)k * 2 * CLK_HALF + ((d->rx_event & 1) ? CLK_HALF : 0);
         if (t > now)
             break;
-        int line = host_dat & dev_dat;
-        if (!(rx_event & 1)) {                          /* falling edge k */
-            dev_clk = 0;
+        int line = d->host_dat & d->dev_dat;
+        if (!(d->rx_event & 1)) {                       /* falling edge k */
+            d->dev_clk = 0;
+            if (k == 0)
+                d->rx_heard = io_ps2_receiver_hears(d->port);
             if (k >= 1 && k <= 9)
-                cpld_bits |= (uint16_t)(line << (k - 1));
-            if (k == 10)                                /* CPLD2: the stop edge; it is never a 1 here */
-                io_ps2_deliver(cpld_bits, !line);
+                d->cpld_bits |= (uint16_t)(line << (k - 1));
+            if (k == 10 && d->rx_heard)                 /* CPLD2: the stop edge; it is never a 1 here */
+                io_ps2_deliver(d->port, d->cpld_bits, !line);
         } else {                                        /* rising edge k */
-            dev_clk = 1;
+            d->dev_clk = 1;
             if (k <= 9)
-                rx_bits |= (uint16_t)(line << k);
+                d->rx_bits |= (uint16_t)(line << k);
             if (k == 9)
-                dev_dat = 0;                            /* the acknowledge, through the eleventh pulse */
+                d->dev_dat = 0;                         /* the acknowledge, through the eleventh pulse */
             if (k == 10) {
                 int par = 0;
                 for (int i = 0; i < 9; i++)
-                    par ^= (rx_bits >> i) & 1;
-                dev_dat = 1;
-                rx_active = 0;
-                next_deliver = t + BYTE_INTERVAL;
-                if (par && (rx_bits & 0x200))
-                    command(t, (uint8_t)rx_bits);
-                else
-                    reply(0xFE);
+                    par ^= (d->rx_bits >> i) & 1;
+                d->dev_dat = 1;
+                d->rx_active = 0;
+                d->next_deliver = t + BYTE_INTERVAL;
+                if (par && (d->rx_bits & 0x200)) {
+                    if (opts.io_trace)
+                        fprintf(stderr, "m68k-emu: ps2: %10llu host -> %s %02X\n", (unsigned long long)t, d->name, (uint8_t)d->rx_bits);
+                    d->command(t, (uint8_t)d->rx_bits);
+                } else
+                    reply(d, 0xFE);
             }
         }
-        rx_event++;
+        d->rx_event++;
     }
 }
 
-void ps2_host_lines(uint64_t now, int clk_released, int dat_released)
+static struct dev *dev_of(int port)
 {
-    advance(now);                                       /* edges before this change saw the old levels */
-    if (host_clk && !clk_released) {
-        host_clk_low_since = now;
-        if (rx_active) {                                /* the host stopped the frame */
-            rx_active = 0;
-            dev_clk = dev_dat = 1;
+    return port ? &mouse : &kbd;
+}
+
+void ps2_host_lines(int port, uint64_t now, int clk_released, int dat_released)
+{
+    struct dev *d = dev_of(port);
+    if (port && !ms.kind)                               /* an empty socket */
+        return;
+    advance(d, now);                                    /* edges before this change saw the old levels */
+    if (d->host_clk && !clk_released) {
+        d->host_clk_low_since = now;
+        if (d->rx_active) {                             /* the host stopped the frame */
+            d->rx_active = 0;
+            d->dev_clk = d->dev_dat = 1;
         }
     }
-    int was_request = host_clk && !host_dat;
-    int long_enough = host_clk || now - host_clk_low_since >= RTS_MIN;
-    host_clk = clk_released;
-    host_dat = dat_released;
-    if (!rx_active && host_clk && !host_dat && !was_request && long_enough) {
-        rx_active = 1;
-        rx_event = 0;
-        rx_t0 = now + RTS_DELAY;
-        rx_bits = cpld_bits = 0;
+    int was_request = d->host_clk && !d->host_dat;
+    int long_enough = d->host_clk || now - d->host_clk_low_since >= RTS_MIN;
+    d->host_clk = clk_released;
+    d->host_dat = dat_released;
+    if (!d->rx_active && d->host_clk && !d->host_dat && !was_request && long_enough) {
+        d->rx_active = 1;
+        d->rx_event = 0;
+        d->rx_t0 = now + RTS_DELAY;
+        d->rx_bits = d->cpld_bits = 0;
     }
 }
 
-int ps2_dev_clk(uint64_t now)
+int ps2_dev_clk(int port, uint64_t now)
 {
-    advance(now);
-    return dev_clk;
+    struct dev *d = dev_of(port);
+    if (port && !ms.kind)
+        return 1;
+    advance(d, now);
+    return d->dev_clk;
 }
 
-int ps2_dev_dat(uint64_t now)
+int ps2_dev_dat(int port, uint64_t now)
 {
-    advance(now);
-    return dev_dat;
+    struct dev *d = dev_of(port);
+    if (port && !ms.kind)
+        return 1;
+    advance(d, now);
+    return d->dev_dat;
 }
 
 static void push_key(struct key k, int down)
@@ -348,20 +541,30 @@ static void push_key(struct key k, int down)
     push(k.code);
 }
 
+static void dev_reset(struct dev *d)
+{
+    d->next_deliver = 0;
+    d->host_clk = d->host_dat = d->dev_clk = d->dev_dat = 1;
+    d->rx_active = 0;
+}
+
 void ps2_reset(void)
 {
     if (!keymap_ready)
         build_maps();
     q_len = q_head = 0;
-    next_deliver = 0;
-    /* The reset button does not take the keyboard's power away: only the first call is a
-     * power-on, with its self-test.  A frame the host was sending is forgotten. */
+    wire_free = 0;
+    /* The reset button does not take the devices' power away: only the first call is a
+     * power-on, with its self-test.  A frame the host was sending is forgotten, and a
+     * mouse that was reporting goes on reporting. */
     if (!powered) {
         powered = 1;
-        bat_due = BAT_DELAY;
+        kbd.bat_due = BAT_DELAY;
+        if (ms.kind)
+            mouse.bat_due = BAT_DELAY;
     }
-    host_clk = host_dat = dev_clk = dev_dat = 1;
-    rx_active = 0;
+    dev_reset(&kbd);
+    dev_reset(&mouse);
 }
 
 void ps2_key(int sdl_scancode, int down)
@@ -381,19 +584,54 @@ void ps2_key(int sdl_scancode, int down)
     push_key(k, down);
 }
 
+/* May this device hand CPLD2 a byte now?  Not during a frame from the host, while the host
+ * holds its clock low, while CPLD2 holds it because the last byte (from either port) has
+ * not been read, or while the receiver is still busy with the frame before. */
+static int may_send(struct dev *d, uint64_t now)
+{
+    return !d->rx_active && d->host_clk && now >= d->next_deliver && now >= wire_free && !io_ps2_ready();
+}
+
+static void deliver(struct dev *d, uint64_t now, uint8_t b)
+{
+    if (opts.io_trace)
+        fprintf(stderr, "m68k-emu: ps2: %10llu %s -> host %02X\n", (unsigned long long)now, d->name, b);
+    io_ps2_deliver(d->port, next_frame(d, b), 0);
+    d->next_deliver = wire_free = now + BYTE_INTERVAL;
+}
+
+static void mouse_tick(uint64_t now)
+{
+    struct dev *d = &mouse;
+    advance(d, now);
+    if (ms.reporting && !ms.out_n && !d->reply_n && now >= ms.next_report
+        && (ms.dx || ms.dy || ms.dz || ms.buttons != ms.sent_buttons)) {
+        mouse_packet();
+        ms.next_report = now + CPU_CLOCK_HZ / (unsigned)ms.rate;
+    }
+    if (!may_send(d, now))
+        return;
+    if (d->reply_n) {                                   /* answers go before reports */
+        deliver(d, now, d->reply_q[0]);
+        memmove(d->reply_q, d->reply_q + 1, (size_t)--d->reply_n);
+    } else if (ms.out_n) {
+        deliver(d, now, ms.out[ms.out_i++]);
+        if (ms.out_i == ms.out_n)
+            ms.out_n = ms.out_i = 0;
+    }
+}
+
 void ps2_tick(uint64_t now)
 {
-    advance(now);
-    /* nothing goes to the host during a frame from it, while it holds the clock low, or
-     * while CPLD2 holds it because the last byte has not been read */
-    if (rx_active || !host_clk || now < next_deliver || io_ps2_ready())
+    struct dev *d = &kbd;
+    if (ms.kind)
+        mouse_tick(now);
+    advance(d, now);
+    if (!may_send(d, now))
         return;
-    if (reply_n) {                                      /* answers go before keys */
-        if (opts.io_trace)
-            fprintf(stderr, "m68k-emu: ps2: %10llu keyboard -> host %02X\n", (unsigned long long)now, reply_q[0]);
-        io_ps2_deliver(next_frame(reply_q[0]), 0);
-        memmove(reply_q, reply_q + 1, (size_t)--reply_n);
-        next_deliver = now + BYTE_INTERVAL;
+    if (d->reply_n) {                                   /* answers go before keys */
+        deliver(d, now, d->reply_q[0]);
+        memmove(d->reply_q, d->reply_q + 1, (size_t)--d->reply_n);
         return;
     }
     if (q_head == q_len) {
@@ -402,12 +640,54 @@ void ps2_tick(uint64_t now)
     }
     if (!host_spoke)                                    /* this keyboard sends no keys until then */
         return;
-    if (queue[q_head] & 0x100) {
-        next_deliver = now + (uint64_t)(queue[q_head++] & 0xFF) * (CPU_CLOCK_HZ / 10);
+    uint32_t e = queue[q_head++], v = e & 0x0FFFFFFF;
+    switch (e >> 28) {
+    case Q_PAUSE:
+        d->next_deliver = now + (uint64_t)v * (CPU_CLOCK_HZ / 10);
+        return;
+    case Q_MOVE:
+        ps2_mouse_move((int)(v >> 12) - 2048, (int)(v & 0xFFF) - 2048);
+        break;
+    case Q_BUTTON:
+        ps2_mouse_button((int)(v & 7), (v & 0x100) != 0);
+        break;
+    case Q_WHEEL:
+        ps2_mouse_wheel((int)v - 2048);
+        break;
+    default:
+        deliver(d, now, (uint8_t)v);
         return;
     }
-    io_ps2_deliver(next_frame((uint8_t)queue[q_head++]), 0);
-    next_deliver = now + BYTE_INTERVAL;
+    d->next_deliver = now + CPU_CLOCK_HZ / 50;          /* a step of the mouse: 20 ms, so each is a report of its own */
+}
+
+/* \<m:...> in typed text: a step of the mouse, taken when the keys before it have gone.
+ *   \<m:DX,DY>   move by counts (right and down positive; up to 2047 either way)
+ *   \<m:+l> \<m:-l>   press and let go of a button: l, r or m
+ *   \<m:wN>      turn the wheel N notches (toward the user positive)
+ * Each takes 20 ms.  1 if `spec` (what is between the colon and the >) was understood. */
+static int type_mouse(const char *spec, size_t n)
+{
+    char buf[32];
+    int a, b;
+    if (n >= sizeof buf)
+        return 0;
+    memcpy(buf, spec, n);
+    buf[n] = 0;
+    if ((buf[0] == '+' || buf[0] == '-') && buf[1] && !buf[2] && strchr("lrm", buf[1])) {
+        int mask = buf[1] == 'l' ? 1 : buf[1] == 'r' ? 2 : 4;
+        push(Q(Q_BUTTON, (buf[0] == '+' ? 0x100 : 0) | mask));
+        return 1;
+    }
+    if (buf[0] == 'w' && sscanf(buf + 1, "%d", &a) == 1 && a > -2048 && a < 2048) {
+        push(Q(Q_WHEEL, a + 2048));
+        return 1;
+    }
+    if (sscanf(buf, "%d,%d", &a, &b) == 2 && a > -2048 && a < 2048 && b > -2048 && b < 2048) {
+        push(Q(Q_MOVE, ((uint32_t)(a + 2048) << 12) | (uint32_t)(b + 2048)));
+        return 1;
+    }
+    return 0;
 }
 
 /* \<name> in typed text: a key that has no character.  The name may start with C- and/or
@@ -446,6 +726,12 @@ void ps2_type_text(const char *text)
         if (c == '\\' && p[1] == '<') {
             const char *q = p + 2, *end = strchr(q, '>');
             int ctrl = 0, sh = 0, found = 0;
+            if (end && q[0] == 'm' && q[1] == ':') {
+                if (!type_mouse(q + 2, (size_t)(end - q - 2)))
+                    fprintf(stderr, "m68k-emu: --type: not a mouse step: \\<%.*s>\n", (int)(end - (p + 2)), p + 2);
+                p = end;
+                continue;
+            }
             if (end) {
                 for (;;) {
                     if (q[0] == 'C' && q[1] == '-') { ctrl = 1; q += 2; }
@@ -463,7 +749,7 @@ void ps2_type_text(const char *text)
             }
         }
         if (c == '\\' && p[1] == 'p') {           /* pause: let the program catch up */
-            push(0x100 + 5);
+            push(Q(Q_PAUSE, 5));
             p++;
             continue;
         }

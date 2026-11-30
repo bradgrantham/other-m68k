@@ -406,6 +406,7 @@ int main(int argc, char **argv)
     test_hexdump();
     test_sd();
     test_audio();
+    test_mouse();
     test_elf(argc > 2 ? argv[2] : 0);
     test_clock();
     test_joy();

@@ -298,7 +298,8 @@ fitter budget (section 7) does not allow them. SDIO reads back the six card line
   began a frame meanwhile is stopped before its eleventh clock and, by the protocol's rule,
   sends the byte again. For the host's side GPIO.PS2SEL chooses the port that GPIO.PS2CLK
   and PS2DAT drive and that INTSTAT.PS2CLK and PS2DAT show, and GPIO.PS2INH holds the other
-  port's clock low. The BIOS queues port B's bytes raw; there is no mouse driver yet.
+  port's clock low. The BIOS starts a mouse on port B and queues its reports for
+  `sys_mouse` and `sys_mouse_next` (`fw/mouse.c`).
 * **PS/2, host to keyboard**: there is no transmitter. Software drives the two open-drain
   lines through GPIO.PS2CLK/PS2DAT (with PS2SEL choosing the port and PS2INH keeping the
   other one quiet) and watches them in INTSTAT: clock low for at least

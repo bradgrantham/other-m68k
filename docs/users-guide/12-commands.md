@@ -51,7 +51,7 @@ In a script, a line that begins with `#` or `;`, or with the word `rem`, is a re
 | Command | What it does |
 |----------|--------------------|
 | `help [WORD]` | Lists the commands in groups. With the name of a group it lists that group, a line for each command; with a command it explains that one. `?` does the same |
-| `info [hw]` | Prints the BIOS version, the check on the ROM, the memory, the drives, the screen and its margins, the clock, the serial port and the keyboard. `info hw` prints registers and counters instead |
+| `info [hw]` | Prints the BIOS version, the check on the ROM, the memory, the drives, the screen and its margins, the clock, the serial port, the keyboard and the mouse. `info hw` prints registers and counters instead |
 | `cls` | Clears the screen |
 | `beep` | Plays a short tone |
 | `led N` | Sets the green lights: 0 for neither, 1 for LED0, 2 for LED1, 3 for both |

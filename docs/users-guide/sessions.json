@@ -167,6 +167,18 @@
   "frames": 420,
   "start": "C:/> joytest"
  },
+ "mousetest": {
+  "keys": "mousetest\n\\p\\<m:40,-25>\\p\\<m:+l>\\p\\<m:60,30>\\p\\<m:-l>\\p\\<m:w2>\\p",
+  "frames": 800,
+  "start": "C:/> mousetest",
+  "expect": "wheel 2  reports 5"
+ },
+ "mousedraw": {
+  "note": "The mouse is moved by the \\<m:..> steps of the emulator's --type: a zigzag with the left button held, two notches of the wheel for another color, a ring, and the arrow moved clear.",
+  "keys": "mousetest -p\n\\p\\<m:-110,-40>\\<m:+l>\\<m:20,30>\\<m:20,-30>\\<m:20,30>\\<m:20,-30>\\<m:20,30>\\<m:20,-30>\\<m:-l>\\<m:w2>\\<m:80,50>\\<m:+l>\\<m:-1,9>\\<m:-5,9>\\<m:-6,7>\\<m:-9,6>\\<m:-10,4>\\<m:-11,1>\\<m:-11,-1>\\<m:-10,-4>\\<m:-9,-6>\\<m:-6,-7>\\<m:-5,-9>\\<m:-1,-9>\\<m:1,-9>\\<m:5,-9>\\<m:6,-7>\\<m:9,-6>\\<m:10,-4>\\<m:11,-1>\\<m:11,1>\\<m:10,4>\\<m:9,6>\\<m:6,7>\\<m:5,9>\\<m:1,9>\\<m:-l>\\<m:-70,45>",
+  "shot": true,
+  "frames": 800
+ },
  "term": {
   "keys": "term\nhello from the Griffin\n",
   "serial": "hello from the other computer\n",

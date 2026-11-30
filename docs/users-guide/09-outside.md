@@ -72,6 +72,20 @@ a press.
 Use `joytest` from chapter 4 to check a controller, and `JOY` and `PADDLE` from chapter 6
 to use one in a program.
 
+## The mouse port {ix="mouse; mouse port; PS/2!mouse"}
+
+The second PS/2 socket takes a mouse with the round six-pin plug. The Griffin Jr. looks
+for one about a second after it starts, and the last line of `info` says what it found:
+`with a wheel`, `no wheel`, or `none`. A mouse plugged in later is found too, though the
+caution in chapter 1 about plugging PS/2 devices in with the power on still holds.
+
+A mouse with a plain PS/2 plug works. So do many USB mice that were sold with a small
+green adapter from USB to PS/2, because those mice were built to speak both ways. A USB
+mouse that came without one usually speaks USB only, and an adapter will not help it.
+
+The mouse does nothing at the prompt or in the editor. Programs read it:
+`mousetest` from chapter 4 shows what it sends, and draws with it.
+
 ## The serial ports {ix="serial ports; FTDI cable; baud; serial ports!settings"}
 
 A serial port sends text and data down a wire one bit at a time. It is the oldest and

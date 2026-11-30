@@ -13,7 +13,7 @@ run in the emulator and have run on no board. (Rev C3, the board that was built,
 tag `rev-c3`.) `docs/programmers-guide.md` is the full account; this file is the map.
 
 ```
-make -C sdk      # build/libsys.a, build/crt0.o, build/{hello,plasma,demo,ls,cat,fstest,bmpview,tune,abench,sdplay,term,joytest,sstv,ctors,edit,record,gfxbench,gfxtest}.elf + .srec
+make -C sdk      # build/libsys.a, build/crt0.o, build/{hello,plasma,demo,ls,cat,fstest,bmpview,tune,abench,sdplay,term,joytest,mousetest,sstv,ctors,edit,record,gfxbench,gfxtest}.elf + .srec
 make -C sdk test # the graphics library checked on the PC (test/gfx_test.c)
 ```
 
@@ -60,6 +60,7 @@ serial upload path.
 | `examples/record.c` | records the audio input to a WAV file on the card: `record [--rate 7850\|15700] [--time SECONDS] FILE.WAV`; 7,850 samples a second unless told otherwise (every other sample kept, after a seven-tap half-band filter), until a key or the time given; a ring of 64 KB filled by the BIOS and emptied a card block at a time, a level bar with a `too loud` mark, and a count of samples lost if the card was ever too slow; refuses drive C: (a flash write masks interrupts) |
 | `examples/sdplay.c` | streams a sound file from a drive: `sdplay FILE.WAV` plays a WAV of 8-bit mono samples at 15,700 or 7,850 a second, as its header says (what `record` writes); `sdplay FILE.PCM` plays unsigned 8-bit PCM with no header at the line rate (15,700 Hz), read straight into the BIOS's buffers; `sdplay -half FILE.PCM` plays 8-bit PCM at half the line rate (7,850 Hz), each sample for two lines (`-pcm` is accepted and does nothing); reports the elapsed time against the ideal and the share of time spent blocked in `sys_audio_next` (the CPU left over): 80 % at the full rate from the card, 76 % at half, in the emulator |
 | `examples/joytest.c` | shows the Atari port live: the joystick mask every frame and, unless started with `-j`, the two paddle positions and their valid bits (`sys_joystick`, `sys_paddles`); any key quits; `joytest` at the prompt (in the emulator: `--joy up,fire --paddle 300,700`) |
+| `examples/mousetest.c` | shows the mouse on PS/2 port B: `mousetest` prints a line whenever something changes (where a pointer kept by the program would be, the buttons, the wheel, the reports so far), from the sum `sys_mouse` gives once a frame; `mousetest -p` puts a pointer on the screen (a sprite of the graphics library) and takes the reports one at a time with `sys_mouse_next`: the left button draws along the path the mouse took, the right one wipes the screen, the wheel or the middle button changes the color; any key quits (in the emulator: click in the window, or `--type '\<m:10,-5>\<m:+l>'`); `tests/mouse` runs it |
 | `examples/bmpview.c` | BMP viewer on the page the console is not using (the pipeline is `bmp.c`), fitted into the part of the screen that shows; also shows raw screen files (76,800 bytes, a page as it lies in memory); `make host-bmpview` builds it for the host (see below) |
 | `examples/term.c` | a small terminal on serial port A: opens `/dev/ttya`, copies keys to the port and bytes from the port to the screen until ESC; `term` at the prompt |
 | `examples/edit.c` | the file editor on top of `edit.h`: `edit FILE` (Ctrl-S saves, Ctrl-Q quits, Ctrl-Z undoes, Shift with the cursor keys selects, Ctrl-X/C/V, Ctrl-F and F3 find, Ctrl-G goes to a line) |
@@ -116,6 +117,14 @@ into `examples/` and adding `foo` to `EXAMPLES`.
   is a plain `void fn(void)` called from the BIOS ISR in supervisor mode, at the interrupt's
   own level, so higher levels can still interrupt it) and
   `sys_set_audio_cb(fn)` (once per video line from HSYNC; the callback owns `IO_AUDIO`).
+* The mouse: `sys_mouse(&m)` adds up everything the mouse on PS/2 port B has done since the
+  last call into `struct mouse` {`dx`, `dy` counts, right and down positive; `wheel`;
+  `buttons` (`MOUSE_LEFT`, `MOUSE_RIGHT`, `MOUSE_MIDDLE`); `pressed`, `released`; `tick`;
+  `flags`} and returns the number of reports in the sum; `sys_mouse_next(&m)` gives the
+  oldest report by itself (1, or 0 when none waits), for a program that wants the path and
+  where on it each button changed. `E_NODEV` while no mouse answers. The BIOS queues 64
+  reports, at most 60 a second, and holds no pointer: the program keeps a position and draws
+  its own (a `gfx_sprite` does it; `examples/mousetest.c`). Programmer's guide, "The mouse".
 * Joystick and paddles: `sys_joystick()` returns the `JOY_UP`,
   `JOY_DOWN`, `JOY_LEFT`, `JOY_RIGHT`, `JOY_FIRE` bits of the Atari port, read straight from the
   DUART input port, no setup. `sys_paddles(&p)` fills `struct paddles` {`a`, `b` 0..`PADDLE_FULL`

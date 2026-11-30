@@ -422,3 +422,19 @@ sys_video_page_mode:
 	moveq #49,%d0
 	trap #15
 	rts
+
+	.globl sys_mouse
+	.type sys_mouse, @function
+sys_mouse:
+	move.l 4(%sp),%a0
+	moveq #50,%d0
+	trap #15
+	rts
+
+	.globl sys_mouse_next
+	.type sys_mouse_next, @function
+sys_mouse_next:
+	move.l 4(%sp),%a0
+	moveq #51,%d0
+	trap #15
+	rts

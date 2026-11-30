@@ -40,6 +40,7 @@ static uint16_t inten;
 static uint16_t sdio;
 static uint16_t gpio;
 static uint16_t ps2data;
+static int ps2_rx_port;                 /* the port the byte in ps2data came from */
 static int nmi_held;
 static int cur_ipl = -1;
 static int pending_page;
@@ -52,7 +53,7 @@ static int pending_page;
 
 /* The two PS/2 ports as the host's GPIO bits drive them (1 = released).  PS2CLK and PS2DAT act
  * on the port PS2SEL selects; PS2INH holds the other port's clock low.  The keyboard is on
- * port A; nothing is modelled on port B (the mouse) yet, so its lines are high unless driven. */
+ * port A and the mouse on port B (ps2.c). */
 #define HOST_A_CLK(g) (((g) & GPIO_PS2SEL) ? !((g) & GPIO_PS2INH) : ((g) & GPIO_PS2CLK) != 0)
 #define HOST_A_DAT(g) (((g) & GPIO_PS2SEL) || ((g) & GPIO_PS2DAT))
 #define HOST_B_CLK(g) (((g) & GPIO_PS2SEL) ? ((g) & GPIO_PS2CLK) != 0 : !((g) & GPIO_PS2INH))
@@ -152,9 +153,10 @@ void io_set_nmi(int held)
 
 /* data9: the byte in bits 7..0 and the frame's parity bit in bit 8 (PS2DATA.PARITY).
  * frame_error: the stop bit was not 1.  CPLD2 does not check parity; the host does. */
-void io_ps2_deliver(uint16_t data9, int frame_error)
+void io_ps2_deliver(int port, uint16_t data9, int frame_error)
 {
     ps2data = data9 & 0x1FF;
+    ps2_rx_port = port;
     flags |= INTSTAT_PS2RDY;
     if (frame_error)
         flags |= INTSTAT_PS2ERR;
@@ -164,6 +166,13 @@ void io_ps2_deliver(uint16_t data9, int frame_error)
 int io_ps2_ready(void)
 {
     return (flags & INTSTAT_PS2RDY) != 0;
+}
+
+/* The receiver follows whichever port's clock falls first, and stays on port A while the
+ * host holds port A's clock low (as it does, with GPIO.PS2INH, when it sends to port B). */
+int io_ps2_receiver_hears(int port)
+{
+    return port == 0 || HOST_A_CLK(gpio);
 }
 
 uint16_t io_gpio(void)
@@ -188,19 +197,20 @@ static uint16_t intstat_value(void)
         v |= INTSTAT_NMIBTN;
     /* PS/2 lines are open-drain with pull-ups: high unless something drives them low.
      * The clocks: GPIO, CPLD2 while a received byte waits to be read (both ports), or the
-     * keyboard while it clocks a byte in from the host.  The data: GPIO or the keyboard.
+     * device while it clocks a byte in from the host.  The data: GPIO or the device.
      * INTSTAT shows the lines of the port GPIO.PS2SEL selects. */
-    int a_clk = HOST_A_CLK(gpio) && !(flags & INTSTAT_PS2RDY) && ps2_dev_clk(emu_cycles());
-    int a_dat = HOST_A_DAT(gpio) && ps2_dev_dat(emu_cycles());
-    int b_clk = HOST_B_CLK(gpio) && !(flags & INTSTAT_PS2RDY);
-    int b_dat = HOST_B_DAT(gpio);
+    int a_clk = HOST_A_CLK(gpio) && !(flags & INTSTAT_PS2RDY) && ps2_dev_clk(0, emu_cycles());
+    int a_dat = HOST_A_DAT(gpio) && ps2_dev_dat(0, emu_cycles());
+    int b_clk = HOST_B_CLK(gpio) && !(flags & INTSTAT_PS2RDY) && ps2_dev_clk(1, emu_cycles());
+    int b_dat = HOST_B_DAT(gpio) && ps2_dev_dat(1, emu_cycles());
     if ((gpio & GPIO_PS2SEL) ? b_clk : a_clk)
         v |= INTSTAT_PS2CLK;
     if ((gpio & GPIO_PS2SEL) ? b_dat : a_dat)
         v |= INTSTAT_PS2DAT;
-    /* PS2PORT: every byte comes from port A here.  At rest the receiver is turned to
+    /* PS2PORT: the port the waiting byte came from.  At rest the receiver is turned to
      * port B unless A's clock is low or the host holds B quiet. */
-    if (!(flags & INTSTAT_PS2RDY) && a_clk && !((gpio & GPIO_PS2INH) && !(gpio & GPIO_PS2SEL)))
+    if ((flags & INTSTAT_PS2RDY) ? ps2_rx_port
+                                 : a_clk && !((gpio & GPIO_PS2INH) && !(gpio & GPIO_PS2SEL)))
         v |= INTSTAT_PS2PORT;
     v |= video_live_pins();
     return v;
@@ -248,8 +258,12 @@ static uint16_t lane_merge(uint16_t old, uint16_t val, int lanes)
 static void gpio_write(uint16_t val)
 {
     val &= GPIO_MASK;
+    /* port B first: a write that turns the drive bits from port B back to port A lets port
+     * A's clock go in the same instant, and nothing of port B's may be read as port A's */
+    if (HOST_B_CLK(val) != HOST_B_CLK(gpio) || HOST_B_DAT(val) != HOST_B_DAT(gpio))
+        ps2_host_lines(1, emu_cycles(), HOST_B_CLK(val), HOST_B_DAT(val));
     if (HOST_A_CLK(val) != HOST_A_CLK(gpio) || HOST_A_DAT(val) != HOST_A_DAT(gpio))
-        ps2_host_lines(emu_cycles(), HOST_A_CLK(val), HOST_A_DAT(val));
+        ps2_host_lines(0, emu_cycles(), HOST_A_CLK(val), HOST_A_DAT(val));
     gpio = val;
 }
 

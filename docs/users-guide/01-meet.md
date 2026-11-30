@@ -24,6 +24,7 @@ chapter it has given you the address of every part of the machine.
 | Sound | One channel, 8-bit samples, 15,700 samples a second |
 | Sound input | A socket for recording, at the same 8 bits and up to the same rate |
 | Keyboard | PS/2 |
+| Mouse | PS/2. You can do without one |
 | Controllers | One Atari-style port for a joystick or a pair of paddles |
 | Serial | Two ports, A and B |
 | Power | 5 volts through a USB-C socket |
@@ -47,6 +48,7 @@ You can start without the things below, but you will want them before long:
 - **A microSD card** for your own files. It must be formatted as FAT32, which is how cards
   of 32 GB and smaller are sold. A larger card can be reformatted on another computer.
 - **An Atari-style joystick or paddles** with a nine-pin plug.
+- **A PS/2 mouse.** It has the same round plug as the keyboard, often colored green.
 - **A USB serial cable** of the "FTDI" kind with a six-pin socket, to connect the Griffin
   Jr. to another computer.
 
@@ -61,8 +63,7 @@ The drawing is of the first Griffin Jr. board, revision C3. The machine this gui
 describes is revision 2, whose board has not been drawn yet, so the places of things may
 change. The notes below say where the two are known to differ. Revision 2 also has two
 sockets that are not in the drawing: an audio input, a 3.5 mm socket like the audio
-socket, for recording sound, and a second PS/2 socket, meant for a mouse, which no
-program uses yet.
+socket, for recording sound, and a second PS/2 socket, for a mouse.
 
 ### The back edge {ix="sockets"}
 
@@ -153,11 +154,13 @@ The Griffin Jr. has no power switch: it starts the moment you plug in the power 
 connect everything else first and leave the power until last.
 
 1. Plug the keyboard into the keyboard socket.
-2. Connect the video socket to the television's yellow video input.
-3. Connect the audio socket to speakers, headphones or the television's audio input.
-4. If you have a microSD card, push it into the card socket until it clicks.
-5. Switch the television on and choose the input you used.
-6. Plug in the power cable.
+2. If you have a mouse, plug it into the mouse socket. The two sockets take the same plug,
+   but each works only for its own device.
+3. Connect the video socket to the television's yellow video input.
+4. Connect the audio socket to speakers, headphones or the television's audio input.
+5. If you have a microSD card, push it into the card socket until it clicks.
+6. Switch the television on and choose the input you used.
+7. Plug in the power cable.
 
 To switch off, unplug the power cable. There is nothing to shut down first, as long as no
 program is in the middle of writing a file.
@@ -167,8 +170,8 @@ program is in the middle of writing a file.
 cannot tell when a card is removed, so if you pull the card out while the power is on,
 files that were being written can be damaged.
 
-Plug the keyboard in before the power too, because PS/2 sockets were not designed for
-plugging and unplugging with the power on.
+Plug the keyboard and the mouse in before the power too, because PS/2 sockets were not
+designed for plugging and unplugging with the power on.
 :::
 
 ::: careful

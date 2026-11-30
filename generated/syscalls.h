@@ -56,6 +56,14 @@ extern "C" {
 #define PADDLE_FULL 1023
 #define PADDLE_A_VALID 1
 #define PADDLE_B_VALID 2
+#define MOUSE_LEFT 1
+#define MOUSE_RIGHT 2
+#define MOUSE_MIDDLE 4
+#define MOUSE_WHEEL 1
+#define MOUSE_OVERRUN 2
+#define MOUSE_QUEUE 64
+#define MOUSE_RATE 60
+#define MOUSE_COUNTS_PER_MM 4
 
 /* ---- ABI structures ---- */
 struct video_info {
@@ -101,6 +109,16 @@ struct paddles {
     uint32_t b;
     uint32_t valid;
     uint32_t frame;
+};
+struct mouse {
+    int32_t dx;
+    int32_t dy;
+    int32_t wheel;
+    uint32_t buttons;
+    uint32_t pressed;
+    uint32_t released;
+    uint32_t tick;
+    uint32_t flags;
 };
 
 /* ---- syscall numbers ---- */
@@ -155,7 +173,9 @@ enum {
     SYS_audio_rec_start = 47,
     SYS_audio_rec_count = 48,
     SYS_video_page_mode = 49,
-    SYS_COUNT = 50
+    SYS_mouse = 50,
+    SYS_mouse_next = 51,
+    SYS_COUNT = 52
 };
 
 /* ---- user-side prototypes (implemented by generated/syscall_stubs.S) ---- */
@@ -209,6 +229,8 @@ int sys_audio_rec(int on); /* Turn the AUDIO register to recording (on = 1) or b
 int sys_audio_rec_start(uint8_t * buf, uint32_t size, int loop); /* Record from the audio input into the program's buffer: recording is turned on (as audio_rec(1)) and from then on the line interrupt stores one sample a video line (15.7 kHz), an unsigned byte with 128 for silence and line level for full scale, which is what the audio stream plays. The BIOS reads the AUDIO register after the line's conversion, takes the difference from its last reading and looks it up in audio_in_sample[]. loop = 0: the recording stops by itself when size bytes are stored. loop != 0: the buffer is a ring; after the last byte the next goes to the first, for as long as the recording runs, and the program must take the samples out before they are overwritten (audio_rec_count says how many have been stored in all, so the newest is at (count - 1) modulo size). The call returns when the first sample is due, one or two lines later; the reading before it, which has no reading before it to subtract, is thrown away. The handler takes about a third of the CPU while it records (irq_hsync.S has the count) and the audio output is silent. End it with audio_rec(0); the BIOS ends it when the program ends. Returns 0; E_INVAL if size is 0, a stream of audio_start is open or an audio callback is installed; E_FAULT if the buffer is not in the program's memory. A callback installed while it runs takes the line interrupt over and the recording stands still. */
 uint32_t sys_audio_rec_count(void); /* The number of samples audio_rec_start's recording has stored since it began (it goes on counting past size when the buffer is a ring); 0 when there has been none. The count stays readable after the recording ends, until the next one begins. */
 int sys_video_page_mode(int page); /* The video mode (VIDEO_MODE_* as in sys_video_mode) that the picture on a page was made for, so that a program which reads a page another program left knows whether its bytes are 320 pixels of hue, saturation and luminance or 640 of luminance. Page 0 is the console's, so its answer is the mode in use. For page 1 the BIOS remembers the mode in use at the last moment a program had page 1 on show: it is noted when sys_video_set_page(1) is called and when sys_video_mode is called while page 1 is on show. The BIOS's own return to the monitor's mode and to page 0, when a program ends or faults, does not change the note, and neither do the monitor's `mode` and `page` commands; it is VIDEO_MODE_320 from start-up until a program shows page 1. A program that draws on page 1 and never shows it leaves no note. E_INVAL for a page other than 0 or 1; E_NOSYS from a BIOS older than this call, which a caller takes as VIDEO_MODE_320. */
+int sys_mouse(struct mouse * m); /* What the mouse has done since the program last asked, as one sum. The BIOS queues each report the mouse sends (MOUSE_QUEUE of them; it asks the mouse for MOUSE_RATE a second, one a frame, and a mouse at rest sends none); this call takes every report that is waiting and adds them up: dx and dy are counts moved, right and down positive (MOUSE_COUNTS_PER_MM counts to a millimeter of travel on the desk, the mouse's own default); wheel is notches turned, toward the user positive; buttons is MOUSE_LEFT, MOUSE_RIGHT and MOUSE_MIDDLE as they are now (1 = held down); pressed and released are the buttons that went down and that came up among the reports taken, so a click that began and ended between two calls shows in both; tick is the sys_ticks value at which the newest report taken arrived, or the present one if there was none; flags has MOUSE_WHEEL if the mouse has a wheel and MOUSE_OVERRUN if the queue was full at some point (see mouse_next). Returns the number of reports added up, 0 if the mouse has not moved; E_NODEV, with the structure zeroed, if no mouse is answering (none is plugged in, or it has not finished starting: a mouse plugged in later starts by itself, so a program may go on asking); E_FAULT for a pointer outside the program's memory. The BIOS holds no pointer position: a program adds the counts to a position of its own, scaled to the video mode. The queue is emptied when a program starts, so nothing from before it ran is seen. A program that wants the path the mouse took, and where on it each button changed, takes the reports one at a time with mouse_next. */
+int sys_mouse_next(struct mouse * m); /* The oldest report still in the mouse's queue, by itself, in the same structure as sys_mouse: dx, dy and wheel of that report, buttons as they were after it, pressed and released the buttons it changed, tick the sys_ticks value when it arrived. Returns 1 with the report, 0 if none is waiting (the structure then holds zeros and the present buttons), E_NODEV and E_FAULT as sys_mouse. Call it until it returns 0 and act on each report in turn: a drawing program gets a line through every point the mouse reported, with each press and release at its own place, even when one pass of its loop took several frames. The queue holds MOUSE_QUEUE reports, about a second of steady movement. When it is full the BIOS adds each new report into the newest entry and marks that entry MOUSE_OVERRUN in flags: the total movement and the button changes are still right and only the detail of the path within that entry is lost. sys_mouse and sys_mouse_next take from the same queue and may be mixed. */
 
 #ifdef __cplusplus
 }

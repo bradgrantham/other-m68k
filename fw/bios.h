@@ -90,10 +90,23 @@ void input_kbd_push(uint8_t ascii);
 void input_key_event_push(uint16_t ev);
 void kbd_response(uint8_t b);           /* 0xAA, 0xFA, 0xFE, 0xEE: a reply from the keyboard, not a key */
 
-/* ---- kbd.c: host-to-keyboard bytes (bit-banged), the answer to the power-on code ---- */
-int kbd_send(uint8_t b);                /* 1 = clocked in and acknowledged; masks interrupts for ~1.2 ms */
+/* ---- kbd.c: host-to-device bytes (bit-banged), the answer to the keyboard's power-on code ---- */
+int ps2_send(int port, uint8_t b);      /* port 0 = A (keyboard), 1 = B (mouse). 1 = clocked in and acknowledged;
+                                         * masks interrupts for ~1.2 ms, and for 15 ms if nothing is there to clock it */
+int kbd_send(uint8_t b);                /* ps2_send to the keyboard, counting failures */
 void kbd_service(void);                 /* once a frame, from the VBLANK interrupt */
 extern uint32_t kbd_bat_answered, kbd_send_failures;
+
+/* ---- mouse.c: the mouse on PS/2 port B ---- */
+void mouse_init(void);
+void mouse_service(void);               /* once a frame, from the VBLANK interrupt: starts a mouse, a step a frame */
+void mouse_byte(uint8_t b);             /* a good byte from port B (irq_ps2) */
+void mouse_rx_error(void);              /* a byte from port B with a bad parity or stop bit */
+void mouse_flush(void);                 /* empty the queue of reports */
+int mouse_take(struct mouse *m, int all);   /* sys_mouse (all) and sys_mouse_next; the count taken or E_NODEV */
+int mouse_present(void);                /* a mouse has been set up and is reporting */
+int mouse_has_wheel(void);
+extern uint32_t mouse_reports, mouse_resyncs, mouse_overruns, mouse_send_failures, mouse_starts;
 
 /* ---- console.c: text on a page, 53x24 in a 6x10 font at 320 wide, 80x24 in an 8x10 font at 640 ---- */
 #define CON_FONT_W 6
@@ -139,8 +152,6 @@ int input_has_esc(void);        /* an ESC is waiting in the keyboard queue (type
 void input_flush(void);         /* drop everything typed ahead */               /* keyboard; -1 if none (serial is not console input) */
 int input_getchar(void);                /* blocking */
 int input_key_event(void);              /* -1 if none */
-void input_mouse_push(uint8_t b);       /* a byte from PS/2 port B (irq_ps2) */
-int input_mouse_byte(void);             /* -1 if none; raw, no driver yet */
 extern struct queue serial_rx_q;
 extern uint32_t serial_rx_overruns;
 extern uint32_t ps2_errors;

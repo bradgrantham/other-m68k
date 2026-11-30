@@ -29,7 +29,7 @@ hdl:
 # programs, except the constructor demo `ctors`), and the two chip images for the TL866. `make run` boots it and keeps what the
 # machine writes to C: in fw/build/flash.img across runs (--rom-save).
 # Optional programs (CARD_PROGRAMS below) are not on C:; `make card` packages them for D:.
-FLASHFS_PROGRAMS = hello plasma demo bmpview tune abench sdplay record term joytest edit
+FLASHFS_PROGRAMS = hello plasma demo bmpview tune abench sdplay record term joytest mousetest edit
 FLASHFS_FILES = flashfs/AUTOEXEC.CMD flashfs/README.TXT $(foreach p,$(FLASHFS_PROGRAMS),fw/build/cfiles/$(shell echo $(p) | tr a-z A-Z).ELF)
 
 # BASIC is built in its own tree (make griffinjr there); it goes on C: when it has been built.
@@ -75,7 +75,8 @@ fw/build/flash.img fw/build/rom_even.bin fw/build/rom_odd.bin: fw/build/rom.bin 
 # all the tests: firmware host tests, static constructors in the ROM (emulator), emulator
 # tests, the SSTV encoder (host + emulator), static constructors in a program (emulator),
 # the editor (host + emulator), the console's modes and margins (emulator), the audio input
-# (emulator), memcpy and memmove in a program (emulator), the graphics library (host)
+# (emulator), memcpy and memmove in a program (emulator), the mouse (emulator), the graphics
+# library (host)
 check: flash emu
 	$(MAKE) -C fw test
 	$(MAKE) -C fw test-ctors
@@ -86,6 +87,7 @@ check: flash emu
 	$(MAKE) -C tests/console check
 	$(MAKE) -C tests/audioin check
 	$(MAKE) -C tests/memops check
+	$(MAKE) -C tests/mouse check
 	$(MAKE) -C sdk test
 
 run: flash emu

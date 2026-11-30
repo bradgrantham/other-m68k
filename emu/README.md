@@ -31,12 +31,16 @@ m68k-emu --rom fw/build/flash.img [options]      # or --rom fw/build/rom.bin: BI
   --type STR          type STR on the PS/2 keyboard: \n Enter, \e Esc, \t Tab, \b Backspace,
                       \^s Ctrl-S, \<up> \<S-right> \<C-home> \<C-S-end> \<pgdn> \<del> \<f3> named
                       keys (C- and S- hold Ctrl and Shift), \p waits half a second     --type-delay N   ... starting after N frames (default 120)
+                      the mouse, in its place among the keys: \<m:DX,DY> moves it by counts (right and
+                      down positive), \<m:+l> \<m:-l> press and let go of a button (l, r or m),
+                      \<m:wN> turns the wheel N notches (toward the user positive); 20 ms each
+  --mouse KIND        the mouse on PS/2 port B: wheel (the default), plain (no wheel) or none (an empty socket)
   --serial-type STR   feed STR into the serial port (\n = CR)         --serial-type-delay N  ... after N frames (default 120)
   --joy LIST          hold joystick switches: up,down,left,right,fire       --paddle A,B|pad  paddles at A,B (0..1023) or from a game controller's triggers
   --sd-trace          log SD commands to stderr                      --exit-on-berr   exit with status 2 on the first bus error
   --sd-sdsc           emulate a byte-addressed SDSC card (CSD v1)
   --io-trace          log CPLD2 and DUART register accesses, soft switches and serial RX arrivals with cycle stamps
-  --ps2-bad-parity N  the Nth byte the keyboard sends has a wrong parity bit
+  --ps2-bad-parity N  the Nth byte the keyboard sends has a wrong parity bit      --mouse-bad-parity N  the same for the mouse
   --dump-regs-on-exit                                                --dump-mem ADDR LEN   hex dump at exit (repeatable)
   --text-dump FILE    the console text decoded from page 0 at exit (- = stdout; 53x24, 80x24 in the 640-wide mode, or the page's cells on the console's grid when a margin is set); the BIOS console is video only after the POST
   --screenshot FILE   the last frame as a PPM picture at exit, 640x240 (the window shows it at twice that height)
@@ -208,9 +212,27 @@ function code comes from the zero-cost `M68K_SET_FC_CALLBACK` macro in `m68kconf
   checks. CPLD2's view of a host frame is delivered as on the board: a
   meaningless byte with PS2RDY and PS2ERR at the eleventh clock. `--io-trace` prints each
   byte in either direction. The reset button (F11) does not power the keyboard down. The
-  keyboard is on PS/2 port A. GPIO.PS2SEL and PS2INH and INTSTAT.PS2PORT behave as in CPLD2,
-  but nothing is modelled on port B (no mouse yet): its lines are high unless the host drives
-  them.
+  keyboard is on PS/2 port A. GPIO.PS2SEL and PS2INH and INTSTAT.PS2PORT behave as in CPLD2.
+* **The mouse** (`ps2.c`) is on PS/2 port B: a standard PS/2 mouse with three buttons and,
+  unless `--mouse plain`, a wheel, which it turns on when the host sets the sample rate to
+  200, 100 and 80 in a row (it then answers 0xF2 with 0x03 and sends four bytes a report).
+  It sends 0xAA 0x00 half a second after power-on and after a reset command, takes bytes
+  from the host exactly as the keyboard does, and understands 0xFF, 0xF2, 0xF3 and 0xE8
+  with their data byte, 0xF4, 0xF5, 0xF6, 0xE6, 0xE7, 0xEA, 0xE9 and 0xEB. Once enabled it
+  reports at its sample rate, and only when something has changed. A count too large for a
+  report (255 either way, 7 notches) is carried into the next one, where a real mouse sets
+  its overflow bit and loses the rest. With a window, click in it to give the host's mouse
+  to the board (SDL's relative mode: the host's pointer disappears) and press Ctrl+Alt+G
+  to take it back; the click that takes it is not passed on. One count is one unit of the
+  host's mouse movement. Without a window, or for a test, the `\<m:..>` steps of `--type`
+  move it. `--mouse none` leaves the socket empty: nothing clocks the host's bytes in.
+* **Two devices, one receiver.** A byte from either port is handed to CPLD2 whole, not
+  edge by edge, when its device may send: its clock is not held, no byte is waiting to be
+  read (which holds both ports), and a millisecond has passed since the last byte on
+  either port. On the board two devices that start together both run their clocks and the
+  loser sends again; here the second waits, which comes to the same for the host. CPLD2's
+  receiver hears a frame the host sends to port A always, and one to port B only if the
+  host is not holding port A's clock (the BIOS holds it, so nothing is heard).
 * **SD card** (`sdcard.c`): a card on the native SD bus (not SPI), clocked by the host's
   writes to SDIO.CLK: it samples CMD and DAT0..3 on the rising edge and changes its own outputs
   after the falling edge, so a host that lowers CLK, reads SDIO, then raises CLK sees the card's
@@ -316,7 +338,7 @@ makes one after another some wait for a count to end; the `--audio-wav` file has
 | `video.c/h` | video timing, live pins, the pixel byte -> ARGB8888 in the three modes (colours from `generated/palette.h`), SDL window, `--screenshot` |
 | `duart.c/h` | MC68681 model: channels, FIFOs, ISR/IMR, counter/timer, bit timing |
 | `serial.c/h` | DUART channel A host side: stdout, logs, stdin raw mode, `--serial-type` |
-| `ps2.c/h` | scan code set 2 keyboard, `--type` |
+| `ps2.c/h` | the two PS/2 devices: the scan code set 2 keyboard and the mouse; `--type` |
 | `sdcard.c/h` | native-bus SD card (1- and 4-bit data, CRC7/CRC16, state machine) |
 | `audio.c/h` | audio pin renderer: edges -> 48 kHz, SDL queue, `--audio-wav`, `--audio-edge-log` |
 | `audioin.c/h` | the audio input: the `--audio-in` file through the input filter, and one conversion (ramp, comparator, count) a line while AUDCTL.REC is set |

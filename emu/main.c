@@ -168,6 +168,27 @@ static void system_reset(void)
 
 /* ---- host events --------------------------------------------------------------- */
 
+/* The host's mouse belongs to the board's mouse from a click in the window until
+ * Ctrl+Alt+G: SDL then hides the pointer and reports movement without end stops. */
+static int mouse_held;
+
+static void mouse_hold(int on)
+{
+    if (on == mouse_held || SDL_SetRelativeMouseMode(on ? SDL_TRUE : SDL_FALSE) != 0)
+        return;
+    mouse_held = on;
+    if (on)
+        fprintf(stderr, "m68k-emu: the mouse is the board's; Ctrl+Alt+G gives it back\n");
+    else
+        for (int mask = 1; mask <= 4; mask <<= 1)
+            ps2_mouse_button(mask, 0);
+}
+
+static int mouse_mask(int sdl_button)
+{
+    return sdl_button == SDL_BUTTON_LEFT ? 1 : sdl_button == SDL_BUTTON_RIGHT ? 2 : sdl_button == SDL_BUTTON_MIDDLE ? 4 : 0;
+}
+
 static void handle_events(void)
 {
     SDL_Event ev;
@@ -176,11 +197,33 @@ static void handle_events(void)
         case SDL_QUIT:
             emu_request_exit(0);
             break;
+        case SDL_MOUSEBUTTONDOWN:
+        case SDL_MOUSEBUTTONUP:
+            if (!ps2_mouse_present())
+                break;
+            if (!mouse_held) {                      /* the click that takes the mouse is not passed on */
+                if (ev.type == SDL_MOUSEBUTTONDOWN)
+                    mouse_hold(1);
+            } else if (mouse_mask(ev.button.button)) {
+                ps2_mouse_button(mouse_mask(ev.button.button), ev.type == SDL_MOUSEBUTTONDOWN);
+            }
+            break;
+        case SDL_MOUSEMOTION:
+            if (mouse_held)
+                ps2_mouse_move(ev.motion.xrel, ev.motion.yrel);
+            break;
+        case SDL_MOUSEWHEEL:
+            if (mouse_held)                         /* SDL: away from the user is positive */
+                ps2_mouse_wheel(-ev.wheel.y);
+            break;
         case SDL_KEYDOWN:
         case SDL_KEYUP: {
             int down = (ev.type == SDL_KEYDOWN);
             SDL_Scancode sc = ev.key.keysym.scancode;
-            if (sc == SDL_SCANCODE_F11) {
+            if (sc == SDL_SCANCODE_G && (ev.key.keysym.mod & KMOD_CTRL) && (ev.key.keysym.mod & KMOD_ALT)) {
+                if (down)
+                    mouse_hold(0);
+            } else if (sc == SDL_SCANCODE_F11) {
                 if (down && !ev.key.repeat) {
                     fprintf(stderr, "m68k-emu: reset button\n");
                     system_reset();
@@ -244,7 +287,10 @@ static void usage(FILE *f)
         "  --duart-b-log FILE  write DUART channel B output to FILE (dropped otherwise)\n"
         "  --type STR          type STR on the PS/2 keyboard (\\n = Enter, \\e = Esc, \\^s = Ctrl-S,\n"
         "                      \\<up> \\<S-right> \\<C-home> \\<pgdn> \\<del> \\<f3> ... = named keys,\n"
-        "                      \\p = wait half a second)\n"
+        "                      \\p = wait half a second; the mouse: \\<m:DX,DY> move by counts,\n"
+        "                      \\<m:+l> \\<m:-l> press and let go of l, r or m, \\<m:wN> the wheel)\n"
+        "  --mouse KIND        the mouse on PS/2 port B: wheel (the default), plain, or none.  Click\n"
+        "                      in the window to give it the host's mouse; Ctrl+Alt+G takes it back\n"
         "  --joy LIST          hold joystick switches: up,down,left,right,fire (a game controller also works)\n"
         "  --paddle A,B|pad    paddles on the port at A,B (0..1023), or from a controller's triggers\n"
         "  --type-delay N      ... after N frames (default 120)\n"
@@ -254,6 +300,7 @@ static void usage(FILE *f)
         "  --sd-sdsc           emulate a byte-addressed SDSC card (CSD v1) instead of SDHC\n"
         "  --io-trace          log CPLD2 register accesses and soft switches to stderr\n"
         "  --ps2-bad-parity N  the Nth byte the keyboard sends has a wrong parity bit\n"
+        "  --mouse-bad-parity N  the same for the mouse\n"
         "  --exit-on-berr      exit with status 2 on the first bus error\n"
         "  --dump-regs-on-exit print the CPU registers at exit\n"
         "  --dump-mem ADDR LEN hex dump memory at exit (repeatable)\n"
@@ -326,6 +373,8 @@ static void parse_args(int argc, char **argv)
         else if (!strcmp(a, "--sd-sdsc")) opts.sd_sdsc = 1;
         else if (!strcmp(a, "--io-trace")) opts.io_trace = 1;
         else if (!strcmp(a, "--ps2-bad-parity")) opts.ps2_bad_parity = (long)parse_num(need_arg(argc, argv, &i), "byte number");
+        else if (!strcmp(a, "--mouse-bad-parity")) opts.mouse_bad_parity = (long)parse_num(need_arg(argc, argv, &i), "byte number");
+        else if (!strcmp(a, "--mouse")) opts.mouse_opt = need_arg(argc, argv, &i);
         else if (!strcmp(a, "--exit-on-berr")) opts.exit_on_berr = 1;
         else if (!strcmp(a, "--dump-regs-on-exit")) opts.dump_regs = 1;
         else if (!strcmp(a, "--text-dump")) opts.text_dump_path = need_arg(argc, argv, &i);
@@ -409,6 +458,15 @@ int main(int argc, char **argv)
     signal(SIGTERM, on_signal);
     signal(SIGHUP, on_signal);
 
+    if (opts.mouse_opt) {
+        if (!strcmp(opts.mouse_opt, "none")) ps2_mouse_kind(0);
+        else if (!strcmp(opts.mouse_opt, "plain")) ps2_mouse_kind(1);
+        else if (!strcmp(opts.mouse_opt, "wheel")) ps2_mouse_kind(2);
+        else {
+            fprintf(stderr, "m68k-emu: --mouse: wheel, plain or none, not \"%s\"\n", opts.mouse_opt);
+            return 1;
+        }
+    }
     if (joy_init(opts.joy_opt, opts.paddle_opt) != 0)
         return 1;
     if (sd_init(opts.sd_path, opts.sd_trace, opts.sd_sdsc) != 0)

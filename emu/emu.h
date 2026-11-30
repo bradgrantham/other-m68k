@@ -29,6 +29,8 @@ struct emu_opts {
     int sd_sdsc;                /* emulate a byte-addressed SDSC card */
     int io_trace;
     long ps2_bad_parity;        /* the Nth byte from the keyboard has a wrong parity bit; 0 = none */
+    long mouse_bad_parity;      /* the same for the mouse */
+    const char *mouse_opt;      /* --mouse: wheel (the default), plain or none */
     int exit_on_berr;
     int dump_regs;
     int no_audio;

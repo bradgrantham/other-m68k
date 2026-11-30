@@ -15,7 +15,7 @@ the branch `rev-c3-bringup`. The table below is revision 2.
 | ROM | 1 MB window: 2x SST39SF040 flash, word wide; 256 KB BIOS image (in-system programmable, overlaid at address 0 at reset) plus a 768 KB FAT12 volume the BIOS mounts as drive C: |
 | Video | memory-mapped 320x240 framebuffer of hue/saturation/luminance bytes, two pages, and a 640x240 mode of 16 greys in the same memory; composite video made by the glue and a few resistors, with no encoder chip; NTSC |
 | Glue | two ATF1508AS CPLDs ("MMU" and "I/O + shifter"), two 74AHCT245 bus transceivers |
-| I/O | PS/2 keyboard, Atari joystick/paddle port (DE-9 on the DUART's I/O pins), microSD card on a bit-banged 4-bit SD bus, 68681 DUART serial on two FTDI headers (channel A at 38400 8N1 carries the POST and banner, then belongs to programs as `/dev/ttya`; channel B is free), 8-bit audio out (one sample per video line, played by the CPLD as a pulse of that width) and in (a line-level jack; the same register times a ramp against the input once a line), 2 LEDs, NMI button |
+| I/O | PS/2 keyboard and PS/2 mouse (two ports on one receiver), Atari joystick/paddle port (DE-9 on the DUART's I/O pins), microSD card on a bit-banged 4-bit SD bus, 68681 DUART serial on two FTDI headers (channel A at 38400 8N1 carries the POST and banner, then belongs to programs as `/dev/ttya`; channel B is free), 8-bit audio out (one sample per video line, played by the CPLD as a pulse of that width) and in (a line-level jack; the same register times a ramp against the input once a line), 2 LEDs, NMI button |
 | Power | USB-C, 5 V |
 
 ## Layout
@@ -35,7 +35,7 @@ the branch `rev-c3-bringup`. The table below is revision 2.
 | `docs/tape-in-brief.md` | the brief that asked for an audio input built from a few parts; what became of it (a converter timed by CPLD2) is in the rev 2 plan and the spec's `audio_in` |
 | `hdl/` | Verilog for both CPLDs plus a system testbench with a 68000 bus model |
 | `emu/` | SDL2 emulator (Musashi 68000 core), used to run the firmware and user programs |
-| `fw/` | BIOS/monitor ROM: POST, serial, video console, PS/2, exceptions, monitor (drives C: and D:, scripts, AUTOEXEC.CMD), syscalls, FatFs with long names, flash volume driver, clock, ELF loader |
+| `fw/` | BIOS/monitor ROM: POST, serial, video console, PS/2 keyboard and mouse, exceptions, monitor (drives C: and D:, scripts, AUTOEXEC.CMD), syscalls, FatFs with long names, flash volume driver, clock, ELF loader |
 | `sdk/` | user-program crt0, linker script, syscall library, newlib shim, the graphics library (`gfx.h`), examples |
 | `flashfs/` | the files that go into the C: volume besides the SDK examples (AUTOEXEC.CMD, README.TXT) |
 | `kicad/` | generated schematic and PCB |

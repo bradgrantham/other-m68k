@@ -95,7 +95,8 @@ facts that identify your machine.
 The first line gives the version of the BIOS. Each line after it names one thing and says
 how it stands: the ROM and the result of the check on it, the memory and how much of it
 programs can use, the two drives, the screen and its margins (both are explained later in
-this chapter), the clock, serial port A and the keyboard.
+this chapter), the clock, serial port A, the keyboard and the mouse. The last line reads
+`none` if no mouse is plugged in.
 
 `info hw` prints a second list instead, of registers and counters. It will mean more once
 you have read chapter 10.

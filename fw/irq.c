@@ -47,6 +47,7 @@ __attribute__((interrupt_handler)) void irq_vblank(void)
     clock_tick();
     joy_vblank();                               /* paddles: finish this frame's measurement, start the next */
     kbd_service();                              /* answer a keyboard's power-on code, a step a frame */
+    mouse_service();                            /* start a mouse, a step a frame */
     if (irq_user_hook[IRQ_VBLANK_LEVEL]) irq_user_hook[IRQ_VBLANK_LEVEL]();
 }
 
@@ -57,10 +58,12 @@ __attribute__((interrupt_handler)) void irq_ps2(void)
     if (st & INTSTAT_PS2ERR) {                /* the stop bit was not 1 */
         IO_INTSTAT = INTSTAT_PS2ERR;
         ps2_errors++;
+        if (st & INTSTAT_PS2PORT) mouse_rx_error();
     } else if (!ps2_parity_ok(d)) {           /* the glue leaves parity to us */
         ps2_errors++;
-    } else if (st & INTSTAT_PS2PORT) {        /* port B: the mouse. No driver yet: kept raw */
-        input_mouse_push((uint8_t)d);
+        if (st & INTSTAT_PS2PORT) mouse_rx_error();
+    } else if (st & INTSTAT_PS2PORT) {        /* port B: the mouse */
+        mouse_byte((uint8_t)d);
     } else {
         ps2_feed((uint8_t)d);
     }
