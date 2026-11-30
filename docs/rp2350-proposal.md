@@ -10,7 +10,8 @@ that the soak starts from the right picture.
 **Read "Second pass" first.** Later on 2026-11-30 Brad asked for the larger chip on the bus
 and allowed a frame store. That section changes three things in the sections after it: how
 the picture keeps step (a frame store and standard timing, no lock), how keys and the mouse
-reach the 68000 (through CPLD2, with channel B left free), and the chip (RP2350B). The
+reach the 68000 (through CPLD2's receiver, which Brad chose, with channel B left free), and
+the chip (RP2350B). The
 later sections are kept as written, as the working behind it.
 
 Each figure below says where it comes from: the repository, a calculation made for this
@@ -67,7 +68,7 @@ link and not a PS/2 port, and that is the one place the machine's own definition
 | current limits and protection on the new ports | yes ("Yes on power conditioning") |
 | composite video | kept ("Keep composite for novelty") |
 | PS/2 | dropped ("dump PS/2") |
-| how keys and mouse reach the 68000 | the 68681's channel B ("kbd and mouse over port B seems fine") ; a route through CPLD2 is advised in "Second pass" and not yet answered |
+| how keys and mouse reach the 68000 | the 68681's channel B ("kbd and mouse over port B seems fine") ; replaced later the same day by CPLD2's receiver: "Yes, use CPLD2's receiver as the mailbox" ("Second pass") |
 | the picture locked to the board's video | wanted: "Locking to the video output would be best if that can work" ; given up later the same day for standard timing from a frame store ("Second pass") |
 | the keyboard depending on the RP2350's firmware | accepted: "I'm not worried about the RP2350 firmware failing and killing keyboard" |
 | sound through the display | wanted ("Right, sound; I will want that") |
@@ -157,7 +158,7 @@ byte (`spec/board.json`, PS2DATA). Two wires from the RP2350 to CPLD2, no socket
 every key and mouse event is a byte the 68000 reads from a register on an interrupt. The
 bytes are the board's own messages ("The link to the 68000" below), not PS/2 scan codes.
 
-| | DUART channel B (as settled above) | CPLD2's receiver |
+| | DUART channel B (the earlier answer) | CPLD2's receiver (chosen) |
 |---|---|---|
 | serial channel B | used up | stays free, with its header |
 | pacing | to settle: a three-byte buffer behind the line interrupt | built in: the clock is held until the byte is read |
@@ -166,8 +167,8 @@ bytes are the board's own messages ("The link to the 68000" below), not PS/2 sca
 | BIOS | a new driver on the DUART | the bottom of `fw/ps2.c` stays; the scan-code decoder above it gives way to the messages |
 | 68000 to RP2350 | the same link | a write it hears on the bus |
 
-Advised: CPLD2's receiver. Brad has not answered this; "kbd and mouse over port B seems
-fine" was said before it was offered.
+**Settled (Brad, 2026-11-30): "Yes, use CPLD2's receiver as the mailbox."** Channel B and
+its header J11 stay a free serial port.
 
 ### The chip and its pins
 
@@ -192,8 +193,8 @@ applies to twice as many.
 
 * "Keeping step": ways 1 and 2 are not pursued. The PLL figures there stay as a record.
 * "Sound": the samples come from the bus and not from the pulse; the rest holds.
-* "The link to the 68000": the messages hold; the wires are CPLD2's receiver if Brad
-  agrees, and channel B and J11 stay as they are.
+* "The link to the 68000": the messages hold; the wires are CPLD2's receiver, and channel
+  B and J11 stay as they are.
 * "Pins" and "The chip on the board": RP2350B and the table above.
 * "What it changes in the repository": PS2DATA, its interrupt and the receiver stay in the
   spec and in CPLD2 under another name; the second PS/2 port and the GPIO bits that drive
