@@ -76,7 +76,8 @@ fw/build/flash.img fw/build/rom_even.bin fw/build/rom_odd.bin: fw/build/rom.bin 
 # tests, the SSTV encoder (host + emulator), static constructors in a program (emulator),
 # the editor (host + emulator), the console's modes and margins (emulator), the audio input
 # (emulator), memcpy and memmove in a program (emulator), the mouse (emulator), the graphics
-# library and the paint program's tools (host), the paint program (emulator)
+# library and the paint program's tools (host), the paint program (emulator), the HDMI stream
+# of the RP2350 experiment (host)
 check: flash emu
 	$(MAKE) -C fw test
 	$(MAKE) -C fw test-ctors
@@ -90,6 +91,7 @@ check: flash emu
 	$(MAKE) -C tests/mouse check
 	$(MAKE) -C sdk test
 	$(MAKE) -C tests/paint check
+	$(MAKE) -C rp2350/hdmi-audio-test/test check
 
 run: flash emu
 	./emu/build/m68k-emu --rom fw/build/flash.img --rom-save fw/build/flash.img $(EMUFLAGS)
