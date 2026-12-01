@@ -14,6 +14,10 @@ reach the 68000 (through CPLD2's receiver, which Brad chose, with channel B left
 the chip (RP2350B). The
 later sections are kept as written, as the working behind it.
 
+**Then "Open issues, in order" (2026-12-01),** which says where this file contradicts
+itself, what in it did not hold up on a second reading, and which five questions decide
+whether the proposal stands.
+
 Each figure below says where it comes from: the repository, a calculation made for this
 file, a source read on 2026-11-30 (listed at the end), or memory. The ones from memory are
 collected under "To check".
@@ -201,6 +205,115 @@ applies to twice as many.
   the lines go. The DUART is not touched.
 * "To check": the lock items go. Added: the listener's sampling window on a real board,
   a write to offset 8, and the fit of CPLD2 with one receiver port and four pixel pins.
+
+## Open issues, in order (2026-12-01)
+
+A review of this file against itself and against `hdl/cpld2_io.v`, then a triage Brad asked
+for. The ranking is a judgement. Nothing in it has been tested.
+
+### Where this file contradicts itself
+
+"Second pass" overrides the sections after it by a list, and their text still stands. Until
+an editing pass (worth doing once the shape stops moving), read these as superseded:
+
+* "The line": "on the 68000's bus" as out, and the keyboard as "a serial link".
+* The diagram and the table of jobs under "What the RP2350 does": DUART channel B and the
+  timed audio pulse.
+* "Capturing the picture", the modes: HIRES and MONO come from listening to GPIO, not from
+  pins or a message.
+* "Sound": the samples come from writes to AUDIO, not from the pulse.
+* "The link to the 68000", "Pins", "The chip on the board": channel B, the RP2350A, 29 pins.
+* "What it changes in the repository": that PS2DATA and the receiver go, that the emulator
+  uses channel B, that J11 goes.
+* "Try it first" and "To check": the soft lock, keys sent to J11, the lock items.
+
+Two items under "To check" are now read from the source. CPLD2 ignores a write to offset 8:
+its write block stores GPIO, AUDCTL and AUDIO among others and has no case for PS2DATA,
+which has only a read side effect (`hdl/cpld2_io.v`, the `if (wr_en)` block and the line
+after it). And REC (bit 4 of AUDCTL), HIRES and MONO (bits 5 and 2 of GPIO) and the sample
+are all in the low byte, which is the byte the listener sees (`spec/board.json`).
+
+### What did not hold up
+
+* **"Listening can do no harm" is too strong.** It is 13 taps on the tightest bus of the
+  board, and with the pixel byte, the timing nets and the two wires to CPLD2 it is 28 pins
+  that meet 5 V. From memory, eight of the RP2350B's 48 pins can be analogue inputs and do
+  not stand 5 V, which leaves 32 that do, eight of them taken by the HDMI outputs. If that
+  is right the count does not fit as it stands.
+* **The estimate of the processor's load was for another design.** "Well under half of one
+  core" was for a line doubler. With a frame store the RP2350 converts 640-wide lines as
+  it sends them, converts the sound's rate, builds HDMI audio packets and runs two USB
+  ports, with the system clock held at 120 MHz by the USB library.
+* **Raspberry Pi's DVI example is not the path.** It sends RGB332, which has no 16 greys.
+  The word sent has to be wider than the example's.
+* **Listening misses a reset.** The reset button clears GPIO without a write, so the
+  RP2350 would go on reading the 640 mode's bytes as before. The same when the RP2350
+  restarts while the 68000 runs. It needs the reset line (a pin) and a message that asks
+  the BIOS to say the mode again.
+
+### The five that decide it
+
+| # | issue | why it matters | how to settle it |
+|---|---|---|---|
+| 1 | sound in the HDMI stream | Brad wants it; it is the least proven part (no example in C was found), and some displays are thought to play no sound at 640 x 480 (not checked) | on the bench: a Pico 2, an HDMI breakout and several displays; no Griffin board |
+| 2 | one chip doing all of it at once | capture, frame store, colour conversion, audio packets and two USB ports on two cores; nothing is measured; if it does not fit, a job moves or goes | add each job to the bench set-up of 1 and measure |
+| 3 | USB keyboards and mice as people own them | it is the point of the proposal ("hand one to some rando"); two PIO ports, keyboards with a hub inside, receivers that are two devices, and the larger chip's limit of 32 pins to a PIO block with this library are all untried | the same set-up and a pile of keyboards and mice |
+| 4 | 28 pins on 5 V logic | if the chip's tolerance, the number of tolerant pins or the order the rails rise in is not good enough, the board needs buffers: more area and cost, not a dead end | read the pad table in the RP2350 data sheet; look at the two rails |
+| 5 | CPLD2's fit | one receiver port and four pixel pins must fit a chip whose last fits were fragile; if not, the pins are planned again | run the fitter on a trial copy (it is not on the machine this was written on) |
+
+1 to 3 are one experiment that grows, on parts in hand. If they pass, the rest is ordinary
+work.
+
+**The bench (Brad, 2026-12-01): "I have a Pico 2 and HDMI breakout", and "I don't mind
+clocking the Pico 2 at 240Mhz".**
+
+* **For 1 it is enough,** with two conditions. The breakout goes on GPIO 12 to 19, which
+  the Pico 2 brings out, with about 270 ohms in series with each of the eight lines if the
+  breakout has none (the serialiser can put any signal, either polarity, on any of the
+  eight pins, so their order is free; from memory). And the question has two halves:
+  whether the packets can be made, which one display answers, and which displays play
+  them, which takes several, a television among them. The sound for the test is a tone
+  made in the firmware. If 640 x 480 turns out silent on some, the same set-up tries
+  720 x 480 (27 MHz; 135 MHz for the serialiser is exact from the 12 MHz crystal).
+* **For 2, 240 MHz would very likely work and does not settle it by itself.** It is twice
+  120, so the USB library and the 48 MHz USB clock are served, and the serialiser has its
+  own clock and is not affected. It is also 60% over the 150 MHz the chip is specified
+  for: it wants the core voltage raised and the flash clock divided further, both of which
+  the SDK has settings for (from memory; widely done, and outside the data sheet). The
+  only setting inside the data sheet that the USB library accepts is 120 MHz. So the
+  experiment should measure the load at both. If 120 MHz is enough, the board is inside
+  its ratings. If only 240 MHz is, that is a finding to weigh for a board that is given
+  away: move the colour conversion to the capture, drop to one USB port and a hub, or
+  accept the overclock knowingly.
+
+### Known fixes, not urgent
+
+* The reset blind spot: the reset line on a pin and a "say the mode again" message.
+* Key repeat: a USB keyboard does not repeat a held key and the BIOS has no repeat of its
+  own (a PS/2 keyboard does it). The RP2350 or the BIOS makes it.
+* ESC held during the POST: a USB keyboard can take a second to be found. The BIOS waits
+  a short time for the RP2350 to report one.
+* Power: the sum, and switches for the USB-A sockets that turn on gently, so that plugging
+  in a keyboard does not dip 5 V below the reset supervisor's threshold.
+* The picture is one to two frames behind the sound: delay the sound to match.
+* In the 640 mode, packing 640 nibbles into 320 stored bytes needs the capture to know
+  the slot's phase, which it takes from HSYNC.
+* The palette is a model of resistors not yet built. With HDMI as the display most people
+  use, the table becomes the reference and composite the approximation of it.
+
+### Can wait
+
+* The editing pass over this file.
+* Whether GPIO.MONO turns the HDMI picture grey.
+* A display feeding voltage into the serialiser's pins with the board off.
+* Cost against the limit, and the case.
+
+### A decision, not a risk
+
+The pixel is still the byte that composite needs, and composite is now kept "for novelty":
+144 colours with 16 clean greys, against 256 for R3G3B2 with no composite. Keeping it was
+advised and still is. HDMI becoming the main display weakens the case, so it should be a
+choice made on purpose and not a leftover.
 
 ## What the RP2350 does
 
