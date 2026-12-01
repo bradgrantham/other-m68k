@@ -16,7 +16,8 @@ later sections are kept as written, as the working behind it.
 
 **Then "Open issues, in order" (2026-12-01),** which says where this file contradicts
 itself, what in it did not hold up on a second reading, and which five questions decide
-whether the proposal stands.
+whether the proposal stands. The first experiment for them is written and is in
+`rp2350/hdmi-audio-test/`.
 
 Each figure below says where it comes from: the repository, a calculation made for this
 file, a source read on 2026-11-30 (listed at the end), or memory. The ones from memory are
@@ -286,6 +287,49 @@ clocking the Pico 2 at 240Mhz".**
   away: move the colour conversion to the capture, drop to one USB port and a hub, or
   accept the overclock knowingly.
 
+### The first experiment is written (2026-12-01)
+
+Brad: "I'm okay with 240MHz if necessary. I and the industry have had excellent luck
+overclocking. Write the Pico 2 firmware for the HDMI audio test, and assess its suitability
+to 120MHz."
+
+It is `rp2350/hdmi-audio-test/` (its README has the wiring, the build and what to look
+for): 640 x 480 at 60 Hz as HDMI from HSTX with a 1 kHz tone as 48 kHz stereo, the picture
+a 320 x 240 frame store of Griffin pixel bytes converted through `generated/palette.h` and
+doubled, and its own load measured and shown on the screen. Two programs, at 120 and at
+240 MHz. **Not run on a Pico 2 and not seen by a display.**
+
+* **A correction to issue 1.** "No example in C was found" (here and under "Sound") was
+  wrong. CircuitPython's picodvi sends 48 kHz sound through HSTX from C
+  (`ports/raspberrypi/common-hal/picodvi/AudioOut.c`, dated 2026, on the pico_hdmi
+  encoder), at 640 wide, on Adafruit's boards. So that the packets can be made on this
+  chip is shown by others. What is still open is this firmware's own stream on a real
+  display, and which displays play it.
+* **What is checked without the hardware.** The firmware's line code runs on the host
+  against a model of the serialiser's command expander and a model of an HDMI sink written
+  apart from it, which checks the timing, the periods and their rules, every packet's
+  parity, the InfoFrames, N and CTS, the samples in order, and every pixel
+  (`make -C rp2350/hdmi-audio-test/test`, in the top-level `make check`). The packet
+  format was read against two published encoders, and the place of the island in the line
+  is CircuitPython's.
+* **What is not:** the clocks, the serialiser's and DMA's registers (they follow Raspberry
+  Pi's example and CircuitPython), the interrupt's timing, and anything a display does.
+
+**Suitability at 120 MHz, by count.** The per-line work was run on an emulated Cortex-M3
+and its instructions counted (`make ... bench`): 47.5 million a second for the picture and
+the sound together, of which the audio packets are about 41%, the pixel rows 37%, the line
+lists 12% and the interrupts 10%. At an estimated 1.3 to 1.5 clocks an instruction that is
+64 to 73 million clocks: **53 to 61% of one core at 120 MHz**, 27 to 30% at 240 MHz, with
+the other core untouched. So by count 120 MHz carries the picture and the sound on one
+core, and 240 MHz is a reserve and not a need. Three things qualify that:
+
+* The clocks-an-instruction figure is an estimate. The board's own figure replaces it.
+* It works at 120 MHz only because lines are prepared ahead in a ring: the longest line
+  costs more than one line's time.
+* The proposal's other work is not in it. The capture is DMA and costs little; the bus
+  listener and the rate conversion are small (some thousands of events a second); the USB
+  host stack would have the other core. None of that is measured.
+
 ### Known fixes, not urgent
 
 * The reset blind spot: the reset line on a pin and a "say the mode again" message.
@@ -445,6 +489,7 @@ the board is drawn.
   hsdaoh-rp2350 project uses Shuichi Takano's encoder for them, and CircuitPython 11 plays
   48 kHz sound through HSTX boards; both read 2026-11-30, neither tried). No example in C
   that sends audio packets this way was found, so this is the least certain part.
+  (Wrong: CircuitPython's is in C. See "The first experiment is written".)
 * The 3.5 mm output jack stays.
 
 ### Audio input

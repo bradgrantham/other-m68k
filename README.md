@@ -41,6 +41,7 @@ the branch `rev-c3-bringup`. The table below is revision 2.
 | `flashfs/` | the files that go into the C: volume besides the SDK examples (AUTOEXEC.CMD, README.TXT) |
 | `kicad/` | generated schematic and PCB |
 | `enclosure/` | printed case generated from the released board (OpenSCAD) |
+| `rp2350/` | experiments for the RP2350 proposal, not part of the machine: `hdmi-audio-test/` is firmware for a Pico 2 that sends HDMI with sound, with a host test of its stream |
 
 ## Building
 

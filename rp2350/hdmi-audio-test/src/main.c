@@ -1,0 +1,378 @@
+/* HDMI audio test for a Raspberry Pi Pico 2 (RP2350) and an HDMI breakout on GPIO 12..19.
+ *
+ * Sends 640 x 480 at 60 Hz as HDMI, not bare DVI: a picture, and a 1 kHz tone as 48 kHz
+ * 16-bit stereo in data islands.  The picture is a 320 x 240 frame store of Griffin Jr.
+ * pixel bytes (hue, saturation, luminance), turned into colours a row at a time with the
+ * table in generated/palette.h and doubled both ways, which is the work the proposed
+ * display adapter would do (docs/rp2350-proposal.md).  It measures what that costs and
+ * shows the figures on the screen and on the serial ports.
+ *
+ * Core 1 does everything that has a deadline: it prepares lines ahead of time into a ring
+ * and its DMA interrupt hands them to the serialiser.  Core 0 draws the text, blinks the
+ * LED and prints.
+ *
+ * The register set-up of the serialiser and of DMA follows Raspberry Pi's
+ * pico-examples/hstx/dvi_out_hstx_encoder (BSD-3-Clause, (c) 2024 Raspberry Pi (Trading)
+ * Ltd.), which is also where the pin order comes from. */
+#include <stdio.h>
+#include <string.h>
+#include "pico/stdlib.h"
+#include "pico/multicore.h"
+#include "hardware/clocks.h"
+#include "hardware/pll.h"
+#include "hardware/vreg.h"
+#include "hardware/dma.h"
+#include "hardware/irq.h"
+#include "hardware/structs/bus_ctrl.h"
+#include "hardware/structs/hstx_ctrl.h"
+#include "hardware/structs/hstx_fifo.h"
+#include "hardware/structs/systick.h"
+#include "scanout.h"
+#include "../../../generated/palette.h"
+#include "../../../fw/font6x10.h"
+
+#ifndef SYS_MHZ
+#define SYS_MHZ 120             /* 120, or 240 (outside the chip's 150 MHz rating) */
+#endif
+#if SYS_MHZ != 120 && SYS_MHZ != 240
+#error SYS_MHZ must be 120 or 240: both divide from one 240 MHz PLL, which also gives USB its 48 MHz
+#endif
+
+#define HSL(h, s, l) ((uint8_t)(((h) << 5) | ((s) << 4) | (l)))
+
+/* ---------------------------------------------------------------- clocks
+ *
+ * The usual arrangement gives the system one PLL and USB the other.  Here the serialiser
+ * needs exactly 126 MHz (two bits a clock, ten bits a pixel: 25.2 MHz), so the system and
+ * USB share one PLL and the serialiser has the other:
+ *
+ *   pll_sys: 12 MHz x 100 = 1200 MHz / 5     = 240 MHz -> clk_sys (/2 or /1), clk_usb (/5 = 48 MHz)
+ *   pll_usb: 12 MHz x 105 = 1260 MHz / 5 / 2 = 126 MHz -> clk_hstx
+ */
+static void clocks_setup(void)
+{
+#if SYS_MHZ > 150
+    vreg_set_voltage(VREG_VOLTAGE_1_25);        /* the default is 1.10 V */
+    sleep_ms(10);
+#endif
+    /* the system on the USB PLL's 48 MHz while its own PLL changes */
+    clock_configure_undivided(clk_sys, CLOCKS_CLK_SYS_CTRL_SRC_VALUE_CLKSRC_CLK_SYS_AUX,
+                              CLOCKS_CLK_SYS_CTRL_AUXSRC_VALUE_CLKSRC_PLL_USB, USB_CLK_HZ);
+    pll_init(pll_sys, 1, 1200 * MHZ, 5, 1);
+    clock_configure(clk_sys, CLOCKS_CLK_SYS_CTRL_SRC_VALUE_CLKSRC_CLK_SYS_AUX,
+                    CLOCKS_CLK_SYS_CTRL_AUXSRC_VALUE_CLKSRC_PLL_SYS, 240 * MHZ, SYS_MHZ * MHZ);
+    clock_configure_undivided(clk_peri, 0, CLOCKS_CLK_PERI_CTRL_AUXSRC_VALUE_CLK_SYS, SYS_MHZ * MHZ);
+    clock_configure(clk_usb, 0, CLOCKS_CLK_USB_CTRL_AUXSRC_VALUE_CLKSRC_PLL_SYS, 240 * MHZ, 48 * MHZ);
+    clock_stop(clk_adc);                        /* it was on the USB PLL; nothing here uses it */
+    /* nothing is left on the USB PLL: it becomes the serialiser's */
+    pll_init(pll_usb, 1, 1260 * MHZ, 5, 2);
+    clock_configure_undivided(clk_hstx, 0, CLOCKS_CLK_HSTX_CTRL_AUXSRC_VALUE_CLKSRC_PLL_USB, 126 * MHZ);
+}
+
+/* ---------------------------------------------------------------- the picture */
+
+static uint8_t fb[FB_H * FB_W];
+#define COLS (FB_W / FONT6X10_W)        /* 53 */
+#define TEXT_FG HSL(0, 0, 15)           /* the BIOS console's colours: white on deep blue */
+#define TEXT_BG HSL(4, 1, 1)
+
+static void put_char(int col, int row, char ch, uint8_t fg, uint8_t bg)
+{
+    const unsigned char *g = font6x10[(unsigned char)ch & 127];
+    uint8_t *p = fb + row * FONT6X10_H * FB_W + col * FONT6X10_W;
+    for (int y = 0; y < FONT6X10_H; y++, p += FB_W)
+        for (int x = 0; x < FONT6X10_W; x++)
+            p[x] = (g[y] & (0x20 >> x)) ? fg : bg;
+}
+
+static void put_line(int row, const char *s)
+{
+    int col = 0;
+    for (; *s && col < COLS; col++)
+        put_char(col, row, *s++, TEXT_FG, TEXT_BG);
+    for (; col < COLS; col++)
+        put_char(col, row, ' ', TEXT_FG, TEXT_BG);
+}
+
+/* Rows 4 to 14 of text cells: every colour the byte can be.  Nine bands of twelve lines,
+ * the greys first and then the eight hues, sixteen luminances across. */
+#define CHART_Y 44
+static void draw_card(void)
+{
+    memset(fb, TEXT_BG, sizeof fb);
+    for (int band = 0; band < 9; band++)
+        for (int y = 0; y < 12; y++) {
+            uint8_t *p = fb + (CHART_Y + band * 12 + y) * FB_W;
+            for (int x = 0; x < FB_W; x++)
+                p[x] = band ? HSL(band - 1, 1, x / 20) : HSL(0, 0, x / 20);
+        }
+    put_line(0, "Griffin Jr. HDMI audio test");
+    put_line(1, "640 x 480, 60 Hz, 25.2 MHz; 48 kHz 16-bit stereo");
+    put_line(3, "greys, then hues 0 to 7; luminance 0 to 15 across:");
+}
+
+/* ---------------------------------------------------------------- the sound
+ *
+ * One second each of: both channels, left only, right only, silence.  A 1 kHz sine at a
+ * quarter of full scale (48 samples to a cycle, so the table is exact), faded over 5 ms
+ * at each end of a second so that a click means a fault and not the test. */
+static const int16_t sine48[48] = {
+    0, 1069, 2120, 3135, 4096, 4987, 5793, 6499, 7094, 7568, 7913, 8122,
+    8192, 8122, 7913, 7568, 7094, 6499, 5793, 4987, 4096, 3135, 2120, 1069,
+    0, -1069, -2120, -3135, -4096, -4987, -5793, -6499, -7094, -7568, -7913, -8122,
+    -8192, -8122, -7913, -7568, -7094, -6499, -5793, -4987, -4096, -3135, -2120, -1069,
+};
+static uint32_t tone_pos;                   /* sample within the second */
+static unsigned tone_i;                     /* index into the sine */
+static volatile unsigned tone_part;         /* 0 both, 1 left, 2 right, 3 silence */
+
+static void tone(int16_t (*lr)[2], unsigned n)
+{
+    for (unsigned i = 0; i < n; i++) {
+        uint32_t edge = tone_pos < 24000 ? tone_pos : 47999 - tone_pos;
+        int32_t s = sine48[tone_i];
+        if (edge < 240)
+            s = s * (int32_t)edge / 240;
+        unsigned part = tone_part;
+        lr[i][0] = (int16_t)((part == 0 || part == 1) ? s : 0);
+        lr[i][1] = (int16_t)((part == 0 || part == 2) ? s : 0);
+        if (++tone_i == 48)
+            tone_i = 0;
+        if (++tone_pos == 48000) {
+            tone_pos = 0;
+            tone_part = (part + 1) & 3;
+        }
+    }
+}
+
+/* ---------------------------------------------------------------- core 1: the lines */
+
+static scanout_t sc;
+
+/* What core 1 spends, in system clocks, counted with its SysTick timer. */
+static volatile uint32_t prep_cycles, prep_lines, prep_max;     /* preparing lines, the handler's time taken out */
+static volatile uint32_t irq_cycles, irq_count, irq_max;        /* in the handler */
+static volatile uint32_t irq_odd;                               /* the channel expected had not finished */
+#define IRQ_ENTRY_EXIT 30       /* clocks to enter and leave an exception, which the handler cannot see */
+
+#define DMACH_PING 0
+#define DMACH_PONG 1
+static bool dma_pong;
+
+static inline uint32_t cycles_since(uint32_t then)
+{
+    return (then - systick_hw->cvr) & 0x00ffffffu;      /* it counts down, 24 bits */
+}
+
+/* A transfer has finished and the other channel has started on the next: give this one
+ * the transfer after that. */
+static void dma_irq(void)
+{
+    uint32_t t0 = systick_hw->cvr;
+    uint ch = dma_pong ? DMACH_PONG : DMACH_PING;
+    if (!(dma_hw->ints0 & (1u << ch)))
+        irq_odd++;
+    dma_hw->ints0 = 1u << ch;
+    dma_pong = !dma_pong;
+
+    const uint32_t *words;
+    uint32_t count;
+    scanout_next(&sc, &words, &count);
+    dma_hw->ch[ch].read_addr = (uintptr_t)words;
+    dma_hw->ch[ch].transfer_count = count;
+
+    uint32_t dt = cycles_since(t0);
+    if (dt > irq_max)
+        irq_max = dt;
+    irq_cycles += dt + IRQ_ENTRY_EXIT;
+    irq_count++;
+}
+
+static void hstx_setup(void)
+{
+    /* The TMDS encoder takes a word as 0x00RRGGBB: eight bits for each lane, red on lane 2. */
+    hstx_ctrl_hw->expand_tmds =
+        7  << HSTX_CTRL_EXPAND_TMDS_L2_NBITS_LSB |
+        16 << HSTX_CTRL_EXPAND_TMDS_L2_ROT_LSB   |
+        7  << HSTX_CTRL_EXPAND_TMDS_L1_NBITS_LSB |
+        8  << HSTX_CTRL_EXPAND_TMDS_L1_ROT_LSB   |
+        7  << HSTX_CTRL_EXPAND_TMDS_L0_NBITS_LSB |
+        0  << HSTX_CTRL_EXPAND_TMDS_L0_ROT_LSB;
+
+    /* A pixel word is used twice without moving (which doubles the pixel), a raw word once. */
+    hstx_ctrl_hw->expand_shift =
+        (SCANOUT_EXPANDER_DOUBLES ? 2 : 1) << HSTX_CTRL_EXPAND_SHIFT_ENC_N_SHIFTS_LSB |
+        0 << HSTX_CTRL_EXPAND_SHIFT_ENC_SHIFT_LSB |
+        1 << HSTX_CTRL_EXPAND_SHIFT_RAW_N_SHIFTS_LSB |
+        0 << HSTX_CTRL_EXPAND_SHIFT_RAW_SHIFT_LSB;
+
+    /* Ten bits a pixel, two bits a clock of the serialiser: a pixel clock every five. */
+    hstx_ctrl_hw->csr = 0;
+    hstx_ctrl_hw->csr =
+        HSTX_CTRL_CSR_EXPAND_EN_BITS |
+        5u << HSTX_CTRL_CSR_CLKDIV_LSB |
+        5u << HSTX_CTRL_CSR_N_SHIFTS_LSB |
+        2u << HSTX_CTRL_CSR_SHIFT_LSB |
+        HSTX_CTRL_CSR_EN_BITS;
+
+    /* The serialiser's outputs 0 to 7 are GPIO 12 to 19.  The order is the Pico DVI Sock's:
+     *
+     *   GP12 D0+  GP13 D0-     GP14 CK+  GP15 CK-     GP16 D2+  GP17 D2-     GP18 D1+  GP19 D1-
+     *
+     * For another breakout change HDMI_CLK_BIT and HDMI_LANE_BITS: each is the output (0 to
+     * 6, even) that carries the positive wire of a pair; the negative is the next one. */
+#ifndef HDMI_CLK_BIT
+#define HDMI_CLK_BIT 2
+#endif
+#ifndef HDMI_LANE_BITS
+#define HDMI_LANE_BITS { 0, 6, 4 }
+#endif
+    hstx_ctrl_hw->bit[HDMI_CLK_BIT] = HSTX_CTRL_BIT0_CLK_BITS;
+    hstx_ctrl_hw->bit[HDMI_CLK_BIT + 1] = HSTX_CTRL_BIT0_CLK_BITS | HSTX_CTRL_BIT0_INV_BITS;
+    static const int lane_to_output_bit[3] = HDMI_LANE_BITS;
+    for (uint lane = 0; lane < 3; ++lane) {
+        int bit = lane_to_output_bit[lane];
+        uint32_t sel = (lane * 10) << HSTX_CTRL_BIT0_SEL_P_LSB | (lane * 10 + 1) << HSTX_CTRL_BIT0_SEL_N_LSB;
+        hstx_ctrl_hw->bit[bit] = sel;
+        hstx_ctrl_hw->bit[bit + 1] = sel | HSTX_CTRL_BIT0_INV_BITS;
+    }
+    for (int i = 12; i <= 19; ++i)
+        gpio_set_function(i, GPIO_FUNC_HSTX);
+}
+
+static void core1_main(void)
+{
+    systick_hw->rvr = 0x00ffffffu;
+    systick_hw->cvr = 0;
+    systick_hw->csr = M33_SYST_CSR_ENABLE_BITS | M33_SYST_CSR_CLKSOURCE_BITS;   /* counts system clocks */
+
+    while (scanout_prepare(&sc))
+        ;
+    hstx_setup();
+
+    /* Two channels that chain to each other.  Each transfers one list to the serialiser's
+     * FIFO; when it finishes the other starts by itself, and the handler has that long to
+     * give this one its next list. */
+    const uint32_t *words;
+    uint32_t count;
+    dma_channel_claim(DMACH_PING);
+    dma_channel_claim(DMACH_PONG);
+    dma_channel_config c = dma_channel_get_default_config(DMACH_PING);
+    channel_config_set_chain_to(&c, DMACH_PONG);
+    channel_config_set_dreq(&c, DREQ_HSTX);
+    scanout_next(&sc, &words, &count);
+    dma_channel_configure(DMACH_PING, &c, &hstx_fifo_hw->fifo, words, count, false);
+    c = dma_channel_get_default_config(DMACH_PONG);
+    channel_config_set_chain_to(&c, DMACH_PING);
+    channel_config_set_dreq(&c, DREQ_HSTX);
+    scanout_next(&sc, &words, &count);
+    dma_channel_configure(DMACH_PONG, &c, &hstx_fifo_hw->fifo, words, count, false);
+
+    dma_hw->ints0 = (1u << DMACH_PING) | (1u << DMACH_PONG);
+    dma_hw->inte0 = (1u << DMACH_PING) | (1u << DMACH_PONG);
+    irq_set_exclusive_handler(DMA_IRQ_0, dma_irq);
+    irq_set_priority(DMA_IRQ_0, 0);
+    irq_set_enabled(DMA_IRQ_0, true);           /* on this core */
+    bus_ctrl_hw->priority = BUSCTRL_BUS_PRIORITY_DMA_W_BITS | BUSCTRL_BUS_PRIORITY_DMA_R_BITS;
+    dma_channel_start(DMACH_PING);
+
+    for (;;) {
+        uint32_t t0 = systick_hw->cvr, i0 = irq_cycles;
+        if (scanout_prepare(&sc)) {
+            uint32_t dt = cycles_since(t0) - (irq_cycles - i0);     /* less the handler's share */
+            if ((int32_t)dt < 0)
+                dt = 0;
+            if (dt > prep_max)
+                prep_max = dt;
+            prep_cycles += dt;
+            prep_lines++;
+        } else {
+            __wfi();                            /* the ring is full: until the next transfer ends */
+        }
+    }
+}
+
+/* ---------------------------------------------------------------- core 0: the figures */
+
+int main(void)
+{
+    clocks_setup();
+    stdio_init_all();
+    gpio_init(PICO_DEFAULT_LED_PIN);
+    gpio_set_dir(PICO_DEFAULT_LED_PIN, GPIO_OUT);
+
+    draw_card();
+    scanout_init(&sc, fb, video_rgb, tone);
+    multicore_launch_core1(core1_main);
+
+    static const char *const part_name[4] = { "left and right", "left only", "right only", "silence" };
+    const uint32_t line_cycles = SYS_MHZ * 1000000u / (HDMI_PIXEL_HZ / MODE_H_TOTAL);
+    uint32_t p0 = 0, i0 = 0, n0 = 0, l0 = 0, f0 = 0, shown_part = 99, shown_frame = 0;
+    uint64_t t0 = time_us_64();
+    unsigned seconds = 0;
+    char s[120];                    /* put_line shows the first COLS of it */
+
+    for (;;) {
+        /* a block that moves a pixel a frame along the bottom: it should move evenly */
+        uint32_t f = sc.frames;
+        if (f != shown_frame) {
+            for (int y = FB_H - 6; y < FB_H; y++) {
+                uint8_t *row = fb + y * FB_W;
+                for (int x = 0; x < 8; x++)
+                    row[(shown_frame + x) % FB_W] = TEXT_BG;
+                for (int x = 0; x < 8; x++)
+                    row[(f + x) % FB_W] = HSL(0, 0, 15);
+            }
+            shown_frame = f;
+        }
+        unsigned part = tone_part;
+        if (part != shown_part) {
+            snprintf(s, sizeof s, "sound now: 1 kHz, %s", part_name[part]);
+            put_line(21, s);
+            shown_part = part;
+        }
+
+        uint64_t now = time_us_64();
+        if (now - t0 >= 1000000) {
+            uint32_t us = (uint32_t)(now - t0);
+            uint32_t p1 = prep_cycles, i1 = irq_cycles, n1 = irq_count, l1 = prep_lines, f1 = sc.frames;
+            uint32_t pmax = prep_max, imax = irq_max;
+            prep_max = 0, irq_max = 0;
+            uint64_t total = (uint64_t)us * SYS_MHZ;                 /* system clocks in the interval */
+            uint32_t prep = p1 - p0, irq = i1 - i0, lines = l1 - l0;
+            uint32_t load = (uint32_t)(((uint64_t)(prep + irq) * 1000) / total);
+            uint32_t fps100 = (uint32_t)((uint64_t)(f1 - f0) * 100000000u / us);
+            seconds++;
+
+            snprintf(s, sizeof s, "system clock %d MHz; a line is %lu clocks", SYS_MHZ, (unsigned long)line_cycles);
+            put_line(16, s);
+            snprintf(s, sizeof s, "core 1 busy %lu.%lu%%: preparing %lu.%lu%%, handler %lu.%lu%%",
+                     (unsigned long)(load / 10), (unsigned long)(load % 10),
+                     (unsigned long)((uint64_t)prep * 1000 / total / 10), (unsigned long)((uint64_t)prep * 1000 / total % 10),
+                     (unsigned long)((uint64_t)irq * 1000 / total / 10), (unsigned long)((uint64_t)irq * 1000 / total % 10));
+            put_line(17, s);
+            snprintf(s, sizeof s, "a line: average %lu clocks, longest %lu; handler %lu",
+                     (unsigned long)(lines ? prep / lines : 0), (unsigned long)pmax, (unsigned long)imax);
+            put_line(18, s);
+            snprintf(s, sizeof s, "late lines %lu, jumps %lu, odd interrupts %lu",
+                     (unsigned long)sc.late, (unsigned long)sc.skipped, (unsigned long)irq_odd);
+            put_line(19, s);
+            snprintf(s, sizeof s, "%lu.%02lu frames/s; samples sent %lu; %u s",
+                     (unsigned long)(fps100 / 100), (unsigned long)(fps100 % 100), (unsigned long)sc.tx.n_samples, seconds);
+            put_line(20, s);
+
+            printf("%4u s  clk_sys %d MHz  core1 %lu.%lu%% (prepare %lu, handler %lu clocks/s; %lu transfers/s)  "
+                   "line avg %lu max %lu of %lu  handler max %lu  late %lu jumps %lu odd %lu  %lu.%02lu fps  samples %lu  packets %lu  acr %lu\n",
+                   seconds, SYS_MHZ, (unsigned long)(load / 10), (unsigned long)(load % 10),
+                   (unsigned long)((uint64_t)prep * 1000000 / us), (unsigned long)((uint64_t)irq * 1000000 / us),
+                   (unsigned long)((uint64_t)(n1 - n0) * 1000000 / us),
+                   (unsigned long)(lines ? prep / lines : 0), (unsigned long)pmax, (unsigned long)line_cycles, (unsigned long)imax,
+                   (unsigned long)sc.late, (unsigned long)sc.skipped, (unsigned long)irq_odd,
+                   (unsigned long)(fps100 / 100), (unsigned long)(fps100 % 100),
+                   (unsigned long)sc.tx.n_samples, (unsigned long)sc.tx.n_audio_packets, (unsigned long)sc.tx.n_acr);
+            gpio_xor_mask(1u << PICO_DEFAULT_LED_PIN);
+            p0 = p1, i0 = i1, n0 = n1, l0 = l1, f0 = f1, t0 = now;
+        }
+        sleep_ms(2);
+    }
+}
