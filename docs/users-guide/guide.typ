@@ -114,7 +114,7 @@
   })
 }
 
-// ---- the quick-reference card (18-quick-reference.md) ---------------------------------------
+// ---- the quick-reference card (19-quick-reference.md) ---------------------------------------
 // One leaf, printed on both sides, at the very end where it can be cut out or copied.
 
 #let qr-title(title, sub) = block(width: 100%, fill: spot, inset: (x: 8pt, y: 6pt), radius: 2pt,
@@ -241,7 +241,7 @@
   out for an ideal television.
 
   The drawing of the board in chapter 1, and the positions and pins of the sockets given
-  in chapters 1 and 9, are those of the earlier board, revision C3.
+  in chapters 1 and 10, are those of the earlier board, revision C3.
 
   The Griffin Jr. was designed in October 2026.
 ]

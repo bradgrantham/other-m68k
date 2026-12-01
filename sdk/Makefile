@@ -32,7 +32,7 @@ ASFLAGS = -m68000 -I$(GEN) -I. -x assembler-with-cpp
 LDFLAGS = -m68000 -nostartfiles -T user.ld -Wl,--gc-sections -Wl,-n -Wl,--no-warn-rwx-segments -L$(B)
 LDLIBS  = -Wl,--start-group -lc -lsys -Wl,--end-group -lgcc
 
-EXAMPLES = hello plasma ls cat fstest bmpview tune abench sdplay term joytest mousetest sstv ctors edit record demo gfxbench gfxtest
+EXAMPLES = hello plasma ls cat fstest bmpview tune abench sdplay term joytest mousetest sstv ctors edit record demo gfxbench gfxtest paint
 
 .PHONY: all clean check-sources host-bmpview test
 
@@ -47,7 +47,7 @@ $(B):
 
 $(B)/libsys.a: $(B)/syscall_stubs.o $(B)/newlib_shim.o $(B)/video.o $(B)/bmp.o $(B)/sstv_enc.o $(B)/sstv_play.o \
              $(B)/edit_core.o $(B)/edit_ui.o $(B)/audioin.o \
-             $(B)/gfx_core.o $(B)/gfx_shape.o $(B)/gfx_blit.o $(B)/gfx_text.o $(B)/gfx_color.o $(B)/gfx_screen.o $(B)/gfx_bmp.o
+             $(B)/gfx_core.o $(B)/gfx_shape.o $(B)/gfx_blit.o $(B)/gfx_text.o $(B)/gfx_color.o $(B)/gfx_screen.o $(B)/gfx_bmp.o $(B)/gfx_pointer.o
 	$(AR) rcs $@ $^
 
 $(B)/syscall_stubs.o: $(GEN)/syscall_stubs.S | $(B)
@@ -73,6 +73,11 @@ $(B)/gfx_core.o $(B)/gfx_shape.o $(B)/gfx_blit.o $(B)/gfx_text.o: CFLAGS += -O2 
 
 $(B)/gfxtest.elf: LDLIBS = -Wl,--start-group -lm -lc -lsys -Wl,--end-group -lgcc   # sqrt, for the test's own arithmetic
 
+# paint is two files: the program, and the tools that the PC tests also build
+$(B)/paint.elf: $(B)/paint.o $(B)/paint_core.o $(B)/crt0.o $(B)/libsys.a user.ld $(GEN)/user.ld
+	$(CC) $(LDFLAGS) -o $@ $(B)/crt0.o $(B)/paint.o $(B)/paint_core.o $(LDLIBS)
+	$(SIZE) $@
+
 $(B)/%.elf: $(B)/%.o $(B)/crt0.o $(B)/libsys.a user.ld $(GEN)/user.ld
 	$(CC) $(LDFLAGS) -o $@ $(B)/crt0.o $< $(LDLIBS)
 	$(SIZE) $@
@@ -90,12 +95,18 @@ $(B)/host/bmpview: examples/bmpview.c bmp.c bmp.h $(GEN)/palette.h
 # the graphics library checked on the PC against slow, obvious versions of each call
 # (test/gfx_test.c), with the compiler's address and undefined-behavior checks on
 GFX_HOST = gfx_core.c gfx_shape.c gfx_blit.c gfx_text.c gfx_color.c gfx_bmp.c bmp.c
-test: $(B)/host/gfx_test
+test: $(B)/host/gfx_test $(B)/host/paint_test
 	$(B)/host/gfx_test
+	$(B)/host/paint_test
 
 $(B)/host/gfx_test: test/gfx_test.c $(GFX_HOST) gfx.h gfx_impl.h bmp.h $(GEN)/palette.h
 	mkdir -p $(B)/host
 	gcc -std=gnu11 -O1 -g -fsanitize=address,undefined -Wall -Wextra -DHOST -I. -I$(GEN) -o $@ test/gfx_test.c $(GFX_HOST) -lm
+
+# the paint program's tools and the library's pointer, driven as the program drives them
+$(B)/host/paint_test: test/paint_test.c examples/paint_core.c examples/paint.h gfx_pointer.c $(GFX_HOST) gfx.h gfx_impl.h
+	mkdir -p $(B)/host
+	gcc -std=gnu11 -O1 -g -fsanitize=address,undefined -Wall -Wextra -DHOST -I. -I$(GEN) -o $@ test/paint_test.c examples/paint_core.c gfx_pointer.c $(GFX_HOST) -lm
 
 clean:
 	rm -rf $(B)

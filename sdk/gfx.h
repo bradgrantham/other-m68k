@@ -1,5 +1,6 @@
 /* gfx.h: drawing on the frame buffer and on buffers of the program's own (in build/libsys.a;
- * gfx_core.c, gfx_shape.c, gfx_blit.c, gfx_text.c, gfx_color.c, gfx_screen.c, gfx_bmp.c).
+ * gfx_core.c, gfx_shape.c, gfx_blit.c, gfx_text.c, gfx_color.c, gfx_screen.c, gfx_bmp.c,
+ * gfx_pointer.c).
  *
  *     struct gfx_surface s;
  *     gfx_back(&s);                              // the page that is not on show
@@ -48,7 +49,7 @@ extern "C" {
 #define GFX_FONT_6X10 0         /* the 53-column console's letters */
 #define GFX_FONT_8X10 1         /* the 80-column console's letters */
 
-#define GFX_PEN_MAX 8
+#define GFX_PEN_MAX 16
 #define GFX_POLY_MAX 32         /* corners of a filled polygon */
 
 #define GFX_E_INVAL (-1)        /* an argument the call cannot use */
@@ -180,6 +181,72 @@ void gfx_sprite_free(struct gfx_sprite *sp);
  * within s's clip, then draws it. */
 void gfx_sprite_draw(struct gfx_sprite *sp, int which, struct gfx_surface *s, int x, int y);
 void gfx_sprite_erase(struct gfx_sprite *sp, int which);    /* put back what gfx_sprite_draw saved; nothing if nothing is saved */
+
+/* ---- a pointer (gfx_pointer.c) ---- */
+
+/* A pointer for the mouse: a position kept inside the clip rectangle of a surface, and a
+ * picture drawn there as a sprite. The BIOS queues what the mouse reports and keeps no
+ * position of its own (programmer's guide, "The mouse").
+ *
+ *     struct gfx_surface scr;
+ *     struct gfx_pointer ptr;
+ *     struct gfx_pointer_event ev;
+ *     gfx_screen(&scr, 0);
+ *     gfx_pointer_init(&ptr, &scr, NULL, 0, 0, 0);
+ *     gfx_pointer_show(&ptr);
+ *     for (;;) {
+ *         gfx_wait_frame();
+ *         while (gfx_pointer_mouse(&ptr, &ev) == 1)
+ *             if (ev.pressed & MOUSE_LEFT) ...        // at ev.x, ev.y
+ *     }
+ *
+ * The pointer is part of the surface's picture while it is shown. Hide it before drawing
+ * where it is, before reading pixels back and before saving the picture, and show it
+ * again afterward; moving it does both. Do not move the struct after gfx_pointer_init. */
+#define GFX_POINTER_BYTES 170
+struct gfx_pointer {
+    struct gfx_surface *s;
+    struct gfx_sprite   sp;
+    struct gfx_surface  image;
+    int16_t  x, y;              /* the pixel pointed at */
+    int16_t  hot_x, hot_y;      /* that pixel's place in the image */
+    uint8_t  shown;
+    uint8_t  step_x;            /* pixels across for one count of the mouse: 2 on a wide surface */
+    uint8_t  own[GFX_POINTER_BYTES];    /* the library's cross-hair */
+};
+
+/* What one report of the mouse did. Buttons are MOUSE_LEFT, MOUSE_RIGHT and MOUSE_MIDDLE of
+ * syscalls.h. */
+struct gfx_pointer_event {
+    int16_t x, y;               /* where the pointer is after it */
+    int16_t dx, dy;             /* pixels it moved, after the edges stopped it */
+    int16_t wheel;              /* notches, toward the user positive */
+    uint8_t buttons;            /* held down after it */
+    uint8_t pressed, released;  /* that it changed */
+};
+
+/* A pointer on s, in the middle of its clip rectangle and not yet shown. image is its
+ * picture (all of a buffer surface of s's format; it is not copied, so keep it), key the
+ * picture's see-through color, and (hot_x, hot_y) the pixel of it that points. With image
+ * NULL the pointer is the library's cross-hair and the last three are not used. Takes
+ * memory with malloc: 0 or GFX_E_NOMEM. */
+int  gfx_pointer_init(struct gfx_pointer *p, struct gfx_surface *s, const struct gfx_surface *image, int key,
+                      int hot_x, int hot_y);
+void gfx_pointer_free(struct gfx_pointer *p);       /* hides it too */
+void gfx_pointer_show(struct gfx_pointer *p);       /* draw it, keeping what is under it */
+void gfx_pointer_hide(struct gfx_pointer *p);       /* put back what was under it */
+/* Put the pointer at a pixel, or move it by counts of the mouse: a count is one pixel,
+ * and two across on a wide surface, so that the same movement of the hand covers the
+ * same part of the screen in both modes. The position is kept inside the clip rectangle
+ * that s has at the time. A shown pointer is redrawn in its new place. */
+void gfx_pointer_set(struct gfx_pointer *p, int x, int y);
+void gfx_pointer_move(struct gfx_pointer *p, int dx, int dy);
+/* Take the oldest report waiting in the BIOS's queue (sys_mouse_next), move the pointer by
+ * it and say what it did. 1 with a report; 0 when none is waiting; E_NODEV (syscalls.h)
+ * while no mouse answers, which a program may ignore and go on asking, since a mouse
+ * plugged in later starts by itself. Call it until it does not return 1 and act on each
+ * report in turn, so that a stroke follows the path the mouse took. */
+int  gfx_pointer_mouse(struct gfx_pointer *p, struct gfx_pointer_event *ev);
 
 /* ---- text (gfx_text.c) ---- */
 

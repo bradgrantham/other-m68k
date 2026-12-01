@@ -1063,7 +1063,7 @@ a C callback 454.
   `pdm.h` removed; `tune`, `sdplay`, `sstv`, `abench`), architecture, HDL and emulator
   documents. `sdplay FILE` now plays 8-bit samples at the line rate; `-pcm` is accepted and
   does nothing, so the command lines in the user's guide still work. Not done: the sound
-  sections of the programmer's guide, the user's guide (chapter 8 and its figure, the
+  sections of the programmer's guide, the user's guide (chapter 9 and its figure, the
   `sdplay` table in chapter 4, the quick-reference card), `fw/README.md` and
   `sdk/README.md`, which still describe patterns.
 
@@ -1172,7 +1172,7 @@ What exists:
   spoils a sample. The BIOS's own were shortened for it (the first try gave one bad sample
   in 32); a flash write (0.13 s) and a byte sent to the keyboard still do it, which is why
   `record` refuses drive C:. The user's guide has the program (chapter 4), how the input
-  works (chapter 8), and the socket in chapter 1's notes, with screens captured while the
+  works (chapter 9), and the socket in chapter 1's notes, with screens captured while the
   emulator played three notes into the jack.
 * **Not done:** the comparator's delay and the pin's low level measured; the filter
   listened to; the board itself (placement, routing, footprints); the input socket in the

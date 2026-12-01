@@ -69,7 +69,7 @@ limits the current to 200 milliamps. If you build a controller of your own, the 
 switch pins are the easy place to start: anything that connects a pin to ground counts as
 a press.
 
-Use `joytest` from chapter 4 to check a controller, and `JOY` and `PADDLE` from chapter 6
+Use `joytest` from chapter 4 to check a controller, and `JOY` and `PADDLE` from chapter 7
 to use one in a program.
 
 ## The mouse port {ix="mouse; mouse port; PS/2!mouse"}
@@ -83,8 +83,8 @@ A mouse with a plain PS/2 plug works. So do many USB mice that were sold with a 
 green adapter from USB to PS/2, because those mice were built to speak both ways. A USB
 mouse that came without one usually speaks USB only, and an adapter will not help it.
 
-The mouse does nothing at the prompt or in the editor. Programs read it:
-`mousetest` from chapter 4 shows what it sends, and draws with it.
+The mouse does nothing at the prompt or in the editor. Programs read it: `paint`
+(chapter 6) draws with it, and `mousetest` from chapter 4 shows what it sends.
 
 ## The serial ports {ix="serial ports; FTDI cable; baud; serial ports!settings"}
 
@@ -126,7 +126,7 @@ that the BIOS does not touch it, and it belongs to whatever program wants it:
   [Ctrl]{.key} + [D]{.key} at the far end.
 - **`sstv`** watches the port while it is sending, and stops if an [ESC]{.key} arrives.
 - **`srec`**, a monitor command, receives a program sent from another computer. Chapter
-  11 describes it.
+  12 describes it.
 
 To watch the self-test report, connect the cable, open a terminal program on the other
 computer at 38400 8N1, and press RESET on the Griffin Jr.
@@ -142,7 +142,7 @@ serial port to itself, and such a program has to set the port up before using it
 
 The yellow VIDEO socket carries the picture as composite video, the signal that the
 yellow input of a television expects, and it follows the NTSC standard. The audio socket
-is described in chapter 8.
+is described in chapter 9.
 
 Composite video sends the whole picture down one wire, with the color folded in on top
 of the brightness. A television has to pull the two apart again and never quite manages,
@@ -174,7 +174,7 @@ Most computers leave the making of a television signal to a chip built for the j
 the Griffin Jr. the two CPLDs do it between them. CPLD 1 counts out the pixels, the
 lines and the frames, so it knows at every instant what the television should be drawing.
 CPLD 2 turns that into eight on-or-off wires: four carry the brightness of the pixel as a
-binary number, three carry the ripple that chapter 7 described as the color, and one
+binary number, three carry the ripple that chapter 8 described as the color, and one
 carries the pulses that tell the set where each line and each frame begins.
 
 Each of the eight wires goes through a resistor to one meeting point, where they add up

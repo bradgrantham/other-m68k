@@ -179,6 +179,27 @@
   "shot": true,
   "frames": 800
  },
+ "paint": {
+  "note": "The mouse draws the picture by the \\<m:..> steps of the emulator's --type: a sky filled in, the ground, a sun, a house of two rectangles and two thick lines, words, and a path with the brush. A pause stands between keys and mouse steps wherever their order matters.",
+  "keys": "paint\n\\p\\p\\p\\pf]]]]---------\\p\\<m:+l>\\<m:-l>\\prr[[==\\p\\<m:-160,60>\\<m:+l>\\<m:160,30>\\<m:159,29>\\<m:-l>\\pee[=======\\p\\<m:-59,-100>\\<m:0,-89>\\<m:+l>\\<m:21,18>\\<m:-l>\\pr[---\\p\\<m:-100,62>\\<m:-91,0>\\<m:+l>\\<m:80,60>\\<m:-l>\\pl3[--\\p\\<m:-86,-60>\\<m:+l>\\<m:46,-40>\\<m:-l>\\<m:+l>\\<m:46,40>\\<m:-l>\\pr------\\p\\<m:-56,20>\\<m:+l>\\<m:20,40>\\<m:-l>\\pt2]===========\\p\\<m:-120,-100>\\<m:0,-70>\\<m:+l>\\<m:-l>\\pMy house\n\\pb3[\\p\\<m:110,100>\\<m:0,72>\\<m:+l>\\<m:-10,12>\\<m:8,12>\\<m:-12,12>\\<m:6,12>\\<m:-l>\\p\\<m:150,-120>\\p",
+  "shot": true,
+  "frames": 3000
+ },
+ "paint_panel": {
+  "keys": "paint\n\\p\\p\\p\\pf]]]]---------\\p\\<m:+l>\\<m:-l>\\prr[[==\\p\\<m:-160,60>\\<m:+l>\\<m:160,30>\\<m:159,29>\\<m:-l>\\pee[=======\\p\\<m:-59,-100>\\<m:0,-89>\\<m:+l>\\<m:21,18>\\<m:-l>\\pr[---\\p\\<m:-100,62>\\<m:-91,0>\\<m:+l>\\<m:80,60>\\<m:-l>\\pl3[--\\p\\<m:-86,-60>\\<m:+l>\\<m:46,-40>\\<m:-l>\\<m:+l>\\<m:46,40>\\<m:-l>\\pr------\\p\\<m:-56,20>\\<m:+l>\\<m:20,40>\\<m:-l>\\pt2]===========\\p\\<m:-120,-100>\\<m:0,-70>\\<m:+l>\\<m:-l>\\pMy house\n\\pb3[\\p\\<m:110,100>\\<m:0,72>\\<m:+l>\\<m:-10,12>\\<m:8,12>\\<m:-12,12>\\<m:6,12>\\<m:-l>\\p\t\\p\\<m:60,-10>\\p",
+  "shot": true,
+  "frames": 3000
+ },
+ "paint_save": {
+  "keys": "paint\n\\p\\p\\p\\pf]]]]---------\\p\\<m:+l>\\<m:-l>\\prr[[==\\p\\<m:-160,60>\\<m:+l>\\<m:160,30>\\<m:159,29>\\<m:-l>\\pee[=======\\p\\<m:-59,-100>\\<m:0,-89>\\<m:+l>\\<m:21,18>\\<m:-l>\\pr[---\\p\\<m:-100,62>\\<m:-91,0>\\<m:+l>\\<m:80,60>\\<m:-l>\\pl3[--\\p\\<m:-86,-60>\\<m:+l>\\<m:46,-40>\\<m:-l>\\<m:+l>\\<m:46,40>\\<m:-l>\\pr------\\p\\<m:-56,20>\\<m:+l>\\<m:20,40>\\<m:-l>\\pt2]===========\\p\\<m:-120,-100>\\<m:0,-70>\\<m:+l>\\<m:-l>\\pMy house\n\\pb3[\\p\\<m:110,100>\\<m:0,72>\\<m:+l>\\<m:-10,12>\\<m:8,12>\\<m:-12,12>\\<m:6,12>\\<m:-l>\\p\\^sD:HOUSE",
+  "shot": true,
+  "frames": 3000
+ },
+ "paint_wide": {
+  "keys": "paint -w\n\\p\\p\\p\\pt2\\p\\<m:-140,-90>\\<m:+l>\\<m:-l>\\pSixteen grays\n\\prr\\p\\<m:0,40>\\<m:+l>\\<m:40,60>\\<m:-l>\\p[[[\\p\\<m:10,-60>\\<m:+l>\\<m:40,60>\\<m:-l>\\p[[[\\p\\<m:10,-60>\\<m:+l>\\<m:40,60>\\<m:-l>\\p[[[\\p\\<m:10,-60>\\<m:+l>\\<m:40,60>\\<m:-l>\\pe]]]]]]]]]\\p\\<m:50,-30>\\<m:+l>\\<m:40,35>\\<m:-l>\\p\t\\p\\<m:-120,60>\\p",
+  "shot": true,
+  "frames": 2200
+ },
  "term": {
   "keys": "term\nhello from the Griffin\n",
   "serial": "hello from the other computer\n",

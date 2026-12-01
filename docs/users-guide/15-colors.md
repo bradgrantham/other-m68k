@@ -1,7 +1,7 @@
 # The color chart {ix="colors!chart; hue; grays"}
 
 Each square shows one color with its byte in hex. The first digit of the byte is the row
-and the second is the column. Chapter 7 explains how the number is made up.
+and the second is the column. Chapter 8 explains how the number is made up.
 
 ![The 144 colors. Bytes that begin with 2, 4, 6, 8, a, c or e are the grays of the top row again.](figures/colors.svg){width=100%}
 

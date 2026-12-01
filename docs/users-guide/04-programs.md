@@ -11,7 +11,8 @@ and the last section of this chapter describes that package.
 | Program | What it does |
 |----------|--------------------|
 | `edit` | The text editor. Chapter 5 describes it |
-| `basic` | The BASIC language. Chapter 6 is all about it |
+| `paint` | The painting program. Chapter 6 describes it |
+| `basic` | The BASIC language. Chapter 7 is all about it |
 | `hello` | Prints a few facts about the machine |
 | `plasma` | A moving pattern of color |
 | `demo` | A tour of what the screen can do, a scene at a time |
@@ -62,7 +63,7 @@ switch chooses which one goes to the television. `plasma` always draws on the pa
 cannot see. When that page is finished, it flips the switch and starts drawing on the
 other one.
 
-Because you only ever see finished pictures, the movement is clean. Chapter 7 shows how to
+Because you only ever see finished pictures, the movement is clean. Chapter 8 shows how to
 flip pages yourself.
 :::
 
@@ -98,7 +99,7 @@ up with the television.
 
 Scene 5 is worth a look on a real television. The star and the circle on the left are
 drawn one pixel wide and those on the right two pixels wide, in the same colors. On the
-television the left side keeps its brightness and loses most of its color, and chapter 7
+television the left side keeps its brightness and loses most of its color, and chapter 8
 says why. On the emulator both sides look the same.
 
 ::: curious
@@ -108,7 +109,7 @@ Every scene is drawn by the same set of ready-made routines, which programmers c
 library. It knows how to draw lines, circles, filled shapes and letters, how to copy a
 small picture onto a big one, and how to do all of it on either page and at either screen
 width. The source of `demo` is `sdk/examples/demo.c`, and it is the place to start if you
-want moving pictures in a program of your own. Chapter 11 says more.
+want moving pictures in a program of your own. Chapter 12 says more.
 :::
 
 ## bmpview {ix="`bmpview`; BMP file; pictures!from a file; dithering"}
@@ -141,7 +142,7 @@ wanted. This is called dithering, and you can see it if you look closely at the 
 picture above.
 
 Some colors are out of reach even of a mixture. The Griffin Jr.'s colors are soft ones,
-as chapter 7 explains, and no blend of them makes a strong red. When a picture asks for a
+as chapter 8 explains, and no blend of them makes a strong red. When a picture asks for a
 color like that, `bmpview` keeps the brightness and the hue and lets the color be
 weaker. A bright red comes out as a dull brick red, but the light and shade of the picture
 are kept.
@@ -169,7 +170,7 @@ note as it goes. Press any key to stop it.
 
 There are two voices, a melody and a bass line under it. No recording is involved: the
 program works out the shape of the sound wave as it plays, about 15,700 values a second,
-and hands them to the BIOS a small batch at a time. Chapter 8 explains how those numbers
+and hands them to the BIOS a small batch at a time. Chapter 9 explains how those numbers
 become sound.
 
 ## sdplay {ix="`sdplay`; sound!from a file; PCM file; `ffmpeg`"}
@@ -254,7 +255,7 @@ the machine stops for a moment each time it writes there, which would leave gaps
 recording.
 
 Nothing comes out of the audio socket while `record` is running, because one part of the
-machine does both jobs and it can only do one at a time. Chapter 8 explains how the input
+machine does both jobs and it can only do one at a time. Chapter 9 explains how the input
 works.
 
 ## joytest {ix="`joytest`; joystick!testing; paddles!testing"}
@@ -338,7 +339,7 @@ paddle and measures how long that takes. The further you turn the knob, the long
 
 The two paddles report back along the same wires as the joystick's up and down switches.
 While the Griffin Jr. is timing paddles, a joystick pushed up or down would confuse it,
-and so a program has to choose one or the other. `-j` chooses the joystick. Chapter 9 goes
+and so a program has to choose one or the other. `-j` chooses the joystick. Chapter 10 goes
 through the port pin by pin.
 :::
 
@@ -402,12 +403,12 @@ to the other computer to send back what it wants you to see. If you want to see 
 typing as well, start it with `term -echo`.
 
 You need a serial cable to use `term`, and the other computer must be set to 38400 baud.
-Chapter 9 covers the cable and the settings.
+Chapter 10 covers the cable and the settings.
 
 ## The programmers' examples {ix="`abench`; examples for programmers"}
 
 Three programs are there mainly to be read. Their source code is part of the software for
-the Griffin Jr., and chapter 11 points you to it. Two of them, `ls` and `cat`, do what
+the Griffin Jr., and chapter 12 points you to it. Two of them, `ls` and `cat`, do what
 monitor commands already do, so they are kept in the card package and not on drive C:.
 
 **`ls`** lists a directory, much as the monitor's `dir` does. The monitor has a command of
@@ -425,7 +426,7 @@ with `ls`, type `cat.elf` to get the program and not the monitor's command.
 
 **`abench`** is on drive C:. It measures how much of the processor is left for a program
 while sound is playing, for each of the ways a program can make sound. The numbers matter
-if you are writing a game, and chapter 8 explains what they mean. Its lines are longer
+if you are writing a game, and chapter 9 explains what they mean. Its lines are longer
 than 53 characters, so type `mode 640` first, as was done here, to see them unbroken.
 
 ```{.screen session=abench}
@@ -466,7 +467,7 @@ your card on another computer.
 | `SSTV.ELF` | The `sstv` program described above |
 | `FSTEST.ELF` | A test that writes a file, reads it back and reports whether the two match. Useful when a card or drive C: is in doubt |
 | `LS.ELF` `CAT.ELF` | The two programmers' examples described above |
-| `GUESS.BAS` and five more | The BASIC programs from chapter 6, ready to run, so that you need not type them in |
+| `GUESS.BAS` and five more | The BASIC programs from chapter 7, ready to run, so that you need not type them in |
 | `GREET.CMD` | The script from chapter 3 |
 | `README.TXT` | A list of what is on the card |
 

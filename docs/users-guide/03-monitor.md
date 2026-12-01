@@ -99,7 +99,7 @@ this chapter), the clock, serial port A, the keyboard and the mouse. The last li
 `none` if no mouse is plugged in.
 
 `info hw` prints a second list instead, of registers and counters. It will mean more once
-you have read chapter 10.
+you have read chapter 11.
 
 ## Typing and fixing mistakes {ix="keys!at the prompt; `history`; Tab key; ESC key!at the prompt"}
 
@@ -312,7 +312,7 @@ change from one mode to the other, everything on the screen is drawn again in th
 size and nothing is lost.
 
 Eighty columns want a sharp picture. A monochrome monitor, the one-color kind that
-chapter 9 describes, shows them well. An ordinary television may blur the narrow letters
+chapter 10 describes, shows them well. An ordinary television may blur the narrow letters
 into one another, and there 53 columns is the better choice.
 
 `mode` takes a second word when you want something other than the usual pairing:
@@ -327,7 +327,7 @@ into one another, and there 53 columns is the better choice.
 
 Programs that draw in color, such as `plasma` and `bmpview`, need the 320-pixel screen.
 They switch to it by themselves, and when they end the Griffin Jr. puts back the mode you
-chose. The one exception is BASIC, which chapter 6 explains.
+chose. The one exception is BASIC, which chapter 7 explains.
 
 ### Margins {ix="`margin`; margins; television!edges of the picture; screen!edges cut off"}
 
@@ -409,7 +409,7 @@ during the memory test skips it.
 ## Looking into memory {ix="memory!looking at and changing; addresses; `md`; `mb`"}
 
 Everything the Griffin Jr. knows is a number stored at an **address**, and the monitor
-lets you look at any address and change what is there. Chapter 10 has the full map of what
+lets you look at any address and change what is there. Chapter 11 has the full map of what
 lives where. This is a first look.
 
 ```{.screen session=md}
@@ -452,7 +452,7 @@ An orange stripe and a green stripe appear across the middle of the screen.
 The first number is the address to start at, the second is how many bytes to fill and the
 third is the byte to write. Hex `1900` bytes is 6,400 pixels, which is 20 rows of 320. The
 byte `fa` is a bright orange and `38` is green. Try `7a` for sky blue and `0f` for white.
-Chapter 7 explains how a byte becomes a color, and `cls` wipes the stripes away when you
+Chapter 8 explains how a byte becomes a color, and `cls` wipes the stripes away when you
 have finished.
 
 ::: careful
@@ -522,4 +522,4 @@ tell you where the program was when you stopped it.
 | `reset` | The same as pressing RESET |
 
 The commands not covered here deal with the SD card, the serial port and the ROM itself.
-They come up in chapters 9 and 10, and the appendix lists every command in full.
+They come up in chapters 10 and 11, and the appendix lists every command in full.

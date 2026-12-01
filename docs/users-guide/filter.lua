@@ -7,7 +7,7 @@
 --   [ESC]{.key}                   a key cap
 --   ![caption](shots/x.png)       pictures live under build/, at /build/... for Typst
 --
--- The index (guide.typ gathers the entries and 17-index.md prints them):
+-- The index (guide.typ gathers the entries and 18-index.md prints them):
 --   ## The clock {ix="clock; `date`"} entries for the page a section starts on; `;` separates
 --                                     entries, `main!sub` is a sub-entry, backticks mark code
 --   []{.ix t="RESET button"}          entries for the page this point lands on

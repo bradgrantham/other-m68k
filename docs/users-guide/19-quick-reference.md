@@ -1,6 +1,6 @@
 ```{=typst}
 // The quick-reference card.  It repeats, in short form, appendices A and B, the editor's key
-// table, the programs' command lines and a few addresses from chapter 10: when one of those
+// table, the programs' command lines and a few addresses from chapter 11: when one of those
 // changes, change it here too.
 #set page(header: none, margin: (inside: 0.8in, outside: 0.45in, top: 0.5in, bottom: 0.65in))
 #pagebreak(to: "odd", weak: true)
@@ -84,6 +84,15 @@
     [Neither], [Ready],
     [Taking turns], [The RAM failed its test],
   )
+  #qr-group("Where things are (hex)", w: 32%,
+    [`008000`], [Where programs load],
+    [`0da800`], [Page 1 of the picture],
+    [`0ed400`], [Page 0. Each row is `140` bytes],
+    [`e00000`], [The ROM],
+    [`f00006`], [GPIO: the lights. Keep bits 0 and 1 set],
+    [`f10000`], [Write here to show page 0],
+    [`f10002`], [Write here to show page 1],
+  )
 ]
 #pagebreak()
 #qr-side([Griffin Jr. quick reference], [The editor, the programs and BASIC])[
@@ -103,8 +112,18 @@
     [#k[Ctrl] + #k[S]], [Save],
     [#k[Ctrl] + #k[Q]], [Quit],
   )
+  #qr-group([Painting: `paint [-w] [FILE]`], w: 44%,
+    [#k[←] #k[→] #k[↑] #k[↓]  #k[Space]], [Move the pointer; draw],
+    [#k[Tab]], [The panel of tools and colors],
+    [#k[B] #k[L] #k[R] #k[E]], [Brush, line, rectangle, ellipse],
+    [#k[F] #k[P] #k[T]], [Fill, pick a color, text],
+    [#k[1] to #k[4]  #k[X]], [Brush size; swap the two colors],
+    [#k[\[] #k[\]]  #k[-] #k[=]], [Hue; darker, brighter],
+    [#k[Ctrl] + #k[Z] #k[S] #k[O] #k[N]], [Undo, save, open, new],
+    [#k[ESC]  #k[Ctrl] + #k[Q]], [Give up a shape; leave],
+  )
   #qr-group("The programs", w: 47%,
-    [`basic [FILE]`], [BASIC, or run a BASIC program. `-m` for programs from old books, `-s` to use serial port A],
+    [`basic [FILE]`], [BASIC. `-m`: programs from old books. `-s`: on serial port A],
     [`bmpview FILE [-s]`], [Show a BMP picture. `-s` fills the screen],
     [`sdplay FILE`], [Play a WAV or raw sound file. `-half`: raw at 7,850 a second],
     [`record FILE`], [Record sound to a file on D:. Add `--time 30`, `--rate 15700`],
@@ -115,23 +134,6 @@
     [`tune`  `hello`], [Music; facts],
     [`sstv [FILE]`], [On the card. Send a picture as sound. `--mode r36`, `r72` or `m1`, `--loop`],
   )
-  #qr-group("Colors", w: 26%,
-    [byte], [hue × 32, + 16 for color, + brightness (0 to 15)],
-    [hue 0 1 2 3], [Yellow-green, green, blue-green, sky blue],
-    [hue 4 5 6 7], [Violet-blue, purple, rose, orange],
-    [`00`  `08`  `0f`], [Black, gray, white],
-    [`38`  `7a`  `fa`], [Green, sky blue, orange],
-  )
-  #qr-group("Where things are (hex)", w: 32%,
-    [`008000`], [Where programs load],
-    [`0da800`], [Page 1 of the picture],
-    [`0ed400`], [Page 0. Each row is `140` bytes],
-    [`e00000`], [The ROM],
-    [`f00006`], [GPIO: the lights. Keep bits 0 and 1 set],
-    [`f10000`], [Write here to show page 0],
-    [`f10002`], [Write here to show page 1],
-  )
-  #colbreak()
   #qr-group("BASIC: working on a program", w: 44%,
     [`RUN`  `LIST`  `NEW`], [Run, show, throw away],
     [`SAVE "NAME"`], [Write to a file],
@@ -139,6 +141,7 @@
     [#k[Ctrl] + #k[C]  `CONT`], [Stop; carry on],
     [`QUIT`], [Leave BASIC],
   )
+  #colbreak()
   #qr-group("BASIC: statements", w: 44%,
     [`PRINT`  `INPUT`  `GET`], [Show, ask, get one key],
     [`IF` ... `THEN` ... `ELSE`], [Choose],
@@ -166,6 +169,13 @@
     [`SPRITE DEFINE n, x, y, w, h`], [Take a sprite],
     [`SPRITE n, x, y`], [Draw it],
     [`TEXT`], [Back to text],
+  )
+  #qr-group("Colors", w: 26%,
+    [byte], [hue × 32, + 16 for color, + brightness (0 to 15)],
+    [hue 0 1 2 3], [Yellow-green, green, blue-green, sky blue],
+    [hue 4 5 6 7], [Violet-blue, purple, rose, orange],
+    [`00`  `08`  `0f`], [Black, gray, white],
+    [`38`  `7a`  `fa`], [Green, sky blue, orange],
   )
   #qr-group("BASIC: sound, controllers, time", w: 52%,
     [`BEEP`], [A short tone],

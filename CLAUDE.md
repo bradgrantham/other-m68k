@@ -44,7 +44,7 @@ change to the firmware or the program list is not finished until the guide match
   captured, not typed from memory.
 - **Index and quick-reference card.** A new section, command, program or BASIC word gets
   its index entries when it is written (the guide's README has the markup). The card on the
-  last leaf (`18-quick-reference.md`) repeats the monitor commands, the editor's keys, the
+  last leaf (`19-quick-reference.md`) repeats the monitor commands, the editor's keys, the
   programs' command lines and the BASIC summary in short form: change it with them, and
   keep each side to one page.
 - **Source and build:** one Markdown file per chapter, built to PDF by `make -C docs/users-guide`

@@ -636,9 +636,11 @@ last report, the buttons, and the wheel. The BIOS asks the mouse for `MOUSE_RATE
 second, one a frame, and a mouse at rest sends none. There is no pointer in the BIOS and
 nothing is drawn: a program keeps a position of its own, adds `dx` and `dy` to it, and
 keeps it on the screen. One count to a pixel suits the 320-wide mode, down and across; in
-the 640-wide mode a pixel is half as wide, so use two pixels a count across. A pointer is a
-sprite of the graphics library ([The graphics library](#the-graphics-library)), drawn by
-the program in its own loop; `sdk/examples/mousetest.c` does it in a page of code.
+the 640-wide mode a pixel is half as wide, so use two pixels a count across. The graphics
+library has this ready made: `gfx_pointer_mouse` takes a report, moves a pointer it keeps
+inside a surface's clip rectangle, and draws it as a sprite
+([The graphics library](#the-graphics-library), "A pointer"). `sdk/examples/mousetest.c`
+does the same by hand in a page of code, which is the place to look for how it works.
 
 **Which call.** A program that only wants to know where the pointer is now, once a frame,
 calls `sys_mouse` and uses the sum. `pressed` and `released` are there so that a click
@@ -1012,9 +1014,10 @@ and `hello` prints it.
 
 `sdk/gfx.h` (in `libsys.a`) draws on either page, and on buffers of the program's own, in
 both video modes: runs, rectangles, lines, circles and ellipses, filled polygons, flood
-fill, copies with a see-through color, sprites, the BIOS's two sets of letters at any
-position and size, and BMP files written and read back. A program carries only the parts it
-calls. `examples/demo.c` (`demo` on C:) uses most of it.
+fill, copies with a see-through color, sprites, a pointer for the mouse, the BIOS's two
+sets of letters at any position and size, and BMP files written and read back. A program
+carries only the parts it calls. `examples/demo.c` (`demo` on C:) uses most of it, and the
+paint program (`examples/paint.c`, `paint` on C:) is a whole application built on it.
 
 ```c
 #include "gfx.h"
@@ -1073,7 +1076,7 @@ share no pixel and leave none out, which is what a solid made of triangles needs
 
 **The pen.** `gfx_dot`, `gfx_line` and the outlines stamp a rectangle, the pen, at each of
 their points; it reaches right and down from the point. It starts 1 x 1 and
-`gfx_pen(&s, w, h)` sets it (up to 8 x 8). Erasing is drawing again in the background color
+`gfx_pen(&s, w, h)` sets it (up to 16 x 16). Erasing is drawing again in the background color
 with the same pen. `gfx_pixel`, the runs, the filled shapes, copies and text do not use it.
 
 **Thin colored lines.** The library draws what it is told, and on a television a colored
@@ -1115,6 +1118,63 @@ gfx_flip();
 ```
 
 With several, draw them in one order and erase them in the opposite order.
+
+**A pointer.** The BIOS queues what the mouse reports and keeps no position
+([The mouse](#the-mouse)). A `struct gfx_pointer` is the position, kept inside the clip
+rectangle of a surface, and a picture drawn there as a sprite, so that what is under it
+comes back when it moves:
+
+```c
+/* dots.c: a pointer that follows the mouse; the left button leaves a square, any key ends. */
+#include <stddef.h>
+#include "syscalls.h"
+#include "hw.h"
+#include "gfx.h"
+
+int main(void)
+{
+    struct gfx_surface scr;
+    struct gfx_pointer ptr;
+    struct gfx_pointer_event ev;
+    gfx_screen(&scr, 0);                        /* the page on show, in the mode in use */
+    gfx_clear(&scr, HSL(3, 1, 3));
+    if (gfx_pointer_init(&ptr, &scr, NULL, 0, 0, 0) != 0) return 1;     /* NULL: the library's cross-hair */
+    gfx_pointer_show(&ptr);
+    while (sys_pollchar() < 0) {
+        gfx_wait_frame();
+        while (gfx_pointer_mouse(&ptr, &ev) == 1) {
+            if (ev.pressed & MOUSE_LEFT) {
+                gfx_pointer_hide(&ptr);         /* off the picture while it changes */
+                gfx_frect(&scr, ev.x - 3, ev.y - 3, 7, 7, HSL(7, 1, 12));
+                gfx_pointer_show(&ptr);
+            }
+        }
+    }
+    gfx_pointer_free(&ptr);
+    sys_con_clear();
+    return 0;
+}
+```
+
+| call | what it does |
+|---|---|
+| `gfx_pointer_init(&p, &s, image, key, hot_x, hot_y)` | a pointer on `s`, in the middle of its clip rectangle and not yet shown. `image` is a buffer surface with see-through color `key`, and (`hot_x`, `hot_y`) the pixel of it that points; with `image` `NULL` it is the library's cross-hair, whose middle is open so that the pixel pointed at can be seen. 0 or `GFX_E_NOMEM` |
+| `gfx_pointer_show(&p)`, `gfx_pointer_hide(&p)` | draw it, keeping what is under it; put that back |
+| `gfx_pointer_set(&p, x, y)` | put it at a pixel |
+| `gfx_pointer_move(&p, dx, dy)` | move it by counts of the mouse: a count is one pixel, and two across on a wide surface, so that the hand covers the same part of the screen in both modes |
+| `gfx_pointer_mouse(&p, &ev)` | take the oldest report from the BIOS (`sys_mouse_next`), move the pointer by it, and fill in `ev`: `x`, `y`, the pixels moved `dx`, `dy`, `wheel`, and `buttons`, `pressed`, `released` as `MOUSE_LEFT`, `MOUSE_RIGHT`, `MOUSE_MIDDLE`. 1 with a report, 0 with none, `E_NODEV` while no mouse answers |
+| `gfx_pointer_free(&p)` | hide it and give its memory back |
+
+While it is shown the pointer is part of the surface's picture. Hide it before drawing
+where it is, before reading pixels back (`gfx_get`, a flood fill, a copy) and before saving
+the picture, and show it again afterward; moving it does both. Call `gfx_pointer_mouse`
+until it does not return 1 and act on each report in turn, and a line drawn from point to
+point follows the path the hand took. `E_NODEV` need not end the program: a mouse plugged
+in later starts by itself. A joystick or keys can move the same pointer with
+`gfx_pointer_set`, as `paint` does, which also shows two things to watch for in a program
+of that size: it keeps the pointer hidden while a stroke is drawn under it, and it takes
+the mouse's queue before the keys', because nothing says which of a key and a click came
+first when both are waiting.
 
 **Pictures in files.** `gfx_save_bmp(&s, path)` writes a surface as a BMP: 8 bits a pixel
 with the color table of `generated/palette.h` for a color surface, 4 bits and 16 grays for

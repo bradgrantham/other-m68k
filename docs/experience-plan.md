@@ -6,7 +6,7 @@ should exist so that the machine rewards that exploration. Nothing here is desig
 each item gets its own design discussion before it is built.
 
 Already in place: the monitor (line editor, scripts, drives C: and D:), the SDK examples
-(`cat`, `ls`, `bmpview`, `plasma`, `demo`, `sdplay`, `sstv`, `term`, `tune`, `joytest`), and BASIC
+(`cat`, `ls`, `bmpview`, `plasma`, `demo`, `paint`, `sdplay`, `sstv`, `term`, `tune`, `joytest`), and BASIC
 with graphics and sound, which lives in its own tree (`../polybasic`, `make griffinjr`
 builds `BASIC.ELF`) and is therefore not on this list.
 
@@ -27,10 +27,18 @@ builds `BASIC.ELF`) and is therefore not on this list.
 
 ## Showing what the hardware can do
 
-5. **Paint program.** A picker for the screen's hues and luminances, joystick or
-   mouse (a PS/2 mouse on port B; the BIOS has its driver and the calls `sys_mouse` and
-   `sys_mouse_next` as of 2026-11-30, and `mousetest -p` is a first sketch of drawing with it), saves
-   BMPs that `bmpview` and `sstv` already read.
+5. **Paint program.** DONE 2026-12-01: `paint` on C: (`sdk/examples/paint.c` and
+   `paint_core.c`; guide chapter 6). The picture is the whole of page 1, 320 x 240 in the
+   144 colors or, with `-w`, 640 x 240 in 16 grays; the mouse, the joystick and the keys
+   all move the pointer; brush (four sizes), line, rectangle, ellipse and circle, fill,
+   pick a color, text; a drawing and a background color, the right button drawing in the
+   second; a panel of tools and colors on Tab; one step of undo; BMP files that `bmpview`
+   and `sstv` read, and the picture left on page 1. The pointer went into the graphics
+   library (`gfx_pointer_*`). Left for later: zoom for work a pixel at a time, cut, copy
+   and paste, more than one step of undo. Known and not yet tried on a television: the
+   look of a shape while it is dragged (it is rubbed out and drawn again on the page on
+   show). The original note: A picker for the screen's hues and luminances, joystick or
+   mouse, saves BMPs that `bmpview` and `sstv` already read.
 6. **Music tracker or soft-synth.** A 3- or 4-voice wavetable player with a pattern editor
    on the audio stream (one 8-bit sample per video line, about 15.7 kHz). A MOD player is the
    stretch goal.

@@ -124,7 +124,7 @@ pins are put to work reading the joystick.
 
 []{.ix t="video encoder"}**The video encoder** (15) is on the first board only. It is a chip that turns red, green
 and blue signals into a signal a television understands. Revision 2 has no such chip,
-because the two CPLDs do that job themselves, and chapter 9 says how.
+because the two CPLDs do that job themselves, and chapter 10 says how.
 
 []{.ix t="bus buffers"}**The two bus buffers** (16) pass data between the processor and the RAM. The picture and
 the processor both need the RAM several times in every millionth of a second, and the buffers

@@ -187,12 +187,12 @@ The first two lines reach the same sky blue by both routes. The third shows what
 of pure red: color 212, which is the rose at brightness 4, a dark and dusty red. The last
 shows what BASIC says to a hue of 8.
 
-Chapter 7 explains what is inside the number, and appendix C shows every color with its
+Chapter 8 explains what is inside the number, and appendix C shows every color with its
 number.
 
 ::: careful
 Make colored shapes at least two pixels wide. A television cannot show the true hue of
-anything a single pixel wide, for a reason that chapter 7 gives, so thin colored lines
+anything a single pixel wide, for a reason that chapter 8 gives, so thin colored lines
 and colored lettering are best avoided. White and the grays have no such limit, which is
 why the programs in this chapter write their messages in white.
 :::
