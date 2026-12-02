@@ -1,5 +1,6 @@
 # HDMI audio test for a Pico 2: see README.md.
 #   cmake -B build -DPICO_SDK_PATH=/path/to/pico-sdk && cmake --build build
+# For a Pico 2 W add -DPICO_BOARD=pico2_w.
 cmake_minimum_required(VERSION 3.13)
 set(PICO_BOARD pico2 CACHE STRING "the board")
 include(pico_sdk_import.cmake)
