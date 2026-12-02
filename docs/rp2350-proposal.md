@@ -369,24 +369,9 @@ display's own processing.
 
 ### Looked at as an aside: the whole machine on a Pico 2 (2026-12-02; not planned)
 
-Brad asked what it would be to drop the 68000 and recompile everything for the RP2350:
-BIOS and C: in its flash, D: on an SD card, two USB ports, HDMI. He does not plan it.
-For the record:
-
-* The C parts recompile (monitor, console, FatFs, the SDK's programs, BASIC), and the
-  video path is the test firmware's with the frame buffer read directly. The 68000
-  assembly, the system-call mechanism, the program loader and every driver are rewritten.
-* 520 KB of RAM against 1 MB, less two frame buffer pages and the display and USB code:
-  perhaps 250 to 300 KB for programs (a guess). More needs external PSRAM on the flash
-  bus, which a Pico 2 does not bring out. The joystick port and a serial port are a few
-  pins each and no obstacle.
-* Many times faster than a 14 MHz 68000 (50 to 100 by estimate), so anything paced by the
-  processor needs holding back.
-* It loses most of what is period: no 68000 to write assembly for, no registers of
-  `HARDWARE.md` to poke, no bus, no chips in sockets. Machines of this kind exist
-  (PicoMite, from memory).
-* It could still make composite from a few resistors and scan its frame buffer straight
-  out, so the low latency is not what tells the two apart. The 68000 is.
+No 68000 at all, with everything compiled again for the RP2350. Brad asked what it would
+be and does not plan it. It is a different machine from this proposal's, and it has its
+own file: `docs/pico-2-griffin-jr.md`.
 
 ## What the RP2350 does
 
