@@ -13,7 +13,10 @@ and shows it on the screen.
 
 ## What you need
 
-* A Raspberry Pi Pico 2 (RP2350A). GPIO 12 to 19 are the only pins HSTX reaches.
+* A Raspberry Pi Pico 2 or Pico 2 W (both RP2350A, with the same header). GPIO 12 to 19
+  are the only pins HSTX reaches. On a Pico 2 W the wireless chip is left switched off
+  and its pins (GPIO 23, 24, 25 and 29) are not touched; the LED is on that chip, so it
+  stays dark.
 * An HDMI socket on a breakout, with **about 270 ohms in series with each of the eight
   signal wires** if the breakout has none (the Pico DVI Sock and Adafruit's HSTX boards
   have them).
@@ -53,6 +56,10 @@ cmake -S rp2350/hdmi-audio-test -B build/hdmi-audio-test -DPICO_SDK_PATH=/path/t
 cmake --build build/hdmi-audio-test
 ```
 
+For a Pico 2 W add `-DPICO_BOARD=pico2_w` to the first line. The only difference is that
+the LED is left alone: a program built for the Pico 2 would toggle GPIO 25, which on the
+W is the wireless chip's select line.
+
 Two programs come out, the same but for the system clock:
 
 | file | system clock | |
@@ -85,7 +92,8 @@ by five, 48 MHz), and the other makes exactly 126 MHz for the serialiser: a pixe
   | `late lines N, jumps N, odd interrupts N` | all three should stay 0 |
   | `N frames/s; samples sent N` | 60.00, and 48,000 more each second |
 
-The LED changes every second while core 0 is alive.
+On a Pico 2 the LED changes every second while core 0 is alive. On a Pico 2 W the count
+of seconds on the screen is the sign of life.
 
 ## What to report
 
@@ -146,7 +154,8 @@ The first three files have no hardware in them. The test runs them on the host.
   second at some 1,640 each), the pixel rows 41% (14,400 a second at some 1,215, which is
   3.8 a pixel) and the line lists the rest; the hand-over (60,300 interrupts a second, 32
   instructions in `scanout_next` and about 45 around it) adds about 4.7 million.
-* **Both programs build** with SDK 2.3.1 without a warning.
+* **Both programs build** with SDK 2.3.1 without a warning, for the Pico 2 and for the
+  Pico 2 W.
 
 Not checked, because it takes the hardware: the clock arrangement, the serialiser's and
 DMA's registers (they follow Raspberry Pi's example, and the pixel format and the doubling

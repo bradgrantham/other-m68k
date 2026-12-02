@@ -9,7 +9,7 @@
  *
  * Core 1 does everything that has a deadline: it prepares lines ahead of time into a ring
  * and its DMA interrupt hands them to the serialiser.  Core 0 draws the text, blinks the
- * LED and prints.
+ * LED (where the board has one on a pin) and prints.
  *
  * The register set-up of the serialiser and of DMA follows Raspberry Pi's
  * pico-examples/hstx/dvi_out_hstx_encoder (BSD-3-Clause, (c) 2024 Raspberry Pi (Trading)
@@ -298,8 +298,12 @@ int main(void)
 {
     clocks_setup();
     stdio_init_all();
+    /* A Pico 2 has an LED on a pin.  A Pico 2 W's is on its wireless chip, which this
+     * test leaves switched off, so there the seconds on the screen are the sign of life. */
+#ifdef PICO_DEFAULT_LED_PIN
     gpio_init(PICO_DEFAULT_LED_PIN);
     gpio_set_dir(PICO_DEFAULT_LED_PIN, GPIO_OUT);
+#endif
 
     draw_card();
     scanout_init(&sc, fb, video_rgb, tone);
@@ -370,7 +374,9 @@ int main(void)
                    (unsigned long)sc.late, (unsigned long)sc.skipped, (unsigned long)irq_odd,
                    (unsigned long)(fps100 / 100), (unsigned long)(fps100 % 100),
                    (unsigned long)sc.tx.n_samples, (unsigned long)sc.tx.n_audio_packets, (unsigned long)sc.tx.n_acr);
+#ifdef PICO_DEFAULT_LED_PIN
             gpio_xor_mask(1u << PICO_DEFAULT_LED_PIN);
+#endif
             p0 = p1, i0 = i1, n0 = n1, l0 = l1, f0 = f1, t0 = now;
         }
         sleep_ms(2);
