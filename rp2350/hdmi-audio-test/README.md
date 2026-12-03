@@ -2,8 +2,8 @@
 
 The first experiment of `docs/rp2350-proposal.md` ("Open issues, in order", issues 1 and
 2): can an RP2350 send sound in an HDMI stream, and what does it cost at 120 MHz. Written
-2026-12-01. **First run on hardware 2026-12-03: the picture works; sound is not yet heard**
-("Results"). What was checked before that, and how, is under "What is checked here".
+2026-12-01. **First run on hardware 2026-12-03: the picture works, and a display with
+loudspeakers plays the sound** ("Results"). What was checked before that, and how, is under "What is checked here".
 
 The firmware sends 640 x 480 at 60 Hz as HDMI (not bare DVI) from the RP2350's serialiser
 (HSTX), with a 1 kHz tone as 48 kHz 16-bit stereo. The picture is a 320 x 240 frame store of
@@ -141,9 +141,11 @@ in `src/main.c` moves it or, as -1, removes it. A Pico 2's own LED does the same
   drawn. So the clock arrangement, the serialiser's and DMA's registers, the pixel
   doubling in the expander (`SCANOUT_EXPANDER_DOUBLES` = 1) and the line layout with its
   HDMI preambles and guard bands are right, on this display.
-* **Sound: none heard on this monitor.** Not yet a finding about the stream: it is not
-  known whether this monitor can make sound. Other displays are next, and the program
-  with `HDMI_AIF_STREAM_HEADER=0`.
+* **Sound: none from this monitor, which may have no loudspeakers** (Brad: "It's possible
+  this display has no speakers"). **A second display "played audio well".** Its make and
+  model, and which of the two programs it was given (the usual one, or the one built with
+  `HDMI_AIF_STREAM_HEADER=0`), are not recorded here. Still to hear about: left and right
+  the right way round, a television, and a long run.
 * **Load at 120 MHz, from the screen after 48 s:** core 1 busy 51.3% (preparing 45.7%,
   handler 5.6%); a line 1,743 clocks on average of the 3,809 in a line, the longest 4,285;
   late lines 0, jumps 0, odd interrupts 0. The estimate by count was 53 to 61%: the code
