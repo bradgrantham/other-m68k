@@ -39,7 +39,11 @@ SIGNAL_GPIO = {"D0+": "GP12", "D0-": "GP13", "CK+": "GP14", "CK-": "GP15",
                "D2+": "GP16", "D2-": "GP17", "D1+": "GP18", "D1-": "GP19"}
 
 COLOUR = {"D0": "#1f6fd0", "D1": "#1e9e4a", "D2": "#d0312d", "CK": "#8e44ad",
-          "GND": "#222222", "5V": "#e67e22"}
+          "GND": "#222222", "5V": "#e67e22", "LED": "#0b8f8f"}
+
+# The heartbeat (src/main.c, HEARTBEAT_PIN): GP9, a resistor, an LED, ground.
+HEARTBEAT_GPIO = "GP9"
+LED_ANODE, LED_CATHODE = "L52", "L53"
 
 
 def node(s):
@@ -59,6 +63,7 @@ RESISTORS = [
     ("F", "D2+", "R32", "L32", "g", "d"),
     ("G", "D1-", "R22", "R26", "h", "h"),
     ("H", "D1+", "R23", "R27", "f", "f"),
+    ("J", "LED", "L48", "L52", "c", "c"),
 ]
 
 # Wires: what it carries, from, to, lane (the track it is drawn in beside the board; None
@@ -86,6 +91,8 @@ WIRES = [
     ("GND", "R18", "R41", 6, "j", "j"),
     ("GND", "R41", "R44", None, "i", "i"),
     ("5V", "R1", "R36", 7, "j", "j"),
+    ("LED", "L12", "L48", 5, "a", "a"),
+    ("GND", "L53", "L42", None, "b", "b"),
 ]
 
 
@@ -128,13 +135,20 @@ def check():
         for end in (a, b):
             assert node(end) not in used_resistor_ends, "two resistors share %s" % end
             used_resistor_ends[node(end)] = letter
+        if sig == "LED":
+            # the heartbeat: its GPIO alone on one side; the LED's long leg alone on the
+            # other; the short leg on ground
+            assert what(node(a)) == {"Pico " + HEARTBEAT_GPIO}, what(node(a))
+            assert node(b) == node(LED_ANODE) and what(node(b)) == set(), what(node(b))
+            assert "Pico GND" in what(node(LED_CATHODE)) and node(LED_CATHODE) not in used_resistor_ends
+            continue
         pin = [p for p, name in HDMI.items() if name == sig][0]
         assert what(node(a)) == {"Pico " + SIGNAL_GPIO[sig]}, (letter, sig, what(node(a)))
         assert what(node(b)) == {"HDMI %d" % pin}, (letter, sig, what(node(b)))
-    assert len(RESISTORS) == 8
+    assert len(RESISTORS) == 9
     # every resistor end is a place a wire reaches, and holds one resistor only
     for n in used_resistor_ends:
-        assert len(members(n)) >= 2, "nothing but a resistor at %s%d" % n
+        assert len(members(n)) >= 2 or n == node(LED_ANODE), "nothing but a resistor at %s%d" % n
     # grounds and 5 V arrive without a resistor
     for pin in (2, 5, 8, 11, 17):
         w = what(HDMI_NODE[pin])
@@ -145,7 +159,7 @@ def check():
     for pin in (13, 14, 15, 16, 19):
         assert find(HDMI_NODE[pin]) == HDMI_NODE[pin] and HDMI_NODE[pin] not in used_resistor_ends, pin
     # no wire lands on a Pico pin it should not: every Pico pin touched is one of ours
-    wanted = set(SIGNAL_GPIO.values()) | {"GND", "VBUS"}
+    wanted = set(SIGNAL_GPIO.values()) | {"GND", "VBUS", HEARTBEAT_GPIO}
     for n in list(parent):
         if n in pico:
             assert pico[n] in wanted, "a wire on Pico %s at %s%d" % (pico[n], n[0], n[1])
@@ -164,14 +178,14 @@ def check():
 # ------------------------------------------------------------------ drawing
 
 P = 24                                   # one hole pitch
-ROWS = 46
+ROWS = 54
 Y0 = 96
 COLS = "abcdefghij"
 XA = 246
 X = {c: XA + i * P + (3 * P - P if i >= 5 else 0) for i, c in enumerate(COLS)}   # the channel is 0.3 inch
 LANE_L = lambda k: 224 - 8 * k
 LANE_R = lambda k: 532 + 8 * k
-W, H = 1350, 1250
+W, H = 1350, 1440
 SHIFT = 48                               # room on the left for the longest label
 
 
@@ -181,6 +195,20 @@ def y(row):
 
 def group(sig):
     return sig[:2] if sig[0] in "DC" else sig
+
+
+def led(o):
+    """The LED, across two rows in one column: long leg up."""
+    (_, ra), (_, rb) = node(LED_ANODE), node(LED_CATHODE)
+    xx = X["c"]
+    o.append('<path d="M %g %g L %g %g" stroke="#777" stroke-width="2"/>' % (xx, y(ra), xx, y(rb)))
+    o.append('<circle cx="%g" cy="%g" r="10" fill="#ff5a4d" stroke="#a11d14" stroke-width="2"/>' % (xx, (y(ra) + y(rb)) / 2))
+    for r in (ra, rb):
+        o.append('<circle cx="%g" cy="%g" r="3.5" fill="#777"/>' % (xx, y(r)))
+    o.append('<rect x="%g" y="%g" width="128" height="38" rx="3" fill="#ffffff" fill-opacity="0.94" stroke="#bbb" stroke-width="0.8"/>' % (
+        xx + 16, y(ra) - 9))
+    o.append(text(xx + 22, y(ra) + 5, "LED: long leg, row %d" % ra, 11, fill="#222"))
+    o.append(text(xx + 22, y(rb) + 1, "short leg, row %d" % rb, 11, fill="#222"))
 
 
 def text(x, yy, s, size=12, anchor="start", fill="#222", weight="normal", extra=""):
@@ -209,7 +237,7 @@ def draw():
     for c in COLS:
         o.append(text(X[c], y(1) - 22, c, 11, "middle", "#888"))
         o.append(text(X[c], y(ROWS) + 30, c, 11, "middle", "#888"))
-    o.append(text((X["a"] + X["j"]) / 2, y(ROWS) + 48, "rows 47 to 64 and the power rails are not used", 11, "middle", "#888"))
+    o.append(text((X["a"] + X["j"]) / 2, y(ROWS) + 48, "rows 55 to 64 are not used; nor are the power rails, unless you ground them (README)", 11, "middle", "#888"))
 
     # row numbers and what is plugged in each place
     hdmi_at = {v: k for k, v in HDMI_NODE.items()}
@@ -286,6 +314,8 @@ def draw():
         for xx, yy in ((x1, y1), (x2, y2)):
             o.append('<circle cx="%g" cy="%g" r="3.5" fill="#777"/>' % (xx, yy))
 
+    led(o)
+
     for xx, yy, n, col in ends:
         o.append('<circle cx="%g" cy="%g" r="8.5" fill="%s" stroke="#fff" stroke-width="1.5"/>' % (xx, yy, col))
         o.append(text(xx, yy + 3.4, str(n), 9, "middle", "#fff", "bold"))
@@ -319,10 +349,12 @@ def draw():
         line(s)
     yy += 8
 
-    head("Resistors: 8 x 220 ohm")
+    head("Resistors: 8 x 220 ohm, and one for the LED")
     o.append(text(px, yy, "", 12))
     for letter, sig, a, b, ca, cb in RESISTORS:
         how = "along the %s side" % ("left" if a[0] == "L" else "right") if a[0] == b[0] else "across the channel"
+        if sig == "LED":
+            how = "330 ohm, or 220; to the LED"
         col = COLOUR[group(sig)]
         o.append('<rect x="%d" y="%g" width="16" height="13" rx="3" fill="#e3c48f" stroke="%s" stroke-width="2"/>' % (px, yy - 11, col))
         o.append(text(px + 8, yy, letter, 11, "middle", "#222", "bold"))
@@ -332,7 +364,7 @@ def draw():
         yy += 17
     yy += 8
 
-    head("Wires: 22")
+    head("Wires: 24")
     parts = {}
     for letter, sig, a, b, *_ in RESISTORS:
         parts[a] = "resistor " + letter
@@ -344,25 +376,28 @@ def draw():
             return parts[n]
         if r <= 20:
             return (PICO_LEFT[r - 1] if s == "L" else PICO_RIGHT[r - 1])
+        if (s, r) == node(LED_CATHODE):
+            return "LED short leg"
         return "HDMI %d" % hdmi_at[(s, r)]
 
     for n, (sig, a, b, lane, ca, cb) in enumerate(WIRES, 1):
         col = COLOUR[group(sig)]
         o.append('<circle cx="%d" cy="%g" r="8.5" fill="%s"/>' % (px + 9, yy - 4, col))
         o.append(text(px + 9, yy - 0.6, str(n), 9, "middle", "#fff", "bold"))
-        o.append(text(px + 28, yy, {"GND": "ground", "5V": "+5 V"}.get(sig, sig), 12.5, weight="bold"))
+        o.append(text(px + 28, yy, {"GND": "ground", "5V": "+5 V", "LED": "LED"}.get(sig, sig), 12.5, weight="bold"))
         o.append(text(px + 84, yy, "%s to %s" % (a, b), 12.5))
         o.append(text(px + 180, yy, "%s to %s" % (place(a), place(b)), 12.5, fill="#555"))
         yy += 17
-        if n in (8, 16):
+        if n in (8, 16, 22):
             yy += 5
     line("If it is too cramped under the connector, leave out 18 and 19.", fill="#555")
+    line("23 and 24 are the heartbeat LED: GP9, resistor J, the LED, ground.", fill="#555")
     yy += 8
 
     head("Order of work")
     for s in ("1. Pico, and the two socket strips for the breakout.",
               "2. Wires 9 to 22: they end under the breakout.",
-              "3. Resistors A to H, then wires 1 to 8.",
+              "3. Resistors A to H, then wires 1 to 8.  The LED when you like.",
               "4. Tape over the breakout's underside, then seat it."):
         line(s)
     yy += 8
@@ -372,7 +407,9 @@ def draw():
               "HDMI 2, 5, 8, 11, 17 to a Pico GND pin: 0 ohms.",
               "HDMI 18 to VBUS: 0 ohms.  HDMI 18 to ground: not 0.",
               "Each signal pin to its neighbours and to ground: open, or megohms.",
-              "HDMI 13, 14, 15, 16, 19 to everything: open."):
+              "HDMI 13, 14, 15, 16, 19 to everything: open.",
+              "Running: the LED changes once a second. Eight times a second",
+              "means core 0 is alive and no frames are going out."):
         line(s)
 
     o.append("</svg>")
