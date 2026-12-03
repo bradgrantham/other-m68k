@@ -108,6 +108,27 @@ by five, 48 MHz), and the other makes exactly 126 MHz for the serialiser: a pixe
   | `late lines N, jumps N, odd interrupts N` | all three should stay 0 |
   | `N frames/s; samples sent N` | 60.00, and 48,000 more each second |
 
+**A button.** The Pico's BOOTSEL button (or a wire touched from GP10, pin 14, to the ground
+of pin 13) changes two things while the program runs, and the screen's last line of text
+says where both stand. A tap steps through three modes:
+
+| mode | what is sent |
+|---|---|
+| 1 | HDMI with sound; the audio InfoFrame says "see the stream", as the specification asks. The mode at the start. |
+| 2 | HDMI with sound; the audio InfoFrame says "PCM, 16 bits, 48 kHz" itself, as the two published encoders do |
+| 3 | plain DVI: no data islands, no preamble or guard band, no sound |
+
+Mode 2 is for a display that can make sound and does not in mode 1. Mode 3 is for telling a
+display that dislikes this HDMI from a poor connection: a picture that drops out in mode 3
+as well is the wiring or the signal, not the stream. A display may take some seconds to
+follow a change.
+
+Held for a second, the button steps through how hard the eight pins to the socket are
+driven: 4 mA with slow edges (how the chip starts, and what Raspberry Pi's example
+leaves), 8 mA with fast edges, 12 mA with fast edges, 2 mA. Stronger is for a picture
+that drops out; 2 mA is for seeing how much a display that works has in hand. The stronger
+settings draw more from the chip, on top of what 220 ohm resistors already ask.
+
 **A heartbeat.** GP9 (pin 12) changes once a second while frames are going out, and eight
 times a second if core 0 is alive and the picture has stopped. Wire it through a resistor
 (330 ohms, or 220) to the long leg of an LED, the short leg to ground. `HEARTBEAT_PIN`
@@ -128,7 +149,8 @@ in `src/main.c` moves it or, as -1, removes it. A Pico 2's own LED does the same
 |---|---|
 | no picture on any display | the wiring and the resistors; then Raspberry Pi's `pico-examples/hstx/dvi_out_hstx_encoder`, which uses the same pins and sends plain DVI |
 | a picture, each pixel half as wide as it should be and the right half of the screen wrong | add `-DEXTRA_DEFINES=SCANOUT_EXPANDER_DOUBLES=0` to the `cmake -S` line: the serialiser is not repeating pixels and the firmware writes each twice instead |
-| a picture and no sound on one display | first make sure the display can make sound at all (many monitors have no loudspeakers, only a headphone socket) and try another; then add `-DEXTRA_DEFINES=HDMI_AIF_STREAM_HEADER=0`, which makes the audio InfoFrame state "PCM, 16 bits, 48 kHz" instead of "see the stream" |
+| a picture and no sound on one display | first make sure the display can make sound at all (many monitors have no loudspeakers, only a headphone socket; try another source on it); then press the button for mode 2 |
+| a picture that drops out, or sound that is distorted | listen in the silent second: crackle there is bit errors, not the tone. Tap the button to mode 3: if the picture still drops out it is the wiring, the cable or the signal level. Hold the button for a stronger drive and see whether it steadies |
 | a picture and no sound on any display | report it: that is the answer to issue 1 for this mode, and 720 x 480 is the next thing to try |
 | `late lines` counting up at 120 MHz | report the figures: that is the answer to issue 2 |
 
@@ -141,11 +163,23 @@ in `src/main.c` moves it or, as -1, removes it. A Pico 2's own LED does the same
   drawn. So the clock arrangement, the serialiser's and DMA's registers, the pixel
   doubling in the expander (`SCANOUT_EXPANDER_DOUBLES` = 1) and the line layout with its
   HDMI preambles and guard bands are right, on this display.
-* **Sound: none from this monitor, which may have no loudspeakers** (Brad: "It's possible
-  this display has no speakers"). **A second display "played audio well".** Its make and
-  model, and which of the two programs it was given (the usual one, or the one built with
-  `HDMI_AIF_STREAM_HEADER=0`), are not recorded here. Still to hear about: left and right
-  the right way round, a television, and a long run.
+* **Sound:** by display, below. All of it with the first program, whose audio InfoFrame
+  says "see the stream" (mode 1 of the later button): Brad, "I haven't tried the alternate
+  image".
+
+  | display | picture | sound |
+  |---|---|---|
+  | Philips 276E monitor | good | good, through loudspeakers plugged into the monitor (it has none of its own) |
+  | Asus portable monitor | good | left and right "seemed to play ... fine" |
+  | Samsung SyncMaster | "worked great (even right aspect ratio)" | none, and none from a MacBook's HDMI either: not counted |
+  | ViewSonic CDE4302, a 43 inch commercial display | cut in and out with the board's orientation ("maybe an iffy wire?") | distorted |
+
+  So of the displays that are known to make sound, two play it and one does not yet.
+  The ViewSonic's two faults look like one: a picture that comes and goes with how the
+  board lies is a marginal connection, and bit errors on it would spoil audio packets too.
+  Mode 3 of the button is there to tell that from a display that dislikes the stream.
+  Three more displays are to come. **Brad's measure: "If I can get better than 50% then
+  I'll commit to RP2350 as second A/V output and USB."**
 * **Load at 120 MHz, from the screen after 48 s:** core 1 busy 51.3% (preparing 45.7%,
   handler 5.6%); a line 1,743 clocks on average of the 3,809 in a line, the longest 4,285;
   late lines 0, jumps 0, odd interrupts 0. The estimate by count was 53 to 61%: the code
@@ -161,7 +195,7 @@ in `src/main.c` moves it or, as -1, removes it. A Pico 2's own LED does the same
 | file | |
 |---|---|
 | `src/hdmi_packet.c` | the packets (clock regeneration, audio samples, the two InfoFrames), their parity, and the 36 characters of a data island |
-| `src/hdmi_line.c` | one line as a list of words for the serialiser's command expander: where the island sits, the preambles and guard bands HDMI adds to DVI, and which packet each line carries |
+| `src/hdmi_line.c` | one line as a list of words for the serialiser's command expander: where the island sits, the preambles and guard bands HDMI adds to DVI, which packet each line carries, and the three modes |
 | `src/scanout.c` | a ring of lines prepared ahead of time, a row of pixels converted once for the two lines that show it, and the hand-over to DMA; what happens when a line is not ready (it goes out blank, and the count shows it) |
 | `src/main.c` | the RP2350: clocks, the serialiser, DMA, the two cores, the test card, the tone, the measurements |
 
@@ -182,7 +216,8 @@ The first three files have no hardware in them. The test runs them on the host.
   channel status bits, and every pixel against the frame store. The sink's TERC4 table is
   typed from the specification and its parity is computed another way, so that it shares
   no mistake with the encoder. A second run starves the preparing loop and checks that
-  what goes out is still a legal stream and that it recovers. Deliberate faults in the
+  what goes out is still a legal stream and that it recovers. Further runs check modes 2
+  and 3, and a stream in which the mode changes every so often as the button changes it. Deliberate faults in the
   encoder (the parity polynomial, two lanes swapped, a preamble of seven, one wrong TERC4
   character, a wrong CTS, a status bit in the wrong frame, too small a margin in the ring)
   each fail it.

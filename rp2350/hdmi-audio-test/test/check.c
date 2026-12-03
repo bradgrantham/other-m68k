@@ -116,6 +116,8 @@ static unsigned spec_parity(const uint8_t *p, unsigned nbytes)
 static struct {
     unsigned long packets, audio_packets, samples, acr, avi, aif, null, islands, video_lines, blank_active_lines;
     unsigned long status_blocks;
+    int want_mode;                  /* HDMI_MODE_..., or -1 for any, line by line */
+    unsigned long dvi_lines;
     long next_sample;               /* -1: take the first as it comes */
     int gaps_allowed;
     unsigned long gaps;
@@ -222,6 +224,11 @@ static void sink_packet(const px_t *p, unsigned line, unsigned vlevel, int first
             CHECK(hdr[1] == 1 && len == 10, "audio InfoFrame version and length");
             CHECK((pb[1] & 7) == 1, "audio InfoFrame: channel count");
             CHECK(pb[4] == 0, "audio InfoFrame: speaker allocation");
+            int stated = (pb[1] >> 4) == 1 && ((pb[2] >> 2) & 7) == 3 && (pb[2] & 3) == 1;     /* PCM, 48 kHz, 16 bits */
+            int stream = (pb[1] >> 4) == 0 && pb[2] == 0;
+            CHECK(stated || stream, "audio InfoFrame: coding %02x %02x", pb[1], pb[2]);
+            CHECK(sink.want_mode != HDMI_MODE_STREAM || stream, "audio InfoFrame should say: see the stream");
+            CHECK(sink.want_mode != HDMI_MODE_STATED || stated, "audio InfoFrame should say: PCM, 16 bits, 48 kHz");
         }
     } else {
         CHECK(0, "line %u: packet type %02x", line, hdr[0]);
@@ -234,7 +241,7 @@ static void sink_line(const px_t *p, unsigned line)
     unsigned vlevel = !(line >= 10 && line < 12);
     int is_active = line >= 45;
     unsigned x = 0, run = 0;            /* run: control characters since the last period */
-    int had_video = 0;
+    int had_video = 0, had_hdmi = 0, had_dvi = 0;
     unsigned pre_island = 0, pre_video = 0;   /* how many of the last characters were each preamble */
     /* blanking continues from the line before: at least the 12 a control period needs */
     run = 12;
@@ -249,8 +256,20 @@ static void sink_line(const px_t *p, unsigned line)
             pre_video  = (c1 == 1 && c2 == 0) ? pre_video + 1 : 0;
             CHECK((c1 == 0 || c1 == 1) && (c2 == 0 || c2 == 1) && !(c1 == 0 && c2 == 1), "line %u x %u: CTL %d %d", line, x, c1, c2);
             run++, x++;
+        } else if (p[x].tmds && x == 160 && run >= 12 && pre_video == 0) {
+            /* plain DVI: 640 pixels straight after the blanking */
+            CHECK(is_active, "line %u: video in the vertical blanking", line);
+            unsigned row = (line - 45) / 2;
+            for (unsigned i = 0; i < 640 && x < 800; i++, x++) {
+                uint32_t want = the_colour[the_fb[row * FB_W + i / 2]];
+                CHECK(p[x].tmds && p[x].w == want, "line %u pixel %u: %06x, expected %06x", line, i, p[x].w, want);
+            }
+            had_video = had_dvi = 1;
+            sink.video_lines++;
+            run = 0;
         } else if (!p[x].tmds && l1 == 0x133 && l2 == 0x133) {
             /* a data island */
+            had_hdmi = 1;
             CHECK(pre_island >= 8, "line %u x %u: island after %u preamble characters", line, x, pre_island);
             CHECK(run >= 12, "line %u x %u: island after a control period of %u", line, x, run);
             CHECK(x >= 16 && x < 112, "line %u x %u: island outside the sync pulse (the rules allow it; this firmware does not do it)", line, x);
@@ -282,7 +301,7 @@ static void sink_line(const px_t *p, unsigned line)
                 CHECK(p[x].tmds && p[x].w == want, "line %u pixel %u: %06x, expected %06x", line, i, p[x].w, want);
             }
             CHECK(x == 800, "line %u: video ends at %u", line, x);
-            had_video = 1;
+            had_video = had_hdmi = 1;
             sink.video_lines++;
             run = 0, pre_island = pre_video = 0;
         } else {
@@ -291,6 +310,10 @@ static void sink_line(const px_t *p, unsigned line)
         }
     }
     if (is_active && !had_video) sink.blank_active_lines++;
+    sink.dvi_lines += had_dvi;
+    CHECK(!(had_hdmi && had_dvi), "line %u: half HDMI and half DVI", line);
+    CHECK(sink.want_mode != HDMI_MODE_DVI || !had_hdmi, "line %u: an island or a guard band in DVI", line);
+    CHECK(sink.want_mode < 0 || sink.want_mode == HDMI_MODE_DVI || !had_dvi, "line %u: bare video in HDMI", line);
     CHECK(is_active || !had_video, "line %u: video in blanking", line);
 }
 
@@ -312,6 +335,9 @@ static scanout_t sc;
 /* Runs `frames` frames.  DMA is two channels that take turns: when one starts, the handler
  * is asked for the transfer after it.  `starve` is how often, in 1000 transfers, the
  * preparing loop stops for a while (up to 60 transfers, some 30 lines). */
+static int start_mode = HDMI_MODE_STREAM;
+static unsigned switch_every;           /* transfers between changes of mode; 0 for never */
+
 static void run(unsigned frames, unsigned starve)
 {
     const uint32_t *w[2];
@@ -319,9 +345,12 @@ static void run(unsigned frames, unsigned starve)
     n_px = 0, want_cmd = true;
     memset(&sink, 0, sizeof sink);
     sink.next_sample = -1, sink.cs_pos = 999, sink.gaps_allowed = starve != 0;
+    sink.want_mode = switch_every ? -1 : start_mode;
     counter = 0;
     scanout_init(&sc, fb, (const uint8_t (*)[3])rgb, count_audio);
+    sc.tx.mode = (uint8_t)start_mode;
     the_fb = fb, the_colour = sc.colour;
+    unsigned transfers = 0;
     while (scanout_prepare(&sc))
         ;
     scanout_next(&sc, &w[0], &n[0]);
@@ -337,7 +366,10 @@ static void run(unsigned frames, unsigned starve)
         else
             while (scanout_prepare(&sc))
                 ;
-        fb[rand() % sizeof fb] = (uint8_t)rand();
+        if (!switch_every)
+            fb[rand() % sizeof fb] = (uint8_t)rand();
+        else if (++transfers % switch_every == 0)
+            sc.tx.mode = (uint8_t)((sc.tx.mode + 1) % HDMI_MODES);      /* as the button does */
         expander(w[ch], n[ch]);
         /* it has finished: its channel gets the transfer after the one now starting */
         scanout_next(&sc, &w[ch], &n[ch]);
@@ -355,8 +387,10 @@ static void run_still(unsigned frames)
     n_px = 0, want_cmd = true;
     memset(&sink, 0, sizeof sink);
     sink.next_sample = -1, sink.cs_pos = 999;
+    sink.want_mode = HDMI_MODE_STREAM;
     counter = 0;
     scanout_init(&sc, fb, (const uint8_t (*)[3])rgb, count_audio);
+    CHECK(sc.tx.mode == HDMI_MODE_STREAM, "the mode at the start");
     the_fb = fb, the_colour = sc.colour;
     while (scanout_prepare(&sc))
         ;
@@ -435,6 +469,39 @@ int main(void)
         CHECK(sc.late > 0 && sc.skipped > 0, "the starved run was meant to be late");
         CHECK(sink.video_lines + sink.blank_active_lines == 30 * 480, "every active line is video or blank");
         CHECK(sink.video_lines > 30 * 480 / 2, "most lines still made it");
+    }
+
+    /* 3. the other two modes, each for a few frames with a still picture; then the mode
+     * changed every so often, as the button changes it, which must leave a legal stream
+     * at every change */
+    {
+        start_mode = HDMI_MODE_STATED;
+        run(6, 0);                              /* (the store moves in run(): pixels are not compared) */
+        for (size_t i = 0; i < n_px; i++) if (stream[i].tmds) stream[i].w = 0;
+        static uint32_t zero_colour[256];
+        the_colour = zero_colour;
+        sink_all(6);
+        printf("stated: %lu audio InfoFrames, %lu samples, %lu video lines\n", sink.aif, sink.samples, sink.video_lines);
+        CHECK(sink.aif == 6 && sink.video_lines == 6 * 480 && sink.gaps == 0, "the stated mode");
+
+        start_mode = HDMI_MODE_DVI;
+        run(6, 0);
+        for (size_t i = 0; i < n_px; i++) if (stream[i].tmds) stream[i].w = 0;
+        the_colour = zero_colour;
+        sink_all(6);
+        printf("DVI: %lu packets, %lu video lines of which %lu bare\n", sink.packets, sink.video_lines, sink.dvi_lines);
+        CHECK(sink.packets == 0 && sink.video_lines == 6 * 480 && sink.dvi_lines == 6 * 480, "the DVI mode");
+
+        start_mode = HDMI_MODE_STREAM, switch_every = 997;
+        run(40, 0);
+        for (size_t i = 0; i < n_px; i++) if (stream[i].tmds) stream[i].w = 0;
+        the_colour = zero_colour;
+        sink_all(40);
+        printf("switching: %lu video lines of which %lu bare, %lu samples, %lu gaps\n", sink.video_lines, sink.dvi_lines, sink.samples, sink.gaps);
+        CHECK(sink.video_lines == 40 * 480, "every line is video while the mode changes");
+        CHECK(sink.dvi_lines > 2000 && sink.dvi_lines < 40 * 480 - 2000, "both kinds of line were sent");
+        CHECK(sink.gaps == 0, "the sound picks up where it stopped");
+        switch_every = 0;
     }
 
     if (failures)

@@ -28,6 +28,9 @@
 #include "hardware/structs/hstx_ctrl.h"
 #include "hardware/structs/hstx_fifo.h"
 #include "hardware/structs/systick.h"
+#include "hardware/structs/ioqspi.h"
+#include "hardware/structs/sio.h"
+#include "hardware/sync.h"
 #include "scanout.h"
 #include "../../../generated/palette.h"
 #include "../../../fw/font6x10.h"
@@ -51,6 +54,66 @@
 #if HEARTBEAT_PIN == 0 || HEARTBEAT_PIN == 1 || (HEARTBEAT_PIN >= 12 && HEARTBEAT_PIN <= 19) || HEARTBEAT_PIN > 22
 #error HEARTBEAT_PIN: 0 and 1 are the UART, 12 to 19 the serialiser, and above 22 is not on the header as a plain pin
 #endif
+
+/* The button that steps through what is sent (hdmi_line.h, HDMI_MODE_...): the Pico's own
+ * BOOTSEL button, or a wire or a switch from MODE_PIN to ground.  GP10 is pin 14, next to
+ * the ground of pin 13.  -1 for no pin. */
+#ifndef MODE_PIN
+#define MODE_PIN 10
+#endif
+#if MODE_PIN == 0 || MODE_PIN == 1 || (MODE_PIN >= 12 && MODE_PIN <= 19) || MODE_PIN > 22 || MODE_PIN == HEARTBEAT_PIN
+#error MODE_PIN: not the UART, the serialiser, the heartbeat, or a pin above 22
+#endif
+
+/* The BOOTSEL button pulls the flash chip's select line low.  To read it the line is let
+ * go for a moment and looked at, which is safe here because nothing runs from flash (the
+ * program is in RAM).  From Raspberry Pi's pico-examples/picoboard/button (BSD-3-Clause,
+ * (c) 2020 Raspberry Pi (Trading) Ltd.). */
+static bool __no_inline_not_in_flash_func(bootsel_pressed)(void)
+{
+    const uint CS_PIN_INDEX = 1;
+    uint32_t flags = save_and_disable_interrupts();
+    hw_write_masked(&ioqspi_hw->io[CS_PIN_INDEX].ctrl,
+                    GPIO_OVERRIDE_LOW << IO_QSPI_GPIO_QSPI_SS_CTRL_OEOVER_LSB,
+                    IO_QSPI_GPIO_QSPI_SS_CTRL_OEOVER_BITS);
+    for (volatile int i = 0; i < 1000; ++i)
+        ;
+    bool pressed = !(sio_hw->gpio_hi_in & SIO_GPIO_HI_IN_QSPI_CSN_BITS);
+    hw_write_masked(&ioqspi_hw->io[CS_PIN_INDEX].ctrl,
+                    GPIO_OVERRIDE_NORMAL << IO_QSPI_GPIO_QSPI_SS_CTRL_OEOVER_LSB,
+                    IO_QSPI_GPIO_QSPI_SS_CTRL_OEOVER_BITS);
+    restore_interrupts(flags);
+    return pressed;
+}
+
+static bool button_down(void)
+{
+    bool down = bootsel_pressed();
+#if MODE_PIN >= 0
+    down |= !gpio_get(MODE_PIN);
+#endif
+    return down;
+}
+
+/* How hard the eight pins to the socket are driven.  The pads start at 4 mA with slow
+ * edges, which is what Raspberry Pi's example leaves them at.  Holding the button steps
+ * through these, to find how much a display or a connection has in hand: stronger for one
+ * that drops out, weaker to see how close the edge is. */
+static const struct { enum gpio_drive_strength ma; enum gpio_slew_rate slew; const char *name; } drive[] = {
+    { GPIO_DRIVE_STRENGTH_4MA,  GPIO_SLEW_RATE_SLOW, "4 mA" },
+    { GPIO_DRIVE_STRENGTH_8MA,  GPIO_SLEW_RATE_FAST, "8 mA fast" },
+    { GPIO_DRIVE_STRENGTH_12MA, GPIO_SLEW_RATE_FAST, "12 mA fast" },
+    { GPIO_DRIVE_STRENGTH_2MA,  GPIO_SLEW_RATE_SLOW, "2 mA" },
+};
+#define DRIVES (sizeof drive / sizeof drive[0])
+
+static void drive_set(unsigned d)
+{
+    for (uint pin = 12; pin <= 19; pin++) {
+        gpio_set_drive_strength(pin, drive[d].ma);
+        gpio_set_slew_rate(pin, drive[d].slew);
+    }
+}
 
 static void heartbeat_toggle(void)
 {
@@ -130,6 +193,7 @@ static void draw_card(void)
         }
     put_line(0, "Griffin Jr. HDMI audio test");
     put_line(1, "640 x 480, 60 Hz, 25.2 MHz; 48 kHz 16-bit stereo");
+    put_line(2, "BOOTSEL: tap = next mode, hold 1 s = next drive");
     put_line(3, "greys, then hues 0 to 7; luminance 0 to 15 across:");
 }
 
@@ -330,12 +394,24 @@ int main(void)
     gpio_init(HEARTBEAT_PIN);
     gpio_set_dir(HEARTBEAT_PIN, GPIO_OUT);
 #endif
+#if MODE_PIN >= 0
+    gpio_init(MODE_PIN);
+    gpio_pull_up(MODE_PIN);
+#endif
 
     draw_card();
     scanout_init(&sc, fb, video_rgb, tone);
     multicore_launch_core1(core1_main);
 
     static const char *const part_name[4] = { "left and right", "left only", "right only", "silence" };
+    static const char *const mode_name[HDMI_MODES] = {
+        "1/3 HDMI, InfoFrame: see the stream",
+        "2/3 HDMI, InfoFrame: PCM 16-bit 48k",
+        "3/3 plain DVI, no sound",
+    };
+    unsigned shown_mode = 99, button_count = 0, drive_now = 0, shown_drive = 99;
+    bool button_spent = true;           /* held at the start does not count as a press */
+    uint64_t next_button = 0;
     const uint32_t line_cycles = SYS_MHZ * 1000000u / (HDMI_PIXEL_HZ / MODE_H_TOTAL);
     uint32_t p0 = 0, i0 = 0, n0 = 0, l0 = 0, f0 = 0, shown_part = 99, shown_frame = 0;
     uint64_t t0 = time_us_64();
@@ -357,14 +433,44 @@ int main(void)
             }
             shown_frame = f;
         }
+        uint64_t now = time_us_64();
+
+        /* the button, looked at every 10 ms.  Let go after 30 ms to 0.8 s: the next mode.
+         * Held for 0.8 s: the next drive, at once. */
+        if (now >= next_button) {
+            next_button = now + 10000;
+            if (button_down()) {
+                if (!button_spent && ++button_count == 80) {
+                    button_spent = true;
+                    drive_now = (drive_now + 1) % DRIVES;
+                    drive_set(drive_now);
+                }
+            } else {
+                if (!button_spent && button_count >= 3)
+                    sc.tx.mode = (uint8_t)((sc.tx.mode + 1) % HDMI_MODES);
+                button_count = 0;
+                button_spent = false;
+            }
+        }
+        unsigned mode = sc.tx.mode;
+        if (mode != shown_mode || drive_now != shown_drive) {
+            snprintf(s, sizeof s, "%s; %s", mode_name[mode], drive[drive_now].name);
+            put_line(22, s);
+            printf("mode %s; drive %s\n", mode_name[mode], drive[drive_now].name);
+            shown_mode = mode;
+            shown_drive = drive_now;
+            shown_part = 99;
+        }
         unsigned part = tone_part;
         if (part != shown_part) {
-            snprintf(s, sizeof s, "sound now: 1 kHz, %s", part_name[part]);
+            if (mode == HDMI_MODE_DVI)
+                snprintf(s, sizeof s, "sound now: none in this mode");
+            else
+                snprintf(s, sizeof s, "sound now: 1 kHz, %s", part_name[part]);
             put_line(21, s);
             shown_part = part;
         }
 
-        uint64_t now = time_us_64();
         if (video_stopped && now >= next_fast) {
             heartbeat_toggle();
             next_fast = now + 125000;

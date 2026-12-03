@@ -36,17 +36,30 @@
 
 #define HDMI_LINE_WORDS_MAX 64
 
+/* What is sent.  It can be changed while running: a line already prepared keeps the mode
+ * it was made in.
+ *   HDMI_MODE_STREAM  HDMI with sound; the audio InfoFrame says "see the stream"
+ *   HDMI_MODE_STATED  HDMI with sound; the audio InfoFrame says "PCM, 16 bits, 48 kHz"
+ *   HDMI_MODE_DVI     plain DVI: no data islands, no preamble or guard band, no sound.
+ *                     For telling a display that dislikes this HDMI from a poor connection. */
+enum { HDMI_MODE_STREAM, HDMI_MODE_STATED, HDMI_MODE_DVI, HDMI_MODES };
+/* The mode at the start: HDMI_AIF_STREAM_HEADER=0 on the compiler's line starts in STATED. */
+#ifndef HDMI_AIF_STREAM_HEADER
+#define HDMI_AIF_STREAM_HEADER 1
+#endif
+
 /* Fills lr[0..n-1] with the next n stereo samples. */
 typedef void (*hdmi_audio_fn)(int16_t (*lr)[2], unsigned n);
 
 typedef struct {
     hdmi_audio_fn audio;
+    volatile uint8_t mode;          /* HDMI_MODE_...; another core may write it */
     uint32_t sample_phase;          /* samples owed, in units of 1/HDMI_PIXEL_HZ of a sample */
     uint32_t acr_phase;
     unsigned cs_frame;              /* position in the channel status block */
     uint32_t island_acr[2][HDMI_ISLAND_WORDS];      /* by the level of VSYNC */
     uint32_t island_avi[HDMI_ISLAND_WORDS];
-    uint32_t island_aif[HDMI_ISLAND_WORDS];
+    uint32_t island_aif[2][HDMI_ISLAND_WORDS];       /* by STREAM or STATED */
     /* counters, for whoever is watching */
     uint32_t n_audio_packets, n_samples, n_acr, n_infoframes;
 } hdmi_tx_t;
