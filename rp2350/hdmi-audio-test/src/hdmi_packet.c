@@ -99,25 +99,22 @@ void hdmi_packet_avi(hdmi_packet_t *p, unsigned vic)
     infoframe_finish(p);
 }
 
-/* Audio InfoFrame (CEA-861-D, 6.6): two channels, front left and right.  With
- * HDMI_AIF_STREAM_HEADER (the default) the coding type, sample size and sample rate are 0,
- * "refer to the stream header", which is what HDMI 1.3a 8.2.2 asks for; without it they
- * say PCM, 16 bits, 48 kHz, as the two encoders named in hdmi_packet.h do. */
-#ifndef HDMI_AIF_STREAM_HEADER
-#define HDMI_AIF_STREAM_HEADER 1
-#endif
-void hdmi_packet_audio_infoframe(hdmi_packet_t *p)
+/* Audio InfoFrame (CEA-861-D, 6.6): two channels, front left and right.  Either the
+ * coding type, sample size and sample rate are 0, "refer to the stream header", which is
+ * what HDMI 1.3a 8.2.2 asks for; or they say PCM, 16 bits, 48 kHz, as the two encoders
+ * named in hdmi_packet.h do. */
+void hdmi_packet_audio_infoframe(hdmi_packet_t *p, bool stated)
 {
     memset(p, 0, sizeof *p);
     p->header[0] = 0x84;
     p->header[1] = 0x01;
     p->header[2] = 10;
-#if HDMI_AIF_STREAM_HEADER
-    p->sub[0][1] = 0x01;                    /* CC = 2 channels */
-#else
-    p->sub[0][1] = 0x11;                    /* CT = PCM, CC = 2 channels */
-    p->sub[0][2] = (3 << 2) | 1;            /* SF = 48 kHz, SS = 16 bits */
-#endif
+    if (!stated) {
+        p->sub[0][1] = 0x01;                /* CC = 2 channels */
+    } else {
+        p->sub[0][1] = 0x11;                /* CT = PCM, CC = 2 channels */
+        p->sub[0][2] = (3 << 2) | 1;        /* SF = 48 kHz, SS = 16 bits */
+    }
     infoframe_finish(p);
 }
 

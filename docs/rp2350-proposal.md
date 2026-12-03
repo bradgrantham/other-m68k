@@ -336,10 +336,14 @@ Brad built it on a breadboard (a Pico 2 W, 220 ohm resistors, the layout of
 `rp2350/hdmi-audio-test/breadboard-map.svg`) and ran the 120 MHz program. The record is in
 that directory's README, "Results". For the five questions above:
 
-* **1, sound in the HDMI stream: yes, on the one display tried that can make sound.** The
-  picture was right on the first display, a Philips 276E, which gave no sound and may have
-  no loudspeakers; a second display "played audio well". Which displays is still the open
-  half: one is not a survey, and no television has been tried.
+* **1, sound in the HDMI stream: yes on two displays, not yet on a third.** Four displays
+  so far, all showing the picture: a Philips 276E (sound good through loudspeakers plugged
+  into it) and an Asus portable monitor (left and right fine) play the sound; a Samsung
+  SyncMaster gives none, from a MacBook either, and is not counted; a ViewSonic CDE4302
+  gives distorted sound and a picture that comes and goes with how the board lies, which
+  looks like the connection and is being looked into. Three more displays are to come.
+  **Brad's measure (2026-12-03): "If I can get better than 50% then I'll commit to RP2350
+  as second A/V output and USB."**
 * **2, one chip doing all of it: answered for the picture and the sound.** Core 1 is 51.3%
   busy at 120 MHz with nothing late, against 53 to 61% by count. 240 MHz is not needed for
   these two. What is not in the figure is as listed above: the capture, the bus listener,

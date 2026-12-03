@@ -10,6 +10,7 @@
 #ifndef HDMI_PACKET_H
 #define HDMI_PACKET_H
 #include <stdint.h>
+#include <stdbool.h>
 
 typedef struct {
     uint8_t header[4];      /* HB0..HB2 and their parity */
@@ -28,7 +29,9 @@ void hdmi_packet_init(void);                                   /* builds the tab
 void hdmi_packet_null(hdmi_packet_t *p);
 void hdmi_packet_acr(hdmi_packet_t *p, uint32_t n, uint32_t cts);
 void hdmi_packet_avi(hdmi_packet_t *p, unsigned vic);
-void hdmi_packet_audio_infoframe(hdmi_packet_t *p);
+/* stated: the InfoFrame says "PCM, 16 bits, 48 kHz" itself; otherwise it says "see the
+ * stream", which is what the specification asks for. */
+void hdmi_packet_audio_infoframe(hdmi_packet_t *p, bool stated);
 
 /* Up to four stereo samples of 16 bits.  `frame` is the position in the 192-frame channel
  * status block (0..191) of the first sample; returns the position after the last. */
