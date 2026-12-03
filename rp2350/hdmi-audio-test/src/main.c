@@ -9,7 +9,8 @@
  *
  * Core 1 does everything that has a deadline: it prepares lines ahead of time into a ring
  * and its DMA interrupt hands them to the serialiser.  Core 0 draws the text, blinks the
- * LED (where the board has one on a pin) and prints.
+ * LED (the board's, where it has one on a pin, and one of your own on HEARTBEAT_PIN) and
+ * prints.
  *
  * The register set-up of the serialiser and of DMA follows Raspberry Pi's
  * pico-examples/hstx/dvi_out_hstx_encoder (BSD-3-Clause, (c) 2024 Raspberry Pi (Trading)
@@ -39,6 +40,27 @@
 #endif
 
 #define HSL(h, s, l) ((uint8_t)(((h) << 5) | ((s) << 4) | (l)))
+
+/* A heartbeat for an LED of your own: the pin, through a resistor, to the LED's long leg,
+ * and its short leg to ground.  GP9 is pin 12.  It changes once a second while frames are
+ * going out, and eight times a second if core 0 is alive and the picture has stopped.
+ * -1 for none. */
+#ifndef HEARTBEAT_PIN
+#define HEARTBEAT_PIN 9
+#endif
+#if HEARTBEAT_PIN == 0 || HEARTBEAT_PIN == 1 || (HEARTBEAT_PIN >= 12 && HEARTBEAT_PIN <= 19) || HEARTBEAT_PIN > 22
+#error HEARTBEAT_PIN: 0 and 1 are the UART, 12 to 19 the serialiser, and above 22 is not on the header as a plain pin
+#endif
+
+static void heartbeat_toggle(void)
+{
+#if HEARTBEAT_PIN >= 0
+    gpio_xor_mask(1u << HEARTBEAT_PIN);
+#endif
+#ifdef PICO_DEFAULT_LED_PIN
+    gpio_xor_mask(1u << PICO_DEFAULT_LED_PIN);
+#endif
+}
 
 /* ---------------------------------------------------------------- clocks
  *
@@ -304,6 +326,10 @@ int main(void)
     gpio_init(PICO_DEFAULT_LED_PIN);
     gpio_set_dir(PICO_DEFAULT_LED_PIN, GPIO_OUT);
 #endif
+#if HEARTBEAT_PIN >= 0
+    gpio_init(HEARTBEAT_PIN);
+    gpio_set_dir(HEARTBEAT_PIN, GPIO_OUT);
+#endif
 
     draw_card();
     scanout_init(&sc, fb, video_rgb, tone);
@@ -314,6 +340,8 @@ int main(void)
     uint32_t p0 = 0, i0 = 0, n0 = 0, l0 = 0, f0 = 0, shown_part = 99, shown_frame = 0;
     uint64_t t0 = time_us_64();
     unsigned seconds = 0;
+    bool video_stopped = false;
+    uint64_t next_fast = 0;
     char s[120];                    /* put_line shows the first COLS of it */
 
     for (;;) {
@@ -337,6 +365,10 @@ int main(void)
         }
 
         uint64_t now = time_us_64();
+        if (video_stopped && now >= next_fast) {
+            heartbeat_toggle();
+            next_fast = now + 125000;
+        }
         if (now - t0 >= 1000000) {
             uint32_t us = (uint32_t)(now - t0);
             uint32_t p1 = prep_cycles, i1 = irq_cycles, n1 = irq_count, l1 = prep_lines, f1 = sc.frames;
@@ -374,9 +406,9 @@ int main(void)
                    (unsigned long)sc.late, (unsigned long)sc.skipped, (unsigned long)irq_odd,
                    (unsigned long)(fps100 / 100), (unsigned long)(fps100 % 100),
                    (unsigned long)sc.tx.n_samples, (unsigned long)sc.tx.n_audio_packets, (unsigned long)sc.tx.n_acr);
-#ifdef PICO_DEFAULT_LED_PIN
-            gpio_xor_mask(1u << PICO_DEFAULT_LED_PIN);
-#endif
+            video_stopped = f1 == f0;
+            if (!video_stopped)
+                heartbeat_toggle();
             p0 = p1, i0 = i1, n0 = n1, l0 = l1, f0 = f1, t0 = now;
         }
         sleep_ms(2);

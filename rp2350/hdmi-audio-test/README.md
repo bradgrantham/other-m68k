@@ -54,7 +54,12 @@ socket at row 1, and a breakout whose odd pins 19 to 1 are at rows 35 to 44 on t
 whose even pins 18 to 2 are at rows 36 to 44 on the right (Brad's bench of 2026-12-03, with
 220 ohm resistors because those were in hand: about 610 mV of swing by calculation, at the
 top of the range, where 270 gives about 520). Eight resistors in the open between the two,
-22 numbered wires, and only insulated wire under the breakout. `breadboard_map.py` draws
+24 numbered wires (two of them for the heartbeat LED, below the breakout), and only
+insulated wire under the breakout. The map takes its grounds from the Pico's pins by a
+chain of wires. The board's power rails serve as well and give more paths: ground a rail
+from several of the Pico's ground pins (not pin 33, the analogue ground), check with a
+meter that the rail is not split half way along, join the left rail to the right, and take
+each ground of the socket to the nearest rail. `breadboard_map.py` draws
 it, and before drawing follows every connection from the socket back to the Pico and stops
 if a signal does not reach the right pin through exactly one resistor.
 
@@ -103,8 +108,11 @@ by five, 48 MHz), and the other makes exactly 126 MHz for the serialiser: a pixe
   | `late lines N, jumps N, odd interrupts N` | all three should stay 0 |
   | `N frames/s; samples sent N` | 60.00, and 48,000 more each second |
 
-On a Pico 2 the LED changes every second while core 0 is alive. On a Pico 2 W the count
-of seconds on the screen is the sign of life.
+**A heartbeat.** GP9 (pin 12) changes once a second while frames are going out, and eight
+times a second if core 0 is alive and the picture has stopped. Wire it through a resistor
+(330 ohms, or 220) to the long leg of an LED, the short leg to ground. `HEARTBEAT_PIN`
+in `src/main.c` moves it or, as -1, removes it. A Pico 2's own LED does the same; a Pico
+2 W's is on its wireless chip and stays dark.
 
 ## What to report
 
