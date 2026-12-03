@@ -47,6 +47,17 @@ capabilities, it sends the one mode every HDMI display has to accept.
 For another order, set `HDMI_CLK_BIT` and `HDMI_LANE_BITS` (`src/main.c`, `hstx_setup`): the
 serialiser can put any pair on any two neighbouring pins.
 
+### On a breadboard
+
+`breadboard-map.svg` is one layout, hole by hole: the Pico at rows 1 to 20 with its USB
+socket at row 1, and a breakout whose odd pins 19 to 1 are at rows 35 to 44 on the left and
+whose even pins 18 to 2 are at rows 36 to 44 on the right (Brad's bench of 2026-12-03, with
+220 ohm resistors because those were in hand: about 610 mV of swing by calculation, at the
+top of the range, where 270 gives about 520). Eight resistors in the open between the two,
+22 numbered wires, and only insulated wire under the breakout. `breadboard_map.py` draws
+it, and before drawing follows every connection from the socket back to the Pico and stops
+if a signal does not reach the right pin through exactly one resistor.
+
 ## Building
 
 Needs the Pico SDK (2.x; built here with 2.3.1) and `arm-none-eabi-gcc`.
