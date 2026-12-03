@@ -330,6 +330,27 @@ core, and 240 MHz is a reserve and not a need. Three things qualify that:
   listener and the rate conversion are small (some thousands of events a second); the USB
   host stack would have the other core. None of that is measured.
 
+### The first experiment has run (2026-12-03)
+
+Brad built it on a breadboard (a Pico 2 W, 220 ohm resistors, the layout of
+`rp2350/hdmi-audio-test/breadboard-map.svg`) and ran the 120 MHz program. The record is in
+that directory's README, "Results". For the five questions above:
+
+* **1, sound in the HDMI stream: yes, on the one display tried that can make sound.** The
+  picture was right on the first display, a Philips 276E, which gave no sound and may have
+  no loudspeakers; a second display "played audio well". Which displays is still the open
+  half: one is not a survey, and no television has been tried.
+* **2, one chip doing all of it: answered for the picture and the sound.** Core 1 is 51.3%
+  busy at 120 MHz with nothing late, against 53 to 61% by count. 240 MHz is not needed for
+  these two. What is not in the figure is as listed above: the capture, the bus listener,
+  the rate conversion, and USB on the other core.
+* **3, USB keyboards and mice:** not started. It is the next thing to add to this bench.
+* **4 and 5** (the 5 V pins, CPLD2's fit) are untouched.
+
+Also shown in passing: the arrangement of the two PLLs (the system and USB from one, the
+serialiser's exact 126 MHz from the other) works, and 252 Mbit/s holds on a solderless
+breadboard with the wiring kept short.
+
 ### Known fixes, not urgent
 
 * The reset blind spot: the reset line on a pin and a "say the mode again" message.
