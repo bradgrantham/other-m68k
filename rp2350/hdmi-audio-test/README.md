@@ -2,8 +2,8 @@
 
 The first experiment of `docs/rp2350-proposal.md` ("Open issues, in order", issues 1 and
 2): can an RP2350 send sound in an HDMI stream, and what does it cost at 120 MHz. Written
-2026-12-01. **It has not been run on a Pico 2 or seen by a display.** What has been checked,
-and how, is under "What is checked here".
+2026-12-01. **First run on hardware 2026-12-03: the picture works; sound is not yet heard**
+("Results"). What was checked before that, and how, is under "What is checked here".
 
 The firmware sends 640 x 480 at 60 Hz as HDMI (not bare DVI) from the RP2350's serialiser
 (HSTX), with a 1 kHz tone as 48 kHz 16-bit stereo. The picture is a 320 x 240 frame store of
@@ -127,10 +127,32 @@ in `src/main.c` moves it or, as -1, removes it. A Pico 2's own LED does the same
 | what happens | try |
 |---|---|
 | no picture on any display | the wiring and the resistors; then Raspberry Pi's `pico-examples/hstx/dvi_out_hstx_encoder`, which uses the same pins and sends plain DVI |
-| a picture, each pixel half as wide as it should be and the right half of the screen wrong | build with `-DSCANOUT_EXPANDER_DOUBLES=0` added to the compile definitions: the serialiser is not repeating pixels and the firmware writes each twice instead |
-| a picture and no sound on one display | another display first; then build with `HDMI_AIF_STREAM_HEADER=0`, which makes the audio InfoFrame state "PCM, 16 bits, 48 kHz" instead of "see the stream" |
+| a picture, each pixel half as wide as it should be and the right half of the screen wrong | add `-DEXTRA_DEFINES=SCANOUT_EXPANDER_DOUBLES=0` to the `cmake -S` line: the serialiser is not repeating pixels and the firmware writes each twice instead |
+| a picture and no sound on one display | first make sure the display can make sound at all (many monitors have no loudspeakers, only a headphone socket) and try another; then add `-DEXTRA_DEFINES=HDMI_AIF_STREAM_HEADER=0`, which makes the audio InfoFrame state "PCM, 16 bits, 48 kHz" instead of "see the stream" |
 | a picture and no sound on any display | report it: that is the answer to issue 1 for this mode, and 720 x 480 is the next thing to try |
 | `late lines` counting up at 120 MHz | report the figures: that is the answer to issue 2 |
+
+## Results
+
+**2026-12-03, Brad's bench.** A Pico 2 W on a breadboard wired by `breadboard-map.svg`,
+220 ohm resistors, the 120 MHz program, a Philips 276E monitor.
+
+* **Picture: works.** Text, the chart of every colour and the moving block, steady, as
+  drawn. So the clock arrangement, the serialiser's and DMA's registers, the pixel
+  doubling in the expander (`SCANOUT_EXPANDER_DOUBLES` = 1) and the line layout with its
+  HDMI preambles and guard bands are right, on this display.
+* **Sound: none heard on this monitor.** Not yet a finding about the stream: it is not
+  known whether this monitor can make sound. Other displays are next, and the program
+  with `HDMI_AIF_STREAM_HEADER=0`.
+* **Load at 120 MHz, from the screen after 48 s:** core 1 busy 51.3% (preparing 45.7%,
+  handler 5.6%); a line 1,743 clocks on average of the 3,809 in a line, the longest 4,285;
+  late lines 0, jumps 0, odd interrupts 0. The estimate by count was 53 to 61%: the code
+  runs at about 1.28 clocks an instruction (1,743 against 1,360), just under the range
+  assumed. The longest line is longer than a line, as counted, and the ring absorbs it.
+* The screen read 59.98 frames a second. That is the measuring, not the clock: whole
+  frames are counted over an interval a little longer than a second. The samples sent
+  (2,305,232 at "48 s") agree with 48,000 a second over the same slightly long seconds.
+* The heartbeat on GP9 changed once a second before a display was connected.
 
 ## How it works
 
