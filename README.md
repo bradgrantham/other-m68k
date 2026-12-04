@@ -8,6 +8,11 @@ conversion: `docs/rev2-plan.md` ("State of `main`") says which layers are done. 
 was built, rev C3 (12 MHz, RGB332, AD724 encoder), is the tag `rev-c3`; work on it continues on
 the branch `rev-c3-bringup`. The table below is revision 2.
 
+**Decided 2026-12-04 and not yet in the spec, the table or anything below:** revision 2
+gets an RP2350 as an I/O device, for a second picture and sound output over HDMI and a USB
+keyboard and mouse in place of PS/2; composite video, the audio jacks and the rest stay.
+`docs/rp2350-proposal.md` has the design and what is still open.
+
 | | |
 |---|---|
 | CPU | MC68HC000 at 14.318 MHz (a 28.636 MHz oscillator, 8 x the NTSC colour subcarrier, divided in the glue) |
@@ -32,7 +37,7 @@ the branch `rev-c3-bringup`. The table below is revision 2.
 | `docs/experience-plan.md` | the programs and systems the machine should have |
 | `docs/bringup-rev-c3.md` | bring-up record of the first rev C3 board: what was tested, each fault and how it was found, and what to carry to other boards |
 | `docs/rev2-plan.md` | board revision 2: the state of `main`, what the revision fixes and adds, the decisions and the checks behind them |
-| `docs/rp2350-proposal.md` | a proposal under consideration, not decided: an RP2350 on the board for HDMI, sound through the display and a USB keyboard and mouse; also why a board of 1983 parts was set aside |
+| `docs/rp2350-proposal.md` | decided 2026-12-04: an RP2350 on the board as an I/O device, for HDMI with sound and a USB keyboard and mouse beside composite; the design, the bench results behind it, what is still open, and the record of how it was reached (also why a board of 1983 parts was set aside) |
 | `docs/pico-2-griffin-jr.md` | an aside, not planned: what the machine would be on a Pico 2 alone, with no 68000 |
 | `docs/tape-in-brief.md` | the brief that asked for an audio input built from a few parts; what became of it (a converter timed by CPLD2) is in the rev 2 plan and the spec's `audio_in` |
 | `hdl/` | Verilog for both CPLDs plus a system testbench with a 68000 bus model |
@@ -42,7 +47,7 @@ the branch `rev-c3-bringup`. The table below is revision 2.
 | `flashfs/` | the files that go into the C: volume besides the SDK examples (AUTOEXEC.CMD, README.TXT) |
 | `kicad/` | generated schematic and PCB |
 | `enclosure/` | printed case generated from the released board (OpenSCAD) |
-| `rp2350/` | experiments for the RP2350 proposal, not part of the machine: `hdmi-audio-test/` is firmware for a Pico 2 that sends HDMI with sound, with a host test of its stream |
+| `rp2350/` | bench experiments for the RP2350, not yet part of the machine: `hdmi-audio-test/` is firmware for a Pico 2 that sends HDMI with sound and reads a USB keyboard and mouse, with a host test of its stream |
 
 ## Building
 

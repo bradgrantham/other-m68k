@@ -1,27 +1,92 @@
-# An RP2350 on the board: HDMI, USB keyboard and mouse (proposal, 2026-11-30)
+# An RP2350 on the board: HDMI, USB keyboard and mouse (decided 2026-12-04)
 
-**Not decided.** Brad, 2026-11-30: "It feels probably right but is a big change", and "I
-will need to let this soak." Nothing here is built, fitted, simulated or tried. The
-rejection of 2026-11-29 in `docs/rev2-plan.md` ("An RP2350 as the board's peripheral
-adapter") stands until he says otherwise; this file is the proposal that would replace it.
-What he has already said about its shape is under "Settled within the proposal" below, so
-that the soak starts from the right picture.
+**Decided.** Brad, 2026-12-04, after the bench tests of `rp2350/hdmi-audio-test/`: "That is
+enough for me to commit to the RP2350 as an I/O device for mouse and keyboard and secondary
+A/V out and leave composite and mono audio output and mono audio input on the board. This
+time everyone wins." This replaces the rejection of 2026-11-29 in `docs/rev2-plan.md`.
+None of it is in `spec/board.json`, the glue logic, the firmware, the emulator or the
+board yet: the redesign starts from here.
 
-**Read "Second pass" first.** Later on 2026-11-30 Brad asked for the larger chip on the bus
-and allowed a frame store. That section changes three things in the sections after it: how
-the picture keeps step (a frame store and standard timing, no lock), how keys and the mouse
-reach the 68000 (through CPLD2's receiver, which Brad chose, with channel B left free), and
-the chip (RP2350B). The
-later sections are kept as written, as the working behind it.
+**How to read this file.** It began on 2026-11-30 as a proposal and grew by passes, and the
+passes are kept below as the record of how the design was reached, with Brad's words. The
+next section, "What is to be built", is the design as it stands and is the part to work
+from. Where an older section disagrees with it, the older section is history
+("Where this file contradicts itself" lists them). Figures say where they come from: the
+repository, a calculation, the bench, a source read on the date given, or memory.
 
-**Then "Open issues, in order" (2026-12-01),** which says where this file contradicts
-itself, what in it did not hold up on a second reading, and which five questions decide
-whether the proposal stands. The first experiment for them is written and is in
-`rp2350/hdmi-audio-test/`.
+## What is to be built (as decided, 2026-12-04)
 
-Each figure below says where it comes from: the repository, a calculation made for this
-file, a source read on 2026-11-30 (listed at the end), or memory. The ones from memory are
-collected under "To check".
+**The line.** The RP2350 is an I/O device of the 68000's machine. It shows what CPLD2
+already makes, plays what the 68000 already writes, and is the keyboard and the mouse. It
+does not answer bus cycles, it is not the console, and it could not do the job without the
+68000. A board with its firmware missing still boots, shows its POST on serial A and a
+picture on composite, and cannot be typed at (accepted, 2026-11-30).
+
+| | stays | comes | goes |
+|---|---|---|---|
+| picture | composite from CPLD2 and resistors, with its low delay from a written byte to the beam; the pixel stays the byte of hue, saturation and luminance | HDMI, 640 x 480 at 60 Hz, as a second output | |
+| sound | the mono output jack; the mono input (comparator, ramp, CPLD2's AUDIO register) | the same sound in the HDMI stream | |
+| keyboard and mouse | | two USB-A sockets | the PS/2 sockets, CPLD2's second PS/2 port, the GPIO bits that drive the PS/2 lines |
+| serial, joystick, SD card | the 68681 with both channels (B stays free, with its header), the joystick port, the card | | |
+| power and programming | USB-C for power | the USB-C socket's data pair to the RP2350, for loading its firmware; a BOOTSEL button | |
+
+**The parts.**
+
+* An RP2350B (80 pins, 48 usable) with its flash, a 12 MHz crystal of its own, and the
+  inductor of its core regulator; the A4 stepping if it can be had.
+* An HDMI socket on GPIO 12 to 19 through series resistors (220 ohms was used on the bench;
+  270 is the usual figure), 5 V to its pin 18, protection on its lines.
+* Two USB-A sockets on pairs of pins, each with 5 V through a current-limited switch, and
+  **a resistor of 8.2 k or less from each data wire to ground**, whatever the stepping
+  (the A2's erratum E9).
+* A 16-pin USB-C receptacle in place of the power-only one.
+
+**What the RP2350 does.**
+
+| job | how | shown on the bench? |
+|---|---|---|
+| the picture | CPLD2 puts the whole pixel byte on eight pins (four are new: bits 7..4); the RP2350 samples it at the CPU clock with HSYNC and VSYNC, keeps two frames of 76.8 KB, and sends each line twice as 640 x 480, with the colours of `generated/palette.h`. One frame in about 780 is shown twice (59.92 against 60.00 Hz); the delay is one to two frames | sending: yes, on six displays. Capturing from CPLD2: no |
+| the 640-wide mode | the same bytes as 640 grey pixels; the mode (GPIO.HIRES, GPIO.MONO) is heard on the bus | no |
+| sound | the samples are heard as the 68000 writes them to AUDIO, converted from the line rate to 48 kHz, and sent as HDMI audio packets; silent while AUDCTL.REC is set | the packets: yes, on six displays. Hearing the bus and converting the rate: no |
+| hearing the bus | 13 pins on the SRAM side of the transceivers (D0 to D7, A1 to A3, IOCS, R/W), never driven; and the reset line, because a reset clears GPIO with no write | no |
+| keyboard and mouse | USB host on two ports made with PIO; events go to the 68000 as bytes of the board's own messages through CPLD2's serial receiver (the PS2DATA register, its level-2 interrupt and its flow control stay, under another name); the 68000 speaks to the RP2350 by a write it hears at I/O offset 8, which CPLD2 ignores | a boot-protocol keyboard and mouse on the two ports beside picture and sound: yes. The path to the 68000: no |
+| its clocks | one PLL gives the system 120 MHz (or 240) and USB 48 MHz; the other gives the serialiser exactly 126 MHz, a 25.2 MHz pixel clock | yes |
+
+**What the bench found** (`rp2350/hdmi-audio-test/README.md`, "Results"):
+
+* Picture and sound on six displays of six (three monitors, a commercial display, two
+  televisions), with either form of the audio InfoFrame and at every drive strength.
+* Picture and sound together take 51% of one core at 120 MHz; a keyboard and a mouse on the
+  other core did not disturb either. 240 MHz is a reserve, not a need.
+* A list of commands for the serialiser must not fit whole in its eight-word FIFO, or the
+  interrupt handler has no time to hand over: every list is padded at its end, and the
+  host test measures the time. This cost a blank screen in the plain DVI mode.
+* A poor HDMI cable looks like a fault in the stream. A monitor may need its power cycled.
+
+**Still open, for the redesign.** In the order they could change the board:
+
+1. **The pins that meet 5 V logic.** About 28 of them (the pixel byte, the timing nets,
+   the bus, the reset line, the two wires to CPLD2). From memory, eight of the RP2350B's
+   pins can be analogue inputs and do not stand 5 V, and all of them are damaged by 5 V
+   while the chip's 3.3 V supply is down. The data sheet's pad table and the order the
+   rails rise in decide whether buffers are needed. Not looked at since 2026-12-01.
+2. **CPLD2's fit** with one receiver port and four more pixel pins. Not run.
+3. **Everything between CPLD2 and the RP2350 is untried**: sampling the pixel byte,
+   hearing the bus, the wires into CPLD2's receiver, the frame store across two clocks,
+   the sound's rate conversion, and the load of all of it at once. The rev C3 board has an
+   eight-bit pixel on pins and could carry the first of these experiments.
+4. **USB as people own it.** Tried: one keyboard and one mouse, both low speed, boot
+   protocol, plugged in before power. Not tried: plugging in and out while running, a hub
+   or a keyboard with one inside, a wireless receiver, full-speed devices, anything that
+   offers no boot protocol. Also to do: key repeat (USB keyboards do not repeat by
+   themselves), and a keyboard that is slow to appear when ESC is held during the POST.
+5. **The messages** between the RP2350 and the BIOS, and their home in `spec/board.json`.
+6. **Power**: the sum, the USB-C source it asks for, and sockets that do not dip the 5 V
+   when something is plugged in.
+7. **Cost** against the limit in `docs/rev2-plan.md`.
+
+"What it changes in the repository", near the end, lists the layers; read it with the
+note above it in "Second pass" (the receiver and PS2DATA stay, the DUART is not touched).
 
 ## How it came up
 
@@ -342,20 +407,22 @@ that directory's README, "Results". For the five questions above:
   InfoFrame and at every drive strength from 2 to 12 mA. The two that failed the day
   before were a monitor that needed its power cycled and a poor HDMI cable. **Brad's
   measure (2026-12-03): "If I can get better than 50% then I'll commit to RP2350 as second
-  A/V output and USB." It is met, six of six.** He has not yet said the word that
-  replaces the rejection in `docs/rev2-plan.md`; until he does, the status at the top of
-  this file stands.
+  A/V output and USB." It is met, six of six,** and with the keyboard and mouse working he
+  decided the same day (the top of this file).
 * **2, one chip doing all of it: answered for the picture and the sound.** Core 1 is 51.3%
   busy at 120 MHz with nothing late, against 53 to 61% by count. 240 MHz is not needed for
   these two. What is not in the figure is as listed above: the capture, the bus listener,
   the rate conversion, and USB on the other core.
-* **3, USB keyboards and mice:** written 2026-12-04 and not yet run (the `_usb` programs;
-  the README there has the wiring). Two host ports made with PIO on core 0, TinyUSB's
-  host stack, boot-protocol keyboard and mouse shown on the screen beside the picture and
-  the sound. Found on the way: the first RP2350s (stepping A2, erratum E9) cannot hold a
-  pin low with their own pull-downs, which a USB host port depends on, so each data wire
-  needs a resistor of 8.2 k or less to ground; the proposal's board should have them
-  whichever stepping it gets.
+* **3, USB keyboards and mice: a keyboard and a mouse work (2026-12-04).** Two host ports
+  made with PIO on core 0, TinyUSB's host stack, boot protocol. Brad, with the first USB
+  program (before the hand-over fix of the same day, which he has not yet run): "kbd and
+  mouse into A and B worked great (both 'low-speed', was able to type, mouse moved the
+  square), didn't try hotplugging, neither picture nor sound were affected." So two root
+  ports under TinyUSB work, which was the least certain part. What people own beyond one
+  plain keyboard and one plain mouse is still open ("Still open", 4). Found on the way:
+  the first RP2350s (stepping A2, erratum E9) cannot hold a pin low with their own
+  pull-downs, which a USB host port depends on, so each data wire needs a resistor of
+  8.2 k or less to ground; the board should have them whichever stepping it gets.
 * **4 and 5** (the 5 V pins, CPLD2's fit) are untouched.
 
 Also shown in passing: the arrangement of the two PLLs (the system and USB from one, the
