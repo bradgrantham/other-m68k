@@ -41,6 +41,11 @@ SIGNAL_GPIO = {"D0+": "GP12", "D0-": "GP13", "CK+": "GP14", "CK-": "GP15",
 COLOUR = {"D0": "#1f6fd0", "D1": "#1e9e4a", "D2": "#d0312d", "CK": "#8e44ad",
           "GND": "#222222", "5V": "#e67e22", "LED": "#0b8f8f"}
 
+# The two USB sockets of the hdmi_audio_test_usb programs (src/usb_input.h): they are off
+# the board, so the map only marks the Pico's pins and lists what goes to them.
+USB_PINS = {("L", 4): "USB A  D+", ("L", 5): "USB A  D-", ("L", 9): "USB B  D+", ("L", 10): "USB B  D-",
+            ("L", 3): "USB A ground", ("L", 8): "USB B ground"}
+
 # The heartbeat (src/main.c, HEARTBEAT_PIN): GP9, a resistor, an LED, ground.
 HEARTBEAT_GPIO = "GP9"
 LED_ANODE, LED_CATHODE = "L52", "L53"
@@ -252,7 +257,10 @@ def draw():
             if r <= 20:
                 name = PICO_LEFT[r - 1] if side == "L" else PICO_RIGHT[r - 1]
                 pin = r if side == "L" else 41 - r
-                label = "%s  (pin %d)" % (name, pin) if side == "L" else "%s  (pin %d)" % (name, pin)
+                label = "%s  (pin %d)" % (name, pin)
+                if (side, r) in USB_PINS:
+                    label = "%s:  %s" % (USB_PINS[(side, r)], label)
+                    strong = True
             elif (side, r) in hdmi_at:
                 pin = hdmi_at[(side, r)]
                 label = "HDMI %d  %s" % (pin, HDMI[pin])
@@ -410,6 +418,15 @@ def draw():
               "HDMI 13, 14, 15, 16, 19 to everything: open.",
               "Running: the LED changes once a second. Eight times a second",
               "means core 0 is alive and no frames are going out."):
+        line(s)
+
+    yy += 8
+    head("USB sockets, for the _usb programs (not on the board)")
+    for s in ("Socket A: D+ to L4 (GP2), D- to L5 (GP3).  B: D+ to L9 (GP6), D- to L10 (GP7).",
+              "Each socket: pin 1 (VBUS) to the Pico's VBUS, pin 4 to ground (L3, L8).",
+              "Each D+ and each D-: a resistor of 4.7k to 8.2k to ground, four in all.",
+              "A socket's pins run VBUS, D-, D+, ground: find which end is VBUS",
+              "before a device goes in."):
         line(s)
 
     o.append("</svg>")

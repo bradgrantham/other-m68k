@@ -135,6 +135,69 @@ times a second if core 0 is alive and the picture has stopped. Wire it through a
 in `src/main.c` moves it or, as -1, removes it. A Pico 2's own LED does the same; a Pico
 2 W's is on its wireless chip and stays dark.
 
+## A USB keyboard and mouse (the `_usb` programs)
+
+Issue 3 of the proposal, added to the same bench: two USB host ports made with PIO, a
+keyboard and a mouse, while the picture and the sound go on. Written 2026-12-04. **Not
+yet run on hardware**, and unlike the picture there is nothing here that could check it
+without hardware: it builds, and that is all that is known.
+
+`hdmi_audio_test_usb_120.uf2` and `_240.uf2` are the usual programs with this added. They
+need Pico-PIO-USB, which is not part of the SDK:
+
+```
+git clone https://github.com/sekigon-gonnoc/Pico-PIO-USB
+git -C Pico-PIO-USB checkout fe9133f      # 0.6.1, the version TinyUSB 0.18 in SDK 2.3.1 names
+cmake -S rp2350/hdmi-audio-test -B build/hdmi-audio-test -DPICO_SDK_PATH=... -DPICO_PIO_USB_PATH=/path/to/Pico-PIO-USB
+```
+
+**Wiring.** A USB-A socket has four contacts in a row: VBUS, D-, D+, ground (pins 1 to 4).
+
+| socket | D+ | D- | VBUS (pin 1) | ground (pin 4) |
+|---|---|---|---|---|
+| A | GP2, Pico pin 4 | GP3, pin 5 | the Pico's VBUS, pin 40 | pin 3 |
+| B | GP6, pin 9 | GP7, pin 10 | the Pico's VBUS, pin 40 | pin 8 |
+
+* The data wires go straight to the pins, no series resistor, kept short and together.
+* **A resistor from each D+ and each D- to ground: four, of 4.7 k to 8.2 k.** A USB host
+  holds both wires low so that it can tell an empty socket from a device. The library
+  uses the chip's own pull-downs for that, and on the first RP2350s (stepping A2, erratum
+  E9) those cannot hold a pin low once it has been high: the chip's notes ask for 8.2 k or
+  less outside. The A4 stepping is said to cure it. The screen shows which chip this is
+  ("chip rev A2"). Without the resistors on an A2 chip, expect devices that seem to be
+  there when they are not, or that are never seen to leave.
+* Find which end of the socket is VBUS before a device goes in: reversed power can kill
+  it. A scrap USB cable plugged into the socket tells, by a meter from the socket's pins
+  to the cable's wires (red VBUS, white D-, green D+, black ground).
+* The devices take their 5 V from the same supply as the Pico. Plugging one in pulls that
+  down for a moment; a capacitor of 100 uF or so from VBUS to ground at the sockets helps
+  if the Pico restarts when something is plugged in.
+
+**What the screen shows** (the chart is half its height to make room):
+
+| line | meaning |
+|---|---|
+| `USB: chip rev A2; N HID interfaces, N other; +N -N` | interfaces mounted now, how many of them are neither a boot keyboard nor a boot mouse, and how many have come and gone |
+| `keyboard: port A, low speed, 046d:c31c` | where the keyboard is (and `via a hub` if so), its speed, its maker and product numbers |
+| `typed: ...` | what has been typed. Caps Lock should also turn the keyboard's own light on and off, which is the host writing to the device |
+| `mouse: port B, ...` and `pointer x,y  buttons L.R  wheel N` | and a small square on the picture follows the mouse |
+| `reports a second: keyboard N, mouse N, other N` | |
+
+**What to try, and to report for each device:** its make and model; whether it appears, on
+either socket; whether it types or moves the square; whether taking it out and putting it
+back works; whether the Caps Lock light follows; a keyboard and a mouse at once; a hub, or
+a keyboard with one inside; a wireless receiver. And whether the picture or the sound
+suffers while USB is busy, and what `core 1 busy` reads (USB is on core 0 and should not
+move it).
+
+**What it does and does not do.** TinyUSB's host stack on core 0, over Pico-PIO-USB, with
+a second root port added for the second socket (the library allows two; TinyUSB starts one
+controller and takes a device on the second port as root port 2, which is the least
+certain part). Devices are used in the HID boot protocol, which keyboards and mice are
+supposed to offer. An interface that offers neither is only counted: making sense of
+those is the firmware work the proposal names as its largest unknown. These programs do
+not use the chip's own USB port, so their text goes to the UART only (GP0, 115200).
+
 ## What to report
 
 1. For each display: its make and model, whether there is a picture, whether there is
@@ -232,8 +295,8 @@ The first three files have no hardware in them. The test runs them on the host.
   second at some 1,640 each), the pixel rows 41% (14,400 a second at some 1,215, which is
   3.8 a pixel) and the line lists the rest; the hand-over (60,300 interrupts a second, 32
   instructions in `scanout_next` and about 45 around it) adds about 4.7 million.
-* **Both programs build** with SDK 2.3.1 without a warning, for the Pico 2 and for the
-  Pico 2 W.
+* **All the programs build** with SDK 2.3.1 without a warning, for the Pico 2 and for the
+  Pico 2 W; the USB ones with Pico-PIO-USB 0.6.1.
 
 Not checked, because it takes the hardware: the clock arrangement, the serialiser's and
 DMA's registers (they follow Raspberry Pi's example, and the pixel format and the doubling
@@ -261,5 +324,7 @@ fit at 120 MHz. Preparing thirteen lines ahead makes it a question of the averag
   <https://github.com/steve-m/hsdaoh-rp2350>, and `pico_hdmi` by fliperama86 (Unlicense),
   read in CircuitPython's `ports/raspberrypi/common-hal/picodvi` (MIT): read to check the
   packet format and the line layout. No code is copied from either.
+* TinyUSB (MIT) and Pico-PIO-USB by sekigon-gonnoc (MIT) for the `_usb` programs, used
+  as libraries; `src/usb_input.c` follows TinyUSB's `examples/host/cdc_msc_hid`.
 * The font is the BIOS's (`fw/font6x10.h`, from the X11 "6x10", public domain), and the
   colours are `generated/palette.h`.

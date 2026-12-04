@@ -32,6 +32,13 @@
 #include "hardware/structs/sio.h"
 #include "hardware/sync.h"
 #include "scanout.h"
+#ifndef WITH_USB
+#define WITH_USB 0              /* 1: a keyboard and a mouse on two PIO USB ports (usb_input.c) */
+#endif
+#if WITH_USB
+#include "pico/platform.h"
+#include "usb_input.h"
+#endif
 #include "../../../generated/palette.h"
 #include "../../../fw/font6x10.h"
 
@@ -161,6 +168,44 @@ static uint8_t fb[FB_H * FB_W];
 #define TEXT_FG HSL(0, 0, 15)           /* the BIOS console's colours: white on deep blue */
 #define TEXT_BG HSL(4, 1, 1)
 
+#if WITH_USB
+/* The mouse's pointer: a square whose pixels have their luminance turned over, so that it
+ * shows on anything and a second turn takes it away.  Whatever draws lines of the picture
+ * (all of it on core 0) takes the pointer away first if it is in them, and the main loop
+ * puts it back, so it never spoils the text and is only ever gone for a moment. */
+#define POINTER 6
+static int pointer_x = -1, pointer_y;
+
+static void pointer_turn(void)
+{
+    for (int y = pointer_y; y < pointer_y + POINTER && y < FB_H; y++)
+        for (int x = pointer_x; x < pointer_x + POINTER && x < FB_W; x++)
+            fb[y * FB_W + x] ^= 0x0f;
+}
+
+static void pointer_hide(void)
+{
+    if (pointer_x >= 0)
+        pointer_turn();
+    pointer_x = -1;
+}
+
+static void pointer_show(int x, int y)
+{
+    pointer_x = x, pointer_y = y;
+    pointer_turn();
+}
+
+/* Lines y0 up to y1 are about to be drawn. */
+static void pointer_avoid(int y0, int y1)
+{
+    if (pointer_x >= 0 && pointer_y < y1 && pointer_y + POINTER > y0)
+        pointer_hide();
+}
+#else
+#define pointer_avoid(y0, y1) ((void)0)
+#endif
+
 static void put_char(int col, int row, char ch, uint8_t fg, uint8_t bg)
 {
     const unsigned char *g = font6x10[(unsigned char)ch & 127];
@@ -173,21 +218,24 @@ static void put_char(int col, int row, char ch, uint8_t fg, uint8_t bg)
 static void put_line(int row, const char *s)
 {
     int col = 0;
+    pointer_avoid(row * FONT6X10_H, (row + 1) * FONT6X10_H);
     for (; *s && col < COLS; col++)
         put_char(col, row, *s++, TEXT_FG, TEXT_BG);
     for (; col < COLS; col++)
         put_char(col, row, ' ', TEXT_FG, TEXT_BG);
 }
 
-/* Rows 4 to 14 of text cells: every colour the byte can be.  Nine bands of twelve lines,
- * the greys first and then the eight hues, sixteen luminances across. */
+/* Below the fourth line of text: every colour the byte can be.  Nine bands, the greys
+ * first and then the eight hues, sixteen luminances across.  The bands are twelve lines
+ * each, or six when the USB lines need the room under them (text rows 10 to 15). */
 #define CHART_Y 44
+#define BAND_H (WITH_USB ? 6 : 12)
 static void draw_card(void)
 {
     memset(fb, TEXT_BG, sizeof fb);
     for (int band = 0; band < 9; band++)
-        for (int y = 0; y < 12; y++) {
-            uint8_t *p = fb + (CHART_Y + band * 12 + y) * FB_W;
+        for (int y = 0; y < BAND_H; y++) {
+            uint8_t *p = fb + (CHART_Y + band * BAND_H + y) * FB_W;
             for (int x = 0; x < FB_W; x++)
                 p[x] = band ? HSL(band - 1, 1, x / 20) : HSL(0, 0, x / 20);
         }
@@ -196,6 +244,17 @@ static void draw_card(void)
     put_line(2, "BOOTSEL: tap = next mode, hold 1 s = next drive");
     put_line(3, "greys, then hues 0 to 7; luminance 0 to 15 across:");
 }
+
+#if WITH_USB
+static void usb_dev_line(char *s, size_t n, const char *what, const usb_dev_t *d)
+{
+    if (d->present)
+        snprintf(s, n, "%s: port %c%s, %s speed, %04x:%04x", what, d->port, d->hub ? " via a hub" : "",
+                 d->low_speed ? "low" : "full", d->vid, d->pid);
+    else
+        snprintf(s, n, "%s: none", what);
+}
+#endif
 
 /* ---------------------------------------------------------------- the sound
  *
@@ -402,6 +461,10 @@ int main(void)
     draw_card();
     scanout_init(&sc, fb, video_rgb, tone);
     multicore_launch_core1(core1_main);
+#if WITH_USB
+    usb_input_init();               /* on this core: its 1 ms timer interrupt will be here */
+    uint32_t usb_shown = ~0u, kr0 = 0, mr0 = 0, or0 = 0, kbd_rate = 0, mouse_rate = 0, other_rate = 0;
+#endif
 
     static const char *const part_name[4] = { "left and right", "left only", "right only", "silence" };
     static const char *const mode_name[HDMI_MODES] = {
@@ -421,9 +484,30 @@ int main(void)
     char s[120];                    /* put_line shows the first COLS of it */
 
     for (;;) {
+#if WITH_USB
+        usb_input_task();
+        if (usb_state.changes != usb_shown) {
+            usb_shown = usb_state.changes;
+            snprintf(s, sizeof s, "USB: chip rev A%u; %u HID interfaces, %u other; +%lu -%lu",
+                     rp2350_chip_version(), usb_state.interfaces, usb_state.other,
+                     (unsigned long)usb_state.mounts, (unsigned long)usb_state.unmounts);
+            put_line(10, s);
+            usb_dev_line(s, sizeof s, "keyboard", &usb_state.kbd);
+            put_line(11, s);
+            snprintf(s, sizeof s, "typed: %s%s", usb_state.typed, usb_state.caps ? " [CAPS]" : "");
+            put_line(12, s);
+            usb_dev_line(s, sizeof s, "mouse", &usb_state.mouse);
+            put_line(13, s);
+            snprintf(s, sizeof s, "pointer %d,%d  buttons %c%c%c  wheel %d", usb_state.x, usb_state.y,
+                     usb_state.buttons & 1 ? 'L' : '.', usb_state.buttons & 4 ? 'M' : '.',
+                     usb_state.buttons & 2 ? 'R' : '.', usb_state.wheel);
+            put_line(14, s);
+        }
+#endif
         /* a block that moves a pixel a frame along the bottom: it should move evenly */
         uint32_t f = sc.frames;
         if (f != shown_frame) {
+            pointer_avoid(FB_H - 6, FB_H);
             for (int y = FB_H - 6; y < FB_H; y++) {
                 uint8_t *row = fb + y * FB_W;
                 for (int x = 0; x < 8; x++)
@@ -515,8 +599,26 @@ int main(void)
             video_stopped = f1 == f0;
             if (!video_stopped)
                 heartbeat_toggle();
+#if WITH_USB
+            kbd_rate = usb_state.kbd_reports - kr0, kr0 = usb_state.kbd_reports;
+            mouse_rate = usb_state.mouse_reports - mr0, mr0 = usb_state.mouse_reports;
+            other_rate = usb_state.other_reports - or0, or0 = usb_state.other_reports;
+            snprintf(s, sizeof s, "reports a second: keyboard %lu, mouse %lu, other %lu",
+                     (unsigned long)kbd_rate, (unsigned long)mouse_rate, (unsigned long)other_rate);
+            put_line(15, s);
+            printf("usb: %u interfaces (%u other), mounts %lu unmounts %lu, reports/s kbd %lu mouse %lu other %lu, typed \"%s\"\n",
+                   usb_state.interfaces, usb_state.other, (unsigned long)usb_state.mounts, (unsigned long)usb_state.unmounts,
+                   (unsigned long)kbd_rate, (unsigned long)mouse_rate, (unsigned long)other_rate, usb_state.typed);
+#endif
             p0 = p1, i0 = i1, n0 = n1, l0 = l1, f0 = f1, t0 = now;
         }
+#if WITH_USB
+        if (pointer_x != usb_state.x || pointer_y != usb_state.y) {
+            pointer_hide();
+            pointer_show(usb_state.x, usb_state.y);
+        }                                           /* and round again at once: the bus wants attention */
+#else
         sleep_ms(2);
+#endif
     }
 }
