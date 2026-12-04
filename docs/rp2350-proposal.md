@@ -348,7 +348,13 @@ that directory's README, "Results". For the five questions above:
   busy at 120 MHz with nothing late, against 53 to 61% by count. 240 MHz is not needed for
   these two. What is not in the figure is as listed above: the capture, the bus listener,
   the rate conversion, and USB on the other core.
-* **3, USB keyboards and mice:** not started. It is the next thing to add to this bench.
+* **3, USB keyboards and mice:** written 2026-12-04 and not yet run (the `_usb` programs;
+  the README there has the wiring). Two host ports made with PIO on core 0, TinyUSB's
+  host stack, boot-protocol keyboard and mouse shown on the screen beside the picture and
+  the sound. Found on the way: the first RP2350s (stepping A2, erratum E9) cannot hold a
+  pin low with their own pull-downs, which a USB host port depends on, so each data wire
+  needs a resistor of 8.2 k or less to ground; the proposal's board should have them
+  whichever stepping it gets.
 * **4 and 5** (the 5 V pins, CPLD2's fit) are untouched.
 
 Also shown in passing: the arrangement of the two PLLs (the system and USB from one, the

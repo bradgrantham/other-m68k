@@ -576,15 +576,15 @@
 <text x="628" y="124" font-size="12" text-anchor="start" fill="#999" font-weight="normal" >VSYS  (pin 39)</text>
 <text x="180" y="148" font-size="11" text-anchor="end" fill="#777" font-weight="normal" >3</text>
 <text x="600" y="148" font-size="11" text-anchor="start" fill="#777" font-weight="normal" >3</text>
-<text x="150" y="148" font-size="12" text-anchor="end" fill="#999" font-weight="normal" >GND  (pin 3)</text>
+<text x="150" y="148" font-size="12" text-anchor="end" fill="#111" font-weight="bold" >USB A ground:  GND  (pin 3)</text>
 <text x="628" y="148" font-size="12" text-anchor="start" fill="#999" font-weight="normal" >GND  (pin 38)</text>
 <text x="180" y="172" font-size="11" text-anchor="end" fill="#777" font-weight="normal" >4</text>
 <text x="600" y="172" font-size="11" text-anchor="start" fill="#777" font-weight="normal" >4</text>
-<text x="150" y="172" font-size="12" text-anchor="end" fill="#999" font-weight="normal" >GP2  (pin 4)</text>
+<text x="150" y="172" font-size="12" text-anchor="end" fill="#111" font-weight="bold" >USB A  D+:  GP2  (pin 4)</text>
 <text x="628" y="172" font-size="12" text-anchor="start" fill="#999" font-weight="normal" >3V3_EN  (pin 37)</text>
 <text x="180" y="196" font-size="11" text-anchor="end" fill="#777" font-weight="normal" >5</text>
 <text x="600" y="196" font-size="11" text-anchor="start" fill="#777" font-weight="normal" >5</text>
-<text x="150" y="196" font-size="12" text-anchor="end" fill="#999" font-weight="normal" >GP3  (pin 5)</text>
+<text x="150" y="196" font-size="12" text-anchor="end" fill="#111" font-weight="bold" >USB A  D-:  GP3  (pin 5)</text>
 <text x="628" y="196" font-size="12" text-anchor="start" fill="#999" font-weight="normal" >3V3  (pin 36)</text>
 <text x="180" y="220" font-size="11" text-anchor="end" fill="#777" font-weight="normal" >6</text>
 <text x="600" y="220" font-size="11" text-anchor="start" fill="#777" font-weight="normal" >6</text>
@@ -596,15 +596,15 @@
 <text x="628" y="244" font-size="12" text-anchor="start" fill="#999" font-weight="normal" >GP28  (pin 34)</text>
 <text x="180" y="268" font-size="11" text-anchor="end" fill="#777" font-weight="normal" >8</text>
 <text x="600" y="268" font-size="11" text-anchor="start" fill="#777" font-weight="normal" >8</text>
-<text x="150" y="268" font-size="12" text-anchor="end" fill="#999" font-weight="normal" >GND  (pin 8)</text>
+<text x="150" y="268" font-size="12" text-anchor="end" fill="#111" font-weight="bold" >USB B ground:  GND  (pin 8)</text>
 <text x="628" y="268" font-size="12" text-anchor="start" fill="#999" font-weight="normal" >AGND  (pin 33)</text>
 <text x="180" y="292" font-size="11" text-anchor="end" fill="#777" font-weight="normal" >9</text>
 <text x="600" y="292" font-size="11" text-anchor="start" fill="#777" font-weight="normal" >9</text>
-<text x="150" y="292" font-size="12" text-anchor="end" fill="#999" font-weight="normal" >GP6  (pin 9)</text>
+<text x="150" y="292" font-size="12" text-anchor="end" fill="#111" font-weight="bold" >USB B  D+:  GP6  (pin 9)</text>
 <text x="628" y="292" font-size="12" text-anchor="start" fill="#999" font-weight="normal" >GP27  (pin 32)</text>
 <text x="180" y="316" font-size="11" text-anchor="end" fill="#777" font-weight="normal" >10</text>
 <text x="600" y="316" font-size="11" text-anchor="start" fill="#777" font-weight="normal" >10</text>
-<text x="150" y="316" font-size="12" text-anchor="end" fill="#999" font-weight="normal" >GP7  (pin 10)</text>
+<text x="150" y="316" font-size="12" text-anchor="end" fill="#111" font-weight="bold" >USB B  D-:  GP7  (pin 10)</text>
 <text x="628" y="316" font-size="12" text-anchor="start" fill="#999" font-weight="normal" >GP26  (pin 31)</text>
 <text x="180" y="340" font-size="11" text-anchor="end" fill="#777" font-weight="normal" >11</text>
 <text x="600" y="340" font-size="11" text-anchor="start" fill="#777" font-weight="normal" >11</text>
@@ -1172,4 +1172,11 @@
 <text x="890" y="1126" font-size="12" text-anchor="start" fill="#222" font-weight="normal" >HDMI 13, 14, 15, 16, 19 to everything: open.</text>
 <text x="890" y="1143" font-size="12" text-anchor="start" fill="#222" font-weight="normal" >Running: the LED changes once a second. Eight times a second</text>
 <text x="890" y="1160" font-size="12" text-anchor="start" fill="#222" font-weight="normal" >means core 0 is alive and no frames are going out.</text>
+<text x="890" y="1185" font-size="15" text-anchor="start" fill="#222" font-weight="bold" >USB sockets, for the _usb programs (not on the board)</text>
+<line x1="890" y1="1190" x2="1330" y2="1190" stroke="#bbb"/>
+<text x="890" y="1209" font-size="12" text-anchor="start" fill="#222" font-weight="normal" >Socket A: D+ to L4 (GP2), D- to L5 (GP3).  B: D+ to L9 (GP6), D- to L10 (GP7).</text>
+<text x="890" y="1226" font-size="12" text-anchor="start" fill="#222" font-weight="normal" >Each socket: pin 1 (VBUS) to the Pico&#x27;s VBUS, pin 4 to ground (L3, L8).</text>
+<text x="890" y="1243" font-size="12" text-anchor="start" fill="#222" font-weight="normal" >Each D+ and each D-: a resistor of 4.7k to 8.2k to ground, four in all.</text>
+<text x="890" y="1260" font-size="12" text-anchor="start" fill="#222" font-weight="normal" >A socket&#x27;s pins run VBUS, D-, D+, ground: find which end is VBUS</text>
+<text x="890" y="1277" font-size="12" text-anchor="start" fill="#222" font-weight="normal" >before a device goes in.</text>
 </svg>
