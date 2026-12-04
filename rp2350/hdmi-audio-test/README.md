@@ -2,8 +2,8 @@
 
 The first experiment of `docs/rp2350-proposal.md` ("Open issues, in order", issues 1 and
 2): can an RP2350 send sound in an HDMI stream, and what does it cost at 120 MHz. Written
-2026-12-01. **First run on hardware 2026-12-03: the picture works, and a display with
-loudspeakers plays the sound** ("Results"). What was checked before that, and how, is under "What is checked here".
+2026-12-01. **Run on hardware 2026-12-03 and 04: picture and sound on all six displays
+tried** ("Results"). What was checked before that, and how, is under "What is checked here".
 
 The firmware sends 640 x 480 at 60 Hz as HDMI (not bare DVI) from the RP2350's serialiser
 (HSTX), with a 1 kHz tone as 48 kHz 16-bit stereo. The picture is a 320 x 240 frame store of
@@ -226,23 +226,10 @@ not use the chip's own USB port, so their text goes to the UART only (GP0, 11520
   drawn. So the clock arrangement, the serialiser's and DMA's registers, the pixel
   doubling in the expander (`SCANOUT_EXPANDER_DOUBLES` = 1) and the line layout with its
   HDMI preambles and guard bands are right, on this display.
-* **Sound:** by display, below. All of it with the first program, whose audio InfoFrame
-  says "see the stream" (mode 1 of the later button): Brad, "I haven't tried the alternate
-  image".
-
-  | display | picture | sound |
-  |---|---|---|
-  | Philips 276E monitor | good | good, through loudspeakers plugged into the monitor (it has none of its own) |
-  | Asus portable monitor | good | left and right "seemed to play ... fine" |
-  | Samsung SyncMaster | "worked great (even right aspect ratio)" | none, and none from a MacBook's HDMI either: not counted |
-  | ViewSonic CDE4302, a 43 inch commercial display | cut in and out with the board's orientation ("maybe an iffy wire?") | distorted |
-
-  So of the displays that are known to make sound, two play it and one does not yet.
-  The ViewSonic's two faults look like one: a picture that comes and goes with how the
-  board lies is a marginal connection, and bit errors on it would spoil audio packets too.
-  Mode 3 of the button is there to tell that from a display that dislikes the stream.
-  Three more displays are to come. **Brad's measure: "If I can get better than 50% then
-  I'll commit to RP2350 as second A/V output and USB."**
+* **Sound, first day:** two displays played it (the Philips through loudspeakers plugged
+  into it, and a portable monitor); a Samsung gave none, and a ViewSonic CDE4302 gave a
+  picture that cut in and out and distorted sound. Both turned out not to be the stream:
+  see the second day.
 * **Load at 120 MHz, from the screen after 48 s:** core 1 busy 51.3% (preparing 45.7%,
   handler 5.6%); a line 1,743 clocks on average of the 3,809 in a line, the longest 4,285;
   late lines 0, jumps 0, odd interrupts 0. The estimate by count was 53 to 61%: the code
@@ -252,6 +239,44 @@ not use the chip's own USB port, so their text goes to the UART only (GP0, 11520
   frames are counted over an interval a little longer than a second. The samples sent
   (2,305,232 at "48 s") agree with 48,000 a second over the same slightly long seconds.
 * The heartbeat on GP9 changed once a second before a display was connected.
+
+**2026-12-04, the program with the button** (120 MHz, Pico 2 W, the same breadboard and
+220 ohm resistors). Brad's record:
+
+| display | picture and sound | |
+|---|---|---|
+| Samsung SyncMaster 2494HM | "works great" | silent the day before, also from a MacBook; fine after the monitor's power was cycled |
+| ViewSonic VX1755 portable monitor | "works great" | (called an Asus the day before) |
+| Philips 276E | "works great" | sound through loudspeakers plugged into it |
+| TCL Roku 32S335 television | "works great" | |
+| ViewSonic CDE4302, 43 inch commercial display | "works great" | the day before's dropouts and distortion were "a marginal HDMI cable. I swapped cables and clear as day." |
+| JVC television, 55 inch class | "works great" | |
+
+* **On every one: both forms of the audio InfoFrame (modes 1 and 2), and all four drive
+  strengths**, 2 mA included. So the InfoFrame's form does not matter to these six, and
+  the signal has room to spare with 220 ohm resistors on a breadboard.
+* **Six of six**, against Brad's measure of the day before ("If I can get better than 50%
+  then I'll commit to RP2350 as second A/V output and USB").
+* **Mode 3, plain DVI, "showed nothing" on any of them, "and at least one time caused 8Hz
+  heartbeat LED"**, which is the picture stopped. A fault in the firmware, found and
+  mended the same day, and the cause mattered to the other modes too:
+
+  The serialiser's FIFO holds eight words and DMA keeps it full, so a DMA transfer has
+  finished as soon as the word eight before its last has been taken. The DVI lines were
+  lists of exactly eight words. Such a list is in the FIFO whole while the line before it
+  is still going out, so the transfer after it finished 16 pixel clocks (0.6 microseconds)
+  after the one before, and the interrupt handler, which has until then to give a channel
+  its next list, cannot do it in that: the channel started again on stale addresses and
+  sent whatever lay after its old list as commands. Raspberry Pi's example says to pad
+  lists "to be >= HSTX FIFO size" for this reason; eight was not enough after a row of
+  pixels. The HDMI lists were eleven words or more and left 34 pixel clocks, which the
+  handler met on every display, narrowly and by luck.
+
+  Now every list has eight words after the command for its back porch (NOPs at the end,
+  where they are not taken early), so no transfer finishes until 112 pixel clocks into
+  its line: the handler has 130 pixel clocks, 5 microseconds, in every mode. The host
+  test now works out when each transfer finishes and fails below 100; it fails on the
+  code as it was (16 in DVI, 34 in HDMI) and passes on the code as it is.
 
 ## How it works
 
@@ -280,7 +305,10 @@ The first three files have no hardware in them. The test runs them on the host.
   typed from the specification and its parity is computed another way, so that it shares
   no mistake with the encoder. A second run starves the preparing loop and checks that
   what goes out is still a legal stream and that it recovers. Further runs check modes 2
-  and 3, and a stream in which the mode changes every so often as the button changes it. Deliberate faults in the
+  and 3, and a stream in which the mode changes every so often as the button changes it.
+  Each run also works out when every DMA transfer finishes against the eight-word FIFO,
+  and fails if the interrupt handler would ever have less than 100 pixel clocks to hand
+  over (added 2026-12-04, after plain DVI failed on hardware for want of it). Deliberate faults in the
   encoder (the parity polynomial, two lanes swapped, a preamble of seven, one wrong TERC4
   character, a wrong CTS, a status bit in the wrong frame, too small a margin in the ring)
   each fail it.

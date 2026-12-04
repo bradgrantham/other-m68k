@@ -107,7 +107,7 @@ void scanout_next(scanout_t *sc, const uint32_t **words, uint32_t *count)
         } else {
             unsigned v = (sc->scan_lif >= MODE_V_FRONT && sc->scan_lif < MODE_V_FRONT + MODE_V_SYNC) ? 0 : 1;
             *words = sc->blank[v];
-            *count = 8;
+            *count = HDMI_LINE_WORDS_MIN;
             sc->late++;
         }
     }

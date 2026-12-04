@@ -36,6 +36,18 @@
 
 #define HDMI_LINE_WORDS_MAX 64
 
+/* Every list has HDMI_TAIL_WORDS words after the command for its back porch.  The
+ * serialiser's FIFO holds eight words and DMA keeps it full, so a transfer has finished
+ * once the word eight before its last has been taken.  A list of eight words or fewer is
+ * in the FIFO whole while the line before it is still going out, and the transfer after
+ * it then finishes before the interrupt handler has had time to give this channel its
+ * next list.  With eight words after the back porch's command, no list finishes until
+ * that command is taken, 112 pixel clocks into its line.  The padding is NOPs at the END
+ * (before the pixel command of an active line): NOPs at the start would be taken at once
+ * and buy nothing.  test/check.c measures it.  The shortest list is thirteen words. */
+#define HDMI_TAIL_WORDS 8
+#define HDMI_LINE_WORDS_MIN (2 + 2 + 1 + HDMI_TAIL_WORDS)
+
 /* What is sent.  It can be changed while running: a line already prepared keeps the mode
  * it was made in.
  *   HDMI_MODE_STREAM  HDMI with sound; the audio InfoFrame says "see the stream"
@@ -73,6 +85,6 @@ void hdmi_tx_init(hdmi_tx_t *tx, hdmi_audio_fn audio);
 unsigned hdmi_tx_line(hdmi_tx_t *tx, unsigned line, uint32_t out[HDMI_LINE_WORDS_MAX], bool *active);
 
 /* A whole line of blanking with no island, for the sync level of that line: what is sent
- * when a prepared line is not ready in time.  Returns the count (at least 8 words). */
+ * when a prepared line is not ready in time.  Returns the count, HDMI_LINE_WORDS_MIN. */
 unsigned hdmi_blank_line(unsigned line, uint32_t out[HDMI_LINE_WORDS_MAX]);
 #endif
