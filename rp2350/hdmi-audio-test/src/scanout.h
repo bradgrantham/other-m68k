@@ -52,7 +52,7 @@ typedef struct {
     uint32_t scan_lif;
     bool     scan_pixels_next;          /* the next transfer is the row of the line in hand */
     const uint32_t *scan_pixels;
-    uint32_t blank[2][8];               /* a blanking line, by the level of VSYNC */
+    uint32_t blank[2][HDMI_LINE_WORDS_MIN];     /* a blanking line, by the level of VSYNC */
 
     volatile uint32_t frames;           /* frames handed over */
     volatile uint32_t late;             /* lines that were not ready and went out blank */

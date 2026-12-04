@@ -37,10 +37,27 @@ static void emit(int tmds, uint32_t w)
 static unsigned cmd, left;          /* the command in hand and the pixel clocks it still owes */
 static bool want_cmd = true;
 
+/* When each word left the FIFO, in pixel clocks, and where each DMA transfer ended: for
+ * working out when the transfers finished (handover_check). */
+static uint32_t *pop_time;
+static size_t n_words, cap_words;
+static size_t *xfer_end;
+static size_t n_xfers, cap_xfers;
+
+static void popped(void)
+{
+    if (n_words == cap_words) {
+        cap_words = cap_words ? cap_words * 2 : 1 << 20;
+        pop_time = realloc(pop_time, cap_words * sizeof *pop_time);
+    }
+    pop_time[n_words++] = (uint32_t)n_px;
+}
+
 static void expander(const uint32_t *w, uint32_t n)
 {
     const unsigned enc_shifts = SCANOUT_EXPANDER_DOUBLES ? 2 : 1;
     while (n) {
+        popped();                                       /* this word leaves the FIFO now */
         if (want_cmd) {
             cmd = *w >> 12;
             left = *w & 0xfff;
@@ -68,6 +85,39 @@ static void expander(const uint32_t *w, uint32_t n)
             want_cmd = true;
         }
     }
+    if (n_xfers == cap_xfers) {
+        cap_xfers = cap_xfers ? cap_xfers * 2 : 1 << 16;
+        xfer_end = realloc(xfer_end, cap_xfers * sizeof *xfer_end);
+    }
+    xfer_end[n_xfers++] = n_words - 1;
+}
+
+/* The serialiser's FIFO holds eight words, and DMA keeps it full: a word goes in when the
+ * word eight before it comes out, so a transfer has finished when the word eight before
+ * its last has been taken.  When a transfer finishes, the other channel starts by itself
+ * and the interrupt handler has until THAT one finishes to give the first its next list.
+ * A list short enough to sit wholly in the FIFO finishes while the line before it is
+ * still going out, 16 pixel clocks after the row of pixels before it: two thirds of a
+ * microsecond, which the handler cannot meet.  (That was the "plain DVI" mode of
+ * 2026-12-03, with lists of eight words: no picture on any display.  The HDMI lists were
+ * eleven words or more and had 34 pixel clocks, which the handler met, narrowly.)
+ * Every transfer must leave the handler at least HANDOVER_MIN pixel clocks. */
+#define FIFO_DEPTH 8
+#define HANDOVER_MIN 100            /* 4 microseconds: some 470 clocks of a 120 MHz core */
+static void handover_check(const char *what)
+{
+    uint32_t prev = 0, least = 0xffffffffu;
+    for (size_t i = 0; i < n_xfers; i++) {
+        size_t e = xfer_end[i];
+        uint32_t done = e >= FIFO_DEPTH ? pop_time[e - FIFO_DEPTH] : 0;
+        if (done < prev)
+            done = prev;
+        if (i >= 4 && done - prev < least)
+            least = done - prev;
+        prev = done;
+    }
+    printf("%s: the handler's shortest time to hand over is %u pixel clocks\n", what, least);
+    CHECK(least >= HANDOVER_MIN, "%s: a transfer finishes %u pixel clocks after the one before it", what, least);
 }
 
 /* ---------------------------------------------------------------- a model of a sink */
@@ -342,7 +392,7 @@ static void run(unsigned frames, unsigned starve)
 {
     const uint32_t *w[2];
     uint32_t n[2];
-    n_px = 0, want_cmd = true;
+    n_px = 0, want_cmd = true, n_words = 0, n_xfers = 0;
     memset(&sink, 0, sizeof sink);
     sink.next_sample = -1, sink.cs_pos = 999, sink.gaps_allowed = starve != 0;
     sink.want_mode = switch_every ? -1 : start_mode;
@@ -384,7 +434,7 @@ static void run_still(unsigned frames)
 {
     const uint32_t *w[2];
     uint32_t n[2];
-    n_px = 0, want_cmd = true;
+    n_px = 0, want_cmd = true, n_words = 0, n_xfers = 0;
     memset(&sink, 0, sizeof sink);
     sink.next_sample = -1, sink.cs_pos = 999;
     sink.want_mode = HDMI_MODE_STREAM;
@@ -436,6 +486,7 @@ int main(void)
 
     /* 1. sixty frames, the loop always ahead, a still picture: everything is checked */
     run_still(60);
+    handover_check("still");
     sink_all(60);
     printf("still: %lu islands, %lu packets (%lu audio, %lu ACR, %lu AVI, %lu audio InfoFrame), %lu samples, %lu status blocks, %lu video lines; late %u, skipped %u\n",
            sink.islands, sink.packets, sink.audio_packets, sink.acr, sink.avi, sink.aif, sink.samples, sink.status_blocks, sink.video_lines,
@@ -455,6 +506,7 @@ int main(void)
         uint8_t *still = malloc(keep);
         memcpy(still, fb, keep);
         run(30, 5);
+        handover_check("starved");
         memcpy(fb, still, keep);
         free(still);
         /* pixels are not checked here (the store moved): check the structure only */
@@ -477,6 +529,7 @@ int main(void)
     {
         start_mode = HDMI_MODE_STATED;
         run(6, 0);                              /* (the store moves in run(): pixels are not compared) */
+        handover_check("stated");
         for (size_t i = 0; i < n_px; i++) if (stream[i].tmds) stream[i].w = 0;
         static uint32_t zero_colour[256];
         the_colour = zero_colour;
@@ -486,6 +539,7 @@ int main(void)
 
         start_mode = HDMI_MODE_DVI;
         run(6, 0);
+        handover_check("DVI");
         for (size_t i = 0; i < n_px; i++) if (stream[i].tmds) stream[i].w = 0;
         the_colour = zero_colour;
         sink_all(6);
@@ -494,6 +548,7 @@ int main(void)
 
         start_mode = HDMI_MODE_STREAM, switch_every = 997;
         run(40, 0);
+        handover_check("switching");
         for (size_t i = 0; i < n_px; i++) if (stream[i].tmds) stream[i].w = 0;
         the_colour = zero_colour;
         sink_all(40);

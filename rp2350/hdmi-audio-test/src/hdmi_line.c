@@ -39,10 +39,11 @@ unsigned hdmi_blank_line(unsigned line, uint32_t out[HDMI_LINE_WORDS_MAX])
     *o++ = hdmi_ctrl_word(v | 1, TMDS_CTRL_00, TMDS_CTRL_00);
     *o++ = HSTX_CMD_RAW_REPEAT | MODE_H_SYNC;
     *o++ = hdmi_ctrl_word(v | 0, TMDS_CTRL_00, TMDS_CTRL_00);
+    uint32_t *back = o;
     *o++ = HSTX_CMD_RAW_REPEAT | (MODE_H_BACK + MODE_H_ACTIVE);
     *o++ = hdmi_ctrl_word(v | 1, TMDS_CTRL_00, TMDS_CTRL_00);
-    *o++ = HSTX_CMD_NOP;
-    *o++ = HSTX_CMD_NOP;
+    while (o - back < 1 + HDMI_TAIL_WORDS)
+        *o++ = HSTX_CMD_NOP;
     return (unsigned)(o - out);
 }
 
@@ -110,17 +111,19 @@ unsigned hdmi_tx_line(hdmi_tx_t *tx, unsigned line, uint32_t out[HDMI_LINE_WORDS
         *o++ = HSTX_CMD_RAW_REPEAT | MODE_H_SYNC;
         *o++ = hdmi_ctrl_word(v | 0, TMDS_CTRL_00, TMDS_CTRL_00);
     }
+    uint32_t *back = o;                     /* the back porch's command: see HDMI_TAIL_WORDS */
     if (line < MODE_V_BLANK) {
         *active = false;
         *o++ = HSTX_CMD_RAW_REPEAT | (MODE_H_BACK + MODE_H_ACTIVE);
         *o++ = hdmi_ctrl_word(v | 1, TMDS_CTRL_00, TMDS_CTRL_00);
-        while (o - out < 8)                 /* never a list shorter than the FIFO */
+        while (o - back < 1 + HDMI_TAIL_WORDS)
             *o++ = HSTX_CMD_NOP;
     } else if (mode >= HDMI_MODE_DVI) {
         *active = true;
         *o++ = HSTX_CMD_RAW_REPEAT | MODE_H_BACK;
         *o++ = hdmi_ctrl_word(v | 1, TMDS_CTRL_00, TMDS_CTRL_00);
-        *o++ = HSTX_CMD_NOP;                /* eight words, as for a blanking line */
+        while (o - back < HDMI_TAIL_WORDS)
+            *o++ = HSTX_CMD_NOP;
         *o++ = HSTX_CMD_TMDS | MODE_H_ACTIVE;
     } else {
         *active = true;
@@ -130,6 +133,8 @@ unsigned hdmi_tx_line(hdmi_tx_t *tx, unsigned line, uint32_t out[HDMI_LINE_WORDS
         *o++ = hdmi_ctrl_word(v | 1, TMDS_CTRL_01, TMDS_CTRL_00);
         *o++ = HSTX_CMD_RAW_REPEAT | 2;
         *o++ = VIDEO_GUARD;
+        while (o - back < HDMI_TAIL_WORDS)
+            *o++ = HSTX_CMD_NOP;
         *o++ = HSTX_CMD_TMDS | MODE_H_ACTIVE;
     }
     return (unsigned)(o - out);
