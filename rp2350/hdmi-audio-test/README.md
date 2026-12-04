@@ -138,9 +138,9 @@ in `src/main.c` moves it or, as -1, removes it. A Pico 2's own LED does the same
 ## A USB keyboard and mouse (the `_usb` programs)
 
 Issue 3 of the proposal, added to the same bench: two USB host ports made with PIO, a
-keyboard and a mouse, while the picture and the sound go on. Written 2026-12-04. **Not
-yet run on hardware**, and unlike the picture there is nothing here that could check it
-without hardware: it builds, and that is all that is known.
+keyboard and a mouse, while the picture and the sound go on. Written 2026-12-04 and **run
+the same day: a keyboard and a mouse work** ("Results"). Nothing here could check it
+without hardware.
 
 `hdmi_audio_test_usb_120.uf2` and `_240.uf2` are the usual programs with this added. They
 need Pico-PIO-USB, which is not part of the SDK:
@@ -277,6 +277,21 @@ not use the chip's own USB port, so their text goes to the UART only (GP0, 11520
   its line: the handler has 130 pixel clocks, 5 microseconds, in every mode. The host
   test now works out when each transfer finishes and fails below 100; it fails on the
   code as it was (16 in DVI, 34 in HDMI) and passes on the code as it is.
+
+**2026-12-04, the first USB program** (120 MHz, built before the hand-over fix described
+above). Brad: "kbd and mouse into A and B worked great (both 'low-speed', was able to
+type, mouse moved the square), didn't try hotplugging, neither picture nor sound were
+affected."
+
+* One keyboard and one mouse, one on each socket, both low speed, in the boot protocol,
+  there from the start. So the second root port works under TinyUSB.
+* Not tried: plugging in and out while running, a hub, a wireless receiver, a full-speed
+  device, the Caps Lock light. The makes and models, the chip's stepping the screen
+  showed, and whether the data wires had their resistors to ground are not recorded.
+* **Not yet run on hardware:** the programs rebuilt after the hand-over fix (the `v2`
+  images of 2026-12-04, with and without USB), and with them the plain DVI mode.
+
+On these results Brad decided to put an RP2350 on the board (`docs/rp2350-proposal.md`).
 
 ## How it works
 

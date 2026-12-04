@@ -226,6 +226,10 @@ is the list.
 
 ### One video output: composite, with the color off for fine text (Brad, 2026-11-29)
 
+**2026-12-04:** composite stays as decided here and is no longer the only output: HDMI
+from an RP2350 is a second one (`docs/rp2350-proposal.md`). On HDMI the 640-wide mode is
+exact, so the advice below about a monochrome monitor applies to composite alone.
+
 Rev 2 has one video jack, composite. The S-video jack (J10) and everything behind it leave
 the board, and the user's guide no longer describes one.
 
@@ -287,10 +291,18 @@ accepts the faster CPU clock. The goals above are left as written until he resta
 **The RP2350 is out (Brad, 2026-11-29):** rejected "because of the purpose of the board". The
 RP2350 in goal 2, and the port of the emulator to it in the last sentence above, go with it.
 
-**Reopened as a proposal (Brad, 2026-11-30), not decided:** an RP2350 on the board for an
-HDMI display, sound through it, and a USB keyboard and mouse, with the 68000, its bus and
-composite video left as they are. It is in `docs/rp2350-proposal.md`. The rejection above
-stands until he decides.
+**Reopened as a proposal (Brad, 2026-11-30), and decided on 2026-12-04:** an RP2350 on the
+board as an I/O device, for a second picture and sound output over HDMI and for a USB
+keyboard and mouse, with the 68000, its bus, composite video and the audio jacks left as
+they are. Brad: "That is enough for me to commit to the RP2350 as an I/O device for mouse
+and keyboard and secondary A/V out and leave composite and mono audio output and mono
+audio input on the board. This time everyone wins." It rests on bench tests of 2026-12-03
+and 04 (picture and sound on six displays, a keyboard and a mouse on two ports). The
+design and what is still open are in `docs/rp2350-proposal.md`, "What is to be built".
+What stays rejected is the rest of what was rejected above: an RP2350 on the bus in the
+68681's place, as the console, or running the emulator. Nothing below this section has
+been changed to follow the decision yet: PS/2 in "Fixes rev 2 must have" and the
+connectors, the parts list and the cost are as they were.
 
 ## Constraints
 
@@ -989,10 +1001,12 @@ computers. (That reading of "the purpose" is mine.) The assessment that stood he
 git history, in this file before 2026-11-29; none of it was built or tried. The 68681, the
 PS/2 ports and composite video stay as they are.
 
-**2026-11-30:** a different form is proposed in `docs/rp2350-proposal.md` (on the board,
-listening to the video pins and acting as the keyboard and mouse over DUART channel B; not
-on the bus, not the console). Brad is considering it; nothing is decided and nothing in
-this file changes until it is.
+**2026-11-30, decided 2026-12-04:** a different form was proposed in
+`docs/rp2350-proposal.md` (on the board, listening to the video pins and the I/O writes
+and acting as the keyboard and mouse through CPLD2's receiver; never answering a bus
+cycle, not the console) and Brad has committed to it. The 68681 and composite video stay
+as they are; the PS/2 ports go, and HDMI and two USB sockets come. That file has the
+design; this one has not yet been brought into line with it.
 
 ### Audio: a pulse of variable width (2026-11-28)
 
