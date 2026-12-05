@@ -28,8 +28,14 @@ that `docs/rev2-plan.md` leaves open (the JTAG header J7, the analyzer header J9
 serial headers J2 and J11) are drawn as rev C3 had them, and the footprint faults of its
 section 1 (J5's pads) are not fixed here (J3, the PS/2 socket, is gone). The part numbers added for
 revision 2 are marked `verify` in `parts.json` unless they were read from the maker's data
-sheet: none has been checked against a distributor's stock, and the RP2354B's parts have
-no LCSC numbers yet.
+sheet: none has been checked against a distributor's stock. Revision 2 is meant to be
+assembled by JLCPCB with parts from LCSC (Brad, 2026-12-05: "I'm going to try to PCBA with
+JLCPCB, so I suppose we'll source parts through LCSC"), and 64 of the 83 kinds of
+assembled part have no LCSC number yet, rev C3's among them, since that board went to
+PCBWay by maker's part number. Four of the new ones have theirs (the RP2354B, its
+inductor, U12 and the USB-C socket). Finding the rest, and choosing other parts where
+LCSC does not hold ours, is a piece of work to do before the layout, because a different
+connector is a different footprint.
 
 ```
 make sch-board # schematic (10 sheets), ERC, netlist check, PDF: all that is revision 2 so far
@@ -291,8 +297,9 @@ must stay under `kicad/`.
 
 ## Assembly package (`parts.json`, `fab_export.py`)
 
-The board goes to PCBWay (see `ORDER.md`) as bare boards plus assembly of everything except
-the chips from the bin. `parts.json` holds the sourcing data for every part, keyed by
+Rev C3 went to PCBWay (see `ORDER.md`) as bare boards plus assembly of everything except
+the chips from the bin; revision 2 is meant for JLCPCB (above), whose BOM and placement
+files `fab_export.py` also writes. `parts.json` holds the sourcing data for every part, keyed by
 `value|footprint` (or by reference for the socketed chips): manufacturer, MPN, optional LCSC
 number, a description, and an `assembly` class:
 

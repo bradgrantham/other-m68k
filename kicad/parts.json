@@ -207,9 +207,10 @@
     "AP2114H-3.3|*": {
       "mfr": "Diodes Inc",
       "mpn": "AP2114H-3.3TRG1",
+      "lcsc": "C150716",
       "desc": "3.3 V 1 A LDO SOT-223, 1 GND, 2 VOUT, 3 VIN, tab VOUT (the 1117's pins)",
       "assembly": "pcba",
-      "note": "pins and part number from its data sheet, read 2026-12-05; not the AP2114HA, whose pins differ"
+      "note": "pins and part number from its data sheet, read 2026-12-05; not the AP2114HA, whose pins differ (LCSC C460314 is that one). LCSC number from the title of LCSC's page for it, by a web search on 2026-12-05; stock not looked at"
     },
     "3.6864MHz|*": {
       "mfr": "ECS",
@@ -438,18 +439,18 @@
     "USB-C power and data|*": {
       "mfr": "GCT",
       "mpn": "USB4105-GF-A",
+      "lcsc": "C3020560",
       "desc": "USB-C receptacle, 16 pin, USB 2.0, right angle, top mount",
       "assembly": "pcba",
-      "verify": true,
-      "note": "rev 2 with the RP2354B: the data pair goes to that chip. Replaces the power-only USB4125. Part number from memory of GCT's list; the footprint is KiCad's for the USB4105 drawing"
+      "note": "rev 2 with the RP2354B: the data pair goes to that chip. Replaces the power-only USB4125. The footprint is KiCad's for the USB4105 drawing. Part and LCSC number from the title of LCSC's page, by a web search on 2026-12-05, whose summary showed none in stock: look before ordering"
     },
     "RP2354B|*": {
       "mfr": "Raspberry Pi",
       "mpn": "RP2354B",
+      "lcsc": "C39843328",
       "desc": "RP2350B microcontroller with 2 MB flash in the package, QFN-80 10 x 10 mm, 0.4 mm pitch, A4 stepping",
       "assembly": "pcba",
-      "verify": true,
-      "note": "The A4 stepping is the one made since the A2 was withdrawn (Raspberry Pi, read 2026-12-04). The ordering code on a reel is to be read from a distributor's listing. Pins: RP2350 data sheet release 9, Table 1674"
+      "note": "The A4 stepping is the one made since the A2 was withdrawn (Raspberry Pi, read 2026-12-04). Pins: RP2350 data sheet release 9, Table 1674. LCSC number from the titles of LCSC's and JLCPCB's pages for the part, by a web search on 2026-12-05 (an extended part at JLCPCB); stock and the stepping they hold not looked at"
     },
     "74LVC541A|*": {
       "mfr": "Texas Instruments",
@@ -462,10 +463,10 @@
     "3.3uH|*": {
       "mfr": "Abracon",
       "mpn": "AOTA-B201610S3R3-101-T",
+      "lcsc": "C42411119",
       "desc": "3.3 uH inductor 2.0 x 1.6 x 1.0 mm with a polarity dot (RP2354B core regulator)",
       "assembly": "pcba",
-      "verify": true,
-      "note": "The part Raspberry Pi names in \"Hardware design with RP2350\": it must be this one, placed with its dot as their layout shows. The footprint is a 2016 land pattern from the library, to be checked against Abracon's drawing when the board is laid out"
+      "note": "The part Raspberry Pi names in \"Hardware design with RP2350\": it must be this one, placed with its dot as their layout shows. The footprint is a 2016 land pattern from the library, to be checked against Abracon's drawing when the board is laid out. LCSC number from the title of LCSC's page, by a web search on 2026-12-05"
     },
     "12MHz|*": {
       "mfr": "Abracon",
