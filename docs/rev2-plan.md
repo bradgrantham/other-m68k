@@ -19,14 +19,14 @@ The conversion goes down the layers in order, and `main` is part-way:
 
 | layer | state |
 |---|---|
-| `spec/board.json`, `tools/gen.py`, `generated/` | **rev 2**: 28.636 MHz and a 14.318 MHz CPU, the hue/saturation/luminance pixel, the 640-wide mode, a 912-clock line, audio as a pulse of variable width (four periods a line; 2026-11-28), GPIO.MONO and GPIO.HIRES, PS2DATA holding the keyboard's clock, no PAL (timing table, soft switches, PALJMP and `VIDEO_STD_PAL` are gone); `generated/palette.h`, the modelled colour of each of the 256 pixel bytes and a table of the nearest byte to a colour (2026-11-28; "Colours" below) **The audio input (2026-11-29):** the `audio_in` section (the parts, by calculation), AUDCTL.REC, AUDIO readable, `sys_audio_rec` (46), and `generated/audio_in.h` (the figures and the count-to-sample table), with checks that the ramp covers a line-level signal at the parts' tolerance. |
-| `emu/` | **rev 2**: colours from `generated/palette.h`, a model of an ideal NTSC set that `tools/gen.py` states and works out (the emulator computes no colour of its own, 2026-11-28), MONO, the 640-wide mode in greys, the audio pulse and the wait of a write that arrives during a count, an audio resampler that is exact for a clock that is not a multiple of 48 kHz, `--screenshot`, a keyboard that takes bytes from the host and sends no keys until it has (as Brad's does); its tests pass (100); the GPIO and INTSTAT bits of the second PS/2 port, and **a mouse on it (2026-11-30):** a PS/2 mouse with or without a wheel, or an empty socket (`--mouse`), driven by the host's mouse in the window or by `\<m:..>` steps in `--type`; the two devices share the one receiver **The audio input (2026-11-29):** `--audio-in FILE` plays a sound file into the jack and `audioin.c` converts it once a line as CPLD2 would, with ideal parts. |
-| `fw/` | **boots and passes its tests** (1126 host checks, the constructor test, `tests/console`, `tests/mouse`). The console has both widths: `mode 320` and `mode 640` (80 x 24, monochrome), and `sys_video_mode` (2026-11-28). The monitor's commands are one table; `help` is in groups and `info` in two levels, with a pause at each screenful. The audio stream carries samples (idle level 0x80). The console keeps to the part of the page the display shows, which the `margin` command sets (2026-11-28; "What the display shows" below). Console is white on deep blue in the new format; PAL path removed; `delay_us` follows `CPU_CLOCK_HZ`. The keyboard's power-on code is answered (0xED 0x00, bit-banged; `kbd.c`, 2026-11-27). **The mouse (2026-11-30):** `mouse.c` starts a mouse on PS/2 port B (wheel or not; one plugged in later too), takes its reports apart and queues 64 of them; `sys_mouse` (50) gives the sum and `sys_mouse_next` (51) the reports one at a time; `info` says what was found ("A mouse", below). **`sys_audio_rec` (2026-11-29)** turns the AUDIO register to recording and back; it is refused while a stream is open and a stream's start or the program's end turns it off. **`sys_audio_rec_start` / `sys_audio_rec_count` (2026-11-29)** record into a program's buffer from a handler of their own, 314 clocks a line (796 host checks); `info hw` reports what the input reads. **`sys_video_page_mode` (2026-11-29, a brief from the BASIC session)** says which video mode the picture a program left on page 1 was made for: noted when a program shows page 1 or changes the mode with it on show, and not by the return to the monitor at a program's end or fault; `sstv --page 1` sends a 640-wide page as grays by it. |
+| `spec/board.json`, `tools/gen.py`, `generated/` | **rev 2**: 28.636 MHz and a 14.318 MHz CPU, the hue/saturation/luminance pixel, the 640-wide mode, a 912-clock line, audio as a pulse of variable width (four periods a line; 2026-11-28), GPIO.MONO and GPIO.HIRES, a serial receiver that holds the sender's clock until its byte is read, no PAL (timing table, soft switches, PALJMP and `VIDEO_STD_PAL` are gone); `generated/palette.h`, the modelled colour of each of the 256 pixel bytes and a table of the nearest byte to a colour (2026-11-28; "Colours" below) **The audio input (2026-11-29):** the `audio_in` section (the parts, by calculation), AUDCTL.REC, AUDIO readable, `sys_audio_rec` (46), and `generated/audio_in.h` (the figures and the count-to-sample table), with checks that the ramp covers a line-level signal at the parts' tolerance. **The link to the RP2354B (2026-12-05; spec revision 14, glue ID 0x6805):** the receiver's register is LINKDATA (INTSTAT.LINKRDY and LINKERR, INTEN.LINK, level 2), GPIO and INTSTAT have no PS/2 bits, the `link` section has the messages (KEY, MOUSE, STATUS; LEDS and STATUS the other way, as writes to LINKDATA) and `generated/link.h` their constants, for the BIOS, the emulator and the RP2354B's firmware; CPLD2's pin list has LINK_CLK, LINK_DAT and PIX4..7. Not in the spec yet: the RP2354B's own pin table, the HDMI and USB sockets as parts. |
+| `emu/` | **rev 2**: colours from `generated/palette.h`, a model of an ideal NTSC set that `tools/gen.py` states and works out (the emulator computes no colour of its own, 2026-11-28), MONO, the 640-wide mode in greys, the audio pulse and the wait of a write that arrives during a count, an audio resampler that is exact for a clock that is not a multiple of 48 kHz, `--screenshot`, its tests pass; **the RP2354B as the 68000 sees it (`rp.c`, 2026-12-05, in place of the PS/2 keyboard and mouse of 2026-11-27 and 11-30):** the host's keys and mouse become KEY, MOUSE and STATUS messages clocked into CPLD2's receiver, with the clock held until each byte is read; a keyboard found at 0.5 s and a mouse at 0.7 s; `--mouse wheel|plain|none`, `--keyboard usb|none`, `--rp on|off` (no firmware in it), `--link-bad-parity N`; `\<m:..>` steps and `\<+KEY>` / `\<-KEY>` holds in `--type`; a host test of the model (`test/rptest`). The picture and sound it will send over HDMI are not modelled: the window is that picture. **The audio input (2026-11-29):** `--audio-in FILE` plays a sound file into the jack and `audioin.c` converts it once a line as CPLD2 would, with ideal parts. |
+| `fw/` | **boots and passes its tests** (884 host checks, the constructor test, `tests/console`, `tests/mouse`). The console has both widths: `mode 320` and `mode 640` (80 x 24, monochrome), and `sys_video_mode` (2026-11-28). The monitor's commands are one table; `help` is in groups and `info` in two levels, with a pause at each screenful. The audio stream carries samples (idle level 0x80). The console keeps to the part of the page the display shows, which the `margin` command sets (2026-11-28; "What the display shows" below). Console is white on deep blue in the new format; PAL path removed; `delay_us` follows `CPU_CLOCK_HZ`. **The keyboard and the mouse come as messages from the RP2354B (2026-12-05; "The link is built", below):** `link.c` collects them from LINKDATA, `keys.c` turns a key's USB usage number into the key code programs have always read (scan code set 2's), makes the characters and the repeat of a held key (30 frames, then every 3) and keeps Caps Lock and its light, and `mouse.c` is the queue of 64 reports behind `sys_mouse` (50) and `sys_mouse_next` (51), as built on 2026-11-30 ("A mouse", below); the BIOS asks for the RP2354B's status until it answers, waits for a keyboard before the first prompt so that ESC held in the POST still counts, and `info` says what is there. `kbd.c`, the bit-banged sending to a PS/2 keyboard and the start-up of a PS/2 mouse are gone. **`sys_audio_rec` (2026-11-29)** turns the AUDIO register to recording and back; it is refused while a stream is open and a stream's start or the program's end turns it off. **`sys_audio_rec_start` / `sys_audio_rec_count` (2026-11-29)** record into a program's buffer from a handler of their own, 314 clocks a line (796 host checks); `info hw` reports what the input reads. **`sys_video_page_mode` (2026-11-29, a brief from the BASIC session)** says which video mode the picture a program left on page 1 was made for: noted when a program shows page 1 or changes the mode with it on show, and not by the return to the monitor at a program's end or fault; `sstv --page 1` sends a 640-wide page as grays by it. |
 | `sdk/` | **builds; colours converted (2026-11-28; "Colours" below).** PAL branches removed, the microsecond division fixed, `sdplay` takes its line rate from the spec. The PDM encoder (`pdm.c`, `pdm.h`) is gone: `tune`, `sdplay`, `sstv` and `abench` hand samples to the stream as they are (2026-11-28). `video_safe_pixels` (`video.h`) gives a program the rectangle the display shows; the editor, `bmpview` and `hello` use it or the console's layout. Programs that draw in colour write hue, saturation and luminance: `bmp.c` dithers a picture straight to the byte, `plasma` makes its colours from hue and luminance, `sstv` sends each byte as the colour `palette.h` gives it, and the editor's selection, cursor and status line are told apart by luminance as well as hue. No RGB332 is left. `tests/sstv` (its test card is drawn in the new byte, and it reads the board's sample rate from `hw.h`, which ended the failure on the target's WAV), `tests/edit` and `tests/sdk-ctors` pass. **`audio_in_start`, `audio_in_count`, `audio_in_stop` (`audioin.c`, 2026-11-29)** record from an audio callback; `tests/audioin` records tones with them in the emulator and measures the result. **`memcpy` and `memmove` are the BIOS's (`fw/memops.S`, in `crt0.o`; 2026-11-29)**, because newlib's `memcpy` copied only the length modulo 65,536 from a pointer off a multiple of 4; `tests/memops` checks both at every alignment. **`record` (2026-11-29)** records the audio input to a WAV on the card and `sdplay` plays WAV files; `audio_in_stream` / `audio_in_take` for a ring. |
-| `hdl/` | **rev 2** (2026-11-27): PAL out of CPLD1; the experiment's CPLD2 is `hdl/cpld2_io.v`; the clock net is FCLK; PS/2 parity left to the host; **CPLD1 times the audio periods and the burst, holds a write to AUDIO while the register counts, and spaces the DUART selects (115 of 128, no pin left); CPLD2 has a second PS/2 port on its one receiver and makes the audio pulse (121 of 128)**; both pin blocks from a free placement (2026-11-27) and unchanged since. The whole-board testbench (19 tests, two sets of CPU delays taken from the manual) checks the luminance and chroma pins, the burst, composite sync, the 640-wide mode, MONO, the PS/2 clock hold, bytes from the host to either port, two ports at once, DUART cycles in a row, and every audio pulse. Lint, the three simulations, both fits and the pin check pass. Open items in `hdl/STATUS.md` **The audio input is in CPLD2 (2026-11-29): 125 of 128 macrocells, two pins spare, test 10c.** |
+| `hdl/` | **rev 2** (2026-11-27): PAL out of CPLD1; the experiment's CPLD2 is `hdl/cpld2_io.v`; the clock net is FCLK; PS/2 parity left to the host; **CPLD1 times the audio periods and the burst, holds a write to AUDIO while the register counts, and spaces the DUART selects (115 of 128, no pin left); CPLD2 makes the audio pulse and has the receiver for the RP2354B's bytes, with the whole pixel byte on pins for it (2026-12-05: 125 of 128, 80 flip-flops, no I/O pin spare; the PS/2 ports, their GPIO bits and the port flag are gone)**; both pin blocks from a free placement (2026-11-27), CPLD2's with the four pixel pins added on 75, 76, 79 and 81 and nothing else moved. The whole-board testbench (18 tests, two sets of CPU delays taken from the manual) checks the luminance, PIXHI and chroma pins, the burst, composite sync, the 640-wide mode, MONO, the link's clock hold against a model of the RP2354B's sender, that a write to LINKDATA changes nothing, DUART cycles in a row, and every audio pulse. Lint, the three simulations, both fits and the pin check pass. Open items in `hdl/STATUS.md` **The audio input is in CPLD2 (2026-11-29), test 10c.** |
 | BASIC (`../polybasic`) | **revision 2 build on C:** (done in that tree, 2026-11-28): a colour number is the screen's byte, `HSL()`, sound as samples. It draws only in the 320-wide mode: started from `mode 640`, a drawing statement gives NOT AVAILABLE ERROR (it does not call `sys_video_mode`); 640 in BASIC is to come in that tree |
-| documents | `README.md`, `emu/README.md`, `hdl/README.md`, `hdl/STATUS.md`, `docs/architecture.md` and this file are current. **`docs/users-guide/` describes revision 2 (2026-11-28):** colours, sound, the two console widths, margins, BASIC's `HSL`, every screen captured again through the emulator's `--screenshot`; 122 pages with `record`, the audio input, `demo` and the mouse in it (2026-11-30). Its board drawing, socket tables and pinouts, the case, and the chapter on changing the ROM chips still show the rev C3 board, because revision 2's board is not drawn (the imprint and a note under the drawing say so). **`docs/programmers-guide.md`, `fw/README.md` and `sdk/README.md` describe revision 2 (2026-11-29):** gone through from top to bottom against the spec and the sources, every example program built and run in the emulator, the figures measured again there (the guide marks the few kept from rev C3), with the audio input, calls 42 to 46, both console widths and the margins. `docs/atf15xx.md` (its examples and counts) still describes rev C3 |
-| `kicad/`, `enclosure/` | **the schematic is revision 2 (2026-11-29); the board and the case are rev C3.** `kicad/board.py` describes revision 2's circuit as far as it is decided (clock, CPU part, the video network and follower, the audio divider, the second PS/2 port, the audio input) with its values read from the spec, and `make -C kicad sch-board` passes ERC and the netlist check. Not done: placement, routing, the footprint faults of section 1, the connectors still open below (JTAG, analyzer header, serial), BOM and order files, `enclosure/` |
+| documents | `README.md`, `emu/README.md`, `hdl/README.md`, `hdl/STATUS.md`, `docs/architecture.md` and this file are current. **`docs/users-guide/` describes revision 2 (2026-11-28):** colours, sound, the two console widths, margins, BASIC's `HSL`, every screen captured again through the emulator's `--screenshot`; 132 pages with `record`, the audio input, `demo`, the mouse and `paint` in it; and from 2026-12-05 a USB keyboard and mouse and the HDMI socket in place of the PS/2 sockets (what you need, connecting up, `info`, the keys' repeat, the chapter on the sockets, the registers, the glossary), every screen captured again. Its board drawing, socket tables and pinouts, the case, and the chapter on changing the ROM chips still show the rev C3 board, because revision 2's board is not drawn (the imprint and a note under the drawing say so). **`docs/programmers-guide.md`, `fw/README.md` and `sdk/README.md` describe revision 2 (2026-11-29):** gone through from top to bottom against the spec and the sources, every example program built and run in the emulator, the figures measured again there (the guide marks the few kept from rev C3), with the audio input, calls 42 to 46, both console widths and the margins; **and the link (2026-12-05):** the keyboard and mouse sections, the registers and interrupts, with the two example programs that read keys and the mouse run again and the figures that changed measured again. `docs/atf15xx.md` (its examples and counts) still describes rev C3 |
+| `kicad/`, `enclosure/` | **the schematic is revision 2 (2026-11-29); the board and the case are rev C3.** `kicad/board.py` describes revision 2's circuit as far as it is drawn (clock, CPU part, the video network and follower, the audio divider, the audio input) with its values read from the spec, and `make -C kicad sch-board` passes ERC and the netlist check (206 nets). **The RP2354B is not drawn (2026-12-05):** the PS/2 sockets are out, the link's two wires end at their pull-ups to 3.3 V and PIX4..7 are open. Not done: the RP2354B's sheet (the chip, four 74LVC541, HDMI, two USB-A with their switches, the 16-pin USB-C), placement, routing, the footprint faults of section 1, the connectors still open below (JTAG, analyzer header, serial), BOM and order files, `enclosure/` |
 
 The SD card's slow mode needs no change after all: it clocks identification at about
 25 kHz, so 16% faster is still far under 400 kHz.
@@ -300,9 +300,12 @@ audio input on the board. This time everyone wins." It rests on bench tests of 2
 and 04 (picture and sound on six displays, a keyboard and a mouse on two ports). The
 design and what is still open are in `docs/rp2350-proposal.md`, "What is to be built".
 What stays rejected is the rest of what was rejected above: an RP2350 on the bus in the
-68681's place, as the console, or running the emulator. Nothing below this section has
-been changed to follow the decision yet: PS/2 in "Fixes rev 2 must have" and the
-connectors, the parts list and the cost are as they were.
+68681's place, as the console, or running the emulator. Nothing below this section had
+been changed to follow the decision when it was made: PS/2 in "Fixes rev 2 must have" and the
+connectors, the parts list and the cost were as they had been. **2026-12-05:** the keyboard
+and mouse path is built (the state table above; "The link is built" under "Room in CPLD2"),
+and the places below that it overtakes carry a note with that date. The parts list, the
+cost and the connectors' section still do not have the RP2354B, its sockets or its buffers.
 
 ## Constraints
 
@@ -324,7 +327,7 @@ connectors, the parts list and the cost are as they were.
 |---|---|---|---|
 | 1 | J5 composite jack, pads | shell carries the video, centre is ground | `kicad/README.md`, "from video bring-up" |
 | 2 | J5 composite jack, part | the jacks in hand have toes that overhang the board edge; another jack is to be chosen | `enclosure/README.md`, "First assembly" item 2 |
-| 3 | J3 PS/2 footprint | drawn the same way as J5 and never checked; the keyboard does not respond yet. (J10, the S-video jack, was drawn the same way; it leaves the board: "One video output" above) | `kicad/README.md`; `hdl/STATUS.md`, "Open on the first rev C3 board" item 4 |
+| 3 | J3 PS/2 footprint | (2026-12-04: no longer a fix for revision 2, which has no PS/2 socket; kept for the rev C3 board.) Drawn the same way as J5 and never checked; the keyboard does not respond yet. (J10, the S-video jack, was drawn the same way; it leaves the board: "One video output" above) | `kicad/README.md`; `hdl/STATUS.md`, "Open on the first rev C3 board" item 4 |
 | 4 | JTAG TCK | in-circuit programming failed once CPLD1 was running; long unterminated trace | `kicad/README.md`, "from CPLD bring-up" |
 | 5 | J7 JTAG header | ByteBlaster pinout does not suit the FT232H; wants GND, TCK, TDI, TDO, TMS in a row | same |
 | 6 | J9 analyzer header | wrong size, mirrored columns and ground on the wrong row for the analyzer in hand | same; see also "Debug header" below |
@@ -922,6 +925,55 @@ guide. The glue logic is ahead of all of them now.
   Still to come, in the sessions that own them: a pointer in the graphics library
   (`sdk/gfx.h`), the paint program, and mouse functions in BASIC (`../polybasic`).
 
+  *2026-12-05:* everything from the two calls up stands as written here. What was below
+  them is replaced: see the next point. The figures above (1.2 s, 1.7 %) and the three
+  unknowns were the PS/2 mouse's and are not true of the machine now.
+
+* **The link is built (2026-12-05), after the decision of 2026-12-04 for an RP2354B
+  (`docs/rp2350-proposal.md`).** The keyboard and the mouse are USB devices on the RP2354B,
+  and what they do reaches the 68000 as messages through this same receiver, which keeps
+  its clock hold and loses everything that was there for PS/2 sockets.
+  * *The messages* (Brad agreed to them as proposed, 2026-12-04; `spec/board.json`, `link`):
+    a first byte with bit 7 set and the rest with it clear, so that a lost byte costs one
+    message; KEY (two bytes: down or up, and the USB usage number), MOUSE (four: nine-bit X
+    and Y, a five-bit wheel, three buttons), STATUS (three: keyboard, mouse, wheel, "I
+    restarted", the firmware's version). The other way there is no wire: the BIOS writes a
+    byte to LINKDATA, which CPLD2 ignores and the RP2354B hears on the bus, for the
+    keyboard's lights and to ask for the status.
+  * *CPLD2*: port B, the port flag, the four GPIO bits that drove PS/2 lines and INTSTAT's
+    three PS/2 bits are out; the data wire is an input; the clock is held only while a
+    byte waits; `pix[7:4]` are on pins 75, 76, 79 and 81 beside the luminance pins, for the
+    RP2354B to capture. Fitted with every other pin kept: 125 of 128 macrocells as before,
+    80 flip-flops against 86, 9 foldbacks against 27, fan-in 38 of 40, and no I/O pin
+    spare (the trial of the day before gave 124; the same logic under other names).
+  * *The BIOS* keeps the key codes programs read (`sys_key_event`): it makes scan code set
+    2's numbers from the USB usage numbers by a table, so the editor, the paint program and
+    anything on a card run unchanged. It makes the repeat of a held key itself (Brad,
+    2026-12-04: "I think key repeat in the bios"): half a second, then twenty a second.
+    Caps Lock was always the BIOS's, and now its light is too. `kbd.c` (the bit-banged
+    sending, the answer to a keyboard's power-on code) and the PS/2 mouse's start-up and
+    report decoding are gone; `mouse.c` is the queue.
+  * *The emulator* models the RP2354B as the 68000 sees it and no longer a PS/2 keyboard
+    and mouse.
+  * *Measured in the emulator:* the prompt comes 228 frames after reset (225 before), 314
+    with no keyboard, since the BIOS then waits a second and a half for one, and 239 with
+    an RP2354B that says nothing; a moving mouse takes 1.5 % of the processor at 50 reports
+    a second (a counting loop: 52,006 passes in two seconds against 52,773).
+  * *Tested:* 884 host checks of the BIOS, 44 checks in `tests/mouse`, the emulator's own
+    tests with a host test of its model, the glue logic's three simulations, and every
+    other suite of `make check`.
+  * *Not known:* anything about a board, since none exists. The RP2354B's firmware for this
+    is not written (only the bench test of HDMI and USB, `rp2350/`), so the link has met
+    the emulator's model and the testbench's and nothing else; which keyboards and mice its
+    USB host will work with, how long they take to be found, and the sign it gives the
+    wheel are that firmware's to settle. Two of the PS/2 mouse's unknowns are gone with it
+    (the hold after the stop bit is now between two parts of the board's own; a click
+    during a long masked stretch waits in the RP2354B).
+  * *Not done:* the RP2354B's firmware; the capture of the picture and the sound; its sheet
+    of the schematic and the board. The user's guide describes the HDMI socket and the USB
+    sockets as the design has them, with nothing of them tried on a board; what it says of
+    the power the board draws (up to 1 A) is from before the RP2354B and needs the sum.
+
   *Earlier reading (before parity moved and before the new split):* it fits, at the ceiling. 125 to 127 cells with a block at full fan-in leaves
   nothing for the next change (the one-flip-flop fallback for the clock hold, for one),
   and `docs/atf15xx.md` calls that state not shippable. To have it with room, about eight
@@ -1006,7 +1058,8 @@ PS/2 ports and composite video stay as they are.
 and acting as the keyboard and mouse through CPLD2's receiver; never answering a bus
 cycle, not the console) and Brad has committed to it. The 68681 and composite video stay
 as they are; the PS/2 ports go, and HDMI and two USB sockets come. That file has the
-design; this one has not yet been brought into line with it.
+design. (2026-12-05: this one follows it in its state table and in "The link is built"
+under "Room in CPLD2"; its parts list, cost and connectors do not yet.)
 
 ### Audio: a pulse of variable width (2026-11-28)
 
@@ -1194,7 +1247,7 @@ What exists:
   first check of a new board. *Found while building it:* the handler must read between one
   line's conversion and the next, so a stretch of most of a line with interrupts masked
   spoils a sample. The BIOS's own were shortened for it (the first try gave one bad sample
-  in 32); a flash write (0.13 s) and a byte sent to the keyboard still do it, which is why
+  in 32); a flash write (0.13 s) and a byte sent to the keyboard still do it (2026-12-05: nothing is sent to a keyboard that way any more), which is why
   `record` refuses drive C:. The user's guide has the program (chapter 4), how the input
   works (chapter 9), and the socket in chapter 1's notes, with screens captured while the
   emulator played three notes into the jack.
@@ -1492,7 +1545,7 @@ pads and the pin numbering but not the fit in the case.
 | passives, LEDs, fuses, arrays | 0603, 0805, 1206, 4x0603 | KiCad library | assembled by the fabricator; no faults seen |
 
 Every part new in rev 2 (the right-angle serial headers, the analyzer sockets, the new RCA
-jack, the audio input's comparator and jack, the second PS/2 jack) gets a row before the
+jack, the audio input's comparator and jack; and since 2026-12-04, in place of the second PS/2 jack, the RP2354B, its four buffers, the HDMI socket, two USB-A sockets with their power switches and the 16-pin USB-C socket) gets a row before the
 board is ordered.
 
 ## 4. Cost
@@ -1521,7 +1574,8 @@ here is a quote. The levers, largest first as far as I can judge:
 
 1. Finish bring-up on rev C3 (keyboard, SD card, audio, joystick), because each stage can
    add a row to the fixes.
-2. Verify J3 by meter (J10 is not on rev 2); fill in the footprint table.
+2. Verify J3 by meter (J10 is not on rev 2, and since 2026-12-04 neither is J3: this is for
+   rev C3 only); fill in the footprint table.
 3. Done: the video question is decided (no encoder chip; "Video" above), the RP2350
    proposal is rejected and serial is decided (both 2026-11-29).
 4. Decide the debug header's signal list.

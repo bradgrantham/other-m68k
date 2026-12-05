@@ -61,11 +61,11 @@ bits wide.
 | `f00000` | INTSTAT | Read it to see what is asking for attention, and the state of several pins |
 | `f00002` | INTEN | Chooses which events may interrupt the processor |
 | `f00004` | SDIO | The six wires of the SD card |
-| `f00006` | GPIO | The two green lights, the keyboard's two wires, and the switches for color and for the wide screen |
-| `f00008` | PS2DATA | The last byte the keyboard sent |
+| `f00006` | GPIO | The two green lights, and the switches for color and for the wide screen |
+| `f00008` | LINKDATA | The last byte that arrived from the keyboard or the mouse |
 | `f0000a` | AUDIO | The sound sample for the current line. When the machine is recording, the measure of the sound coming in |
 | `f0000c` | AUDCTL | Switches the AUDIO register between playing and recording |
-| `f0000e` | ID | Always reads `6804` on this board |
+| `f0000e` | ID | Always reads `6805` on this board |
 | `f10000` | PAGE0 | Write anything here to show page 0 |
 | `f10002` | PAGE1 | Write anything here to show page 1 |
 | `f20001` and up | | The 68681's registers: the serial ports and the joystick |
@@ -76,29 +76,21 @@ trying these out.
 ```{.screen session=regs9}
 ```
 
-The `md` read the ID register and got `68 04`. The three `mw` commands wrote to GPIO:
+The `md` read the ID register and got `68 05`. The three `mw` commands wrote to GPIO:
 the first lit LED0, the second lit both lights and the third put them out. This is all
 that the `led` command does.
 
 In the GPIO register each bit is one wire. Bit 3 is LED0 and has the value 8, and bit 4 is
-LED1 and has the value hex 10. Bits 0 and 1, worth 1 and 2, are the two wires to the
-keyboard, and they must be left at 1. That is where the numbers came from: hex `b` is 8 +
-2 + 1, hex `1b` adds 10 for the second light, and `3` leaves only the keyboard wires.
+LED1 and has the value hex 10. That is where the numbers came from: `8` is the first
+light alone, hex `18` is 8 + 10 for both, and `0` is neither.
 
 Two more bits belong to the picture. Bit 2, worth 4, switches the color off, and bit 5,
 worth hex 20, is the wide screen of `mode 640`. The `mode` command sets them for you and
 redraws the text to suit, which is why it is the better way to change them.
 
-::: careful
-Always keep the bottom two bits set when you write to GPIO. If you write a number without
-them, such as `mw f00006 8`, the Griffin Jr. holds the keyboard's wires low and the
-keyboard stops working until you press RESET.
-:::
-
 ::: try
-Type `mw f00006 7`, which is the keyboard wires plus bit 2. The screen turns to grays.
-The BIOS has not been told, so `mode` still answers `320 color`. Type `mw f00006 3` to
-put the color back.
+Type `mw f00006 4`, which is bit 2 alone. The screen turns to grays. The BIOS has not been
+told, so `mode` still answers `320 color`. Type `mw f00006 0` to put the color back.
 :::
 
 ::: try
@@ -126,7 +118,7 @@ Griffin Jr. uses five of them.
 | Level | Source | What the BIOS does |
 |----|----------|--------------------|
 | 1 | The television has finished a frame | Counts a tick and keeps the clock |
-| 2 | The keyboard has sent a byte | Works out which key it was and queues it |
+| 2 | A byte has come from the keyboard or the mouse | Puts the bytes together into a key or a move of the mouse and queues it |
 | 3 | The 68681 | Takes in bytes from the serial port, and times the paddles |
 | 4 | The television has started a new line | Sends out the next sound sample |
 | 7 | The NMI button | Prints the registers and returns to the monitor |

@@ -4,8 +4,10 @@
 enough for me to commit to the RP2350 as an I/O device for mouse and keyboard and secondary
 A/V out and leave composite and mono audio output and mono audio input on the board. This
 time everyone wins." This replaces the rejection of 2026-11-29 in `docs/rev2-plan.md`.
-None of it is in `spec/board.json`, the glue logic, the firmware, the emulator or the
-board yet: the redesign starts from here.
+When it was decided none of it was in `spec/board.json`, the glue logic, the firmware, the
+emulator or the board. **Since 2026-12-05 the keyboard and mouse path is**, from the spec
+to the BIOS and the emulator ("What exists", below); the RP2354B's own firmware, the
+capture of the picture and sound, and the board are not.
 
 **How to read this file.** It began on 2026-11-30 as a proposal and grew by passes, and the
 passes are kept below as the record of how the design was reached, with Brad's words. The
@@ -69,7 +71,7 @@ keys are held, makes the repeats. The emulator then needs no repeat of its own.
 | the 640-wide mode | the same bytes as 640 grey pixels; the mode (GPIO.HIRES, GPIO.MONO) is heard on the bus | no |
 | sound | the samples are heard as the 68000 writes them to AUDIO, converted from the line rate to 48 kHz, and sent as HDMI audio packets; silent while AUDCTL.REC is set | the packets: yes, on six displays. Hearing the bus and converting the rate: no |
 | hearing the bus | 13 pins on the SRAM side of the transceivers (D0 to D7, A1 to A3, IOCS, R/W), never driven; and the reset line, because a reset clears GPIO with no write | no |
-| keyboard and mouse | USB host on two ports made with PIO; events go to the 68000 as bytes of the board's own messages through CPLD2's serial receiver (the PS2DATA register, its level-2 interrupt and its flow control stay, under another name); the 68000 speaks to the RP2350 by a write it hears at I/O offset 8, which CPLD2 ignores | a boot-protocol keyboard and mouse on the two ports beside picture and sound: yes. The path to the 68000: no |
+| keyboard and mouse | USB host on two ports made with PIO; events go to the 68000 as bytes of the board's own messages through CPLD2's serial receiver (the PS2DATA register, its level-2 interrupt and its flow control stay, under another name: LINKDATA since 2026-12-05); the 68000 speaks to the RP2350 by a write it hears at I/O offset 8, which CPLD2 ignores | a boot-protocol keyboard and mouse on the two ports beside picture and sound: yes. The path to the 68000: no |
 | its clocks | one PLL gives the system 120 MHz (or 240) and USB 48 MHz; the other gives the serialiser exactly 126 MHz, a 25.2 MHz pixel clock | yes |
 
 **What the bench found** (`rp2350/hdmi-audio-test/README.md`, "Results"):
@@ -82,6 +84,28 @@ keys are held, makes the repeats. The emulator then needs no repeat of its own.
   interrupt handler has no time to hand over: every list is padded at its end, and the
   host test measures the time. This cost a blank screen in the plain DVI mode.
 * A poor HDMI cable looks like a fault in the stream. A monitor may need its power cycled.
+
+**What exists (2026-12-05).** The first tranche of the redesign: everything on the 68000's
+side of the keyboard and the mouse.
+
+| layer | what is there |
+|---|---|
+| `spec/board.json` (revision 14) | the receiver's register is LINKDATA, with INTSTAT.LINKRDY and LINKERR, INTEN.LINK and level 2; GPIO and INTSTAT have no PS/2 bits; glue ID 0x6805; the `link` section has the wire, the framing and the messages, and `generated/link.h` their constants for all three parties |
+| the messages (point 5 below) | KEY: two bytes, down or up and the USB usage number. MOUSE: four bytes, nine-bit X and Y, a five-bit wheel, three buttons, at most 60 a second. STATUS: three bytes, keyboard, mouse, wheel, "I restarted", the version. A first byte has bit 7 set and the rest have it clear. From the BIOS, one byte written to LINKDATA: the keyboard's lights, or "send your STATUS", which is answered with the STATUS and a KEY for every key that is down |
+| `hdl/` | CPLD2 as point 2 below describes, simulated and fitted; the testbench has a model of the RP2354B's sender |
+| `fw/` | `link.c` (the messages), `keys.c` (usage number to the key codes programs have always read, characters, the repeat of a held key, Caps Lock and its light), `mouse.c` (the queue behind `sys_mouse` and `sys_mouse_next`, unchanged from the calls up); the BIOS asks for the STATUS until it has one, writes GPIO and the lights again when the RP2354B says it restarted, and waits for a keyboard before the first prompt so that ESC held during the POST counts |
+| `emu/` | `rp.c`: the RP2354B as the 68000 sees it, in place of the PS/2 keyboard and mouse; `--keyboard none`, `--rp off`, `--link-bad-parity` |
+| tests | 884 host checks of the BIOS, `tests/mouse` (44), the emulator's own with a host test of the model, the glue logic's simulations |
+| `kicad/board.py` | the PS/2 sockets are out and the link's two wires end at their pull-ups to 3.3 V; nothing of the RP2354B is drawn |
+
+What that leaves of this file's design, none of it started: **the RP2354B's firmware**
+(what exists is the bench test, `rp2350/hdmi-audio-test/`, which shows a picture of its own
+and reads a keyboard and a mouse; it does not capture, does not listen to the bus and does
+not speak the link), **the capture of the picture and the sound** (point 3), **the
+RP2354B's sheet of the schematic, its pin table in the spec, and the board**. The link has
+therefore met the emulator's model of the RP2354B and the testbench's, and nothing else.
+The sign of the wheel is one thing the firmware must settle: the messages want notches
+toward the user positive, and a USB mouse reports its own convention.
 
 **Still open, for the redesign.** In the order they could change the board:
 
@@ -99,24 +123,35 @@ keys are held, makes the repeats. The emulator then needs no repeat of its own.
    block reaches 32 pins in a row (0 to 31 or 16 to 47; from memory), and if so the
    capture and the listener, 24 pins, want GPIO 0 to 11 and 20 to 31, with the rest on 32
    to 47.
-2. **CPLD2's fit: a trial fits (2026-12-04).** A copy of `hdl/cpld2_io.v` with port B, the
-   port flag, the four GPIO bits that drive PS/2 lines and INTSTAT's three PS/2 line and
-   port bits taken out, the receiver's data pin an input, the clock held low only while a
-   byte waits, and `pix[7:4]` on four pins: the Atmel fitter places it with the pin block
-   kept, every pin of today where it is and the four new ones on 75, 76, 79 and 81 (the
-   two spare and port B's two). 124 of 128 macrocells against 125 today, 80 flip-flops
-   against 86, 9 foldbacks against 27, on the second pass as today. Fitted only: the copy
-   was not simulated and is not in the repository, and `hdl/` is unchanged.
-3. **Everything between CPLD2 and the RP2350 is untried**: sampling the pixel byte,
+2. **CPLD2's fit: done (2026-12-05).** `hdl/cpld2_io.v` has port B, the port flag, the four
+   GPIO bits that drove PS/2 lines and INTSTAT's three PS/2 line and port bits taken out,
+   the receiver's data pin an input, the clock held low only while a byte waits, and
+   `pix[7:4]` on four pins. The Atmel fitter places it with the pin block kept, every
+   earlier pin where it was and the four new ones on 75, 76, 79 and 81 (the two that were
+   spare and port B's two): 125 of 128 macrocells, as before the change, 80 flip-flops
+   against 86, 9 foldbacks against 27, worst fan-in 38 of 40, on the second pass; all 60
+   I/O pins are in use. (A trial copy the day before came to 124; the logic is the same and
+   the names differ.) Simulated: the whole-board testbench with a model of the RP2354B's
+   sender, and the video bench with the four new pins checked on every fast clock. In the
+   640-wide mode the four pins carry the nibble that comes next and 0 beside the last
+   nibble of a word, which a capture that takes the low nibble at every CPU clock does not
+   mind.
+3. **Everything between CPLD2 and the RP2350 is untried** on hardware (2026-12-05: CPLD2's
+   side of the link and the pixel pins exist and pass simulation; the RP2354B's side of
+   everything does not): sampling the pixel byte,
    hearing the bus, the wires into CPLD2's receiver, the frame store across two clocks,
    the sound's rate conversion, and the load of all of it at once. The rev C3 board has an
    eight-bit pixel on pins and could carry the first of these experiments.
 4. **USB as people own it.** Tried: one keyboard and one mouse, both low speed, boot
    protocol, plugged in before power. Not tried: plugging in and out while running, a hub
    or a keyboard with one inside, a wireless receiver, full-speed devices, anything that
-   offers no boot protocol. Also to do: key repeat (USB keyboards do not repeat by
-   themselves), and a keyboard that is slow to appear when ESC is held during the POST.
-5. **The messages** between the RP2350 and the BIOS, and their home in `spec/board.json`.
+   offers no boot protocol. Key repeat (USB keyboards do not repeat by
+   themselves) is the BIOS's and is done (2026-12-05), and so is the wait for a keyboard
+   that is slow to appear when ESC is held during the POST, up to a second and a half; the
+   RP2354B's part of that, sending the keys that are down when it finds a keyboard and when
+   it is asked for its STATUS, is for its firmware.
+5. **The messages** between the RP2350 and the BIOS, and their home in `spec/board.json`:
+   done (2026-12-05), agreed by Brad as proposed on 2026-12-04; "What exists" above.
 6. **Power**: the sum, the USB-C source it asks for, and sockets that do not dip the 5 V
    when something is plugged in.
 7. **Cost** against the limit in `docs/rev2-plan.md`.
@@ -738,7 +773,16 @@ crystal (no hard lock), and 26 pins.
 
 ## What it changes in the repository
 
-Following the table in `CLAUDE.md`, from the spec down.
+Following the table in `CLAUDE.md`, from the spec down. This is the table of 2026-11-30,
+kept as written; "Where this file contradicts itself" lists what in it was overtaken the
+same day (the receiver stays, the DUART is not touched), and **as of 2026-12-05** its rows
+stand like this: the spec, `tools/gen.py`, `hdl/`, `fw/` and `emu/` are done for the
+keyboard and the mouse ("What exists", near the top; the register is LINKDATA, not gone,
+`fw/ps2.c` became `keys.c` and `kbd.c` went, the mouse driver that did exist by then gave
+way too, and the emulator's messages go through CPLD2's receiver, not channel B); the
+programmer's guide, the READMEs, `docs/architecture.md` and `docs/rev2-plan.md` follow them;
+the RP2354B's firmware directory, its pin table in the spec, its sheet in `kicad/` and
+`enclosure/` are not started.
 
 | layer | change |
 |---|---|

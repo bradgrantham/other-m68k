@@ -15,7 +15,7 @@ uint16_t inten_shadow;      /* INTEN is write-only (reads 0); every write goes t
  * (through inten_shadow) when the stream runs out of buffers on the fast path. */
 void irq_update_inten(void)
 {
-    uint16_t en = INTEN_VBLANK | INTEN_PS2 | INTEN_DUART;
+    uint16_t en = INTEN_VBLANK | INTEN_LINK | INTEN_DUART;
     audio_update_mode();
     if (audio_cb || irq_user_hook[IRQ_HSYNC_LEVEL] || audio_active())
         en |= INTEN_HSYNC;
@@ -25,7 +25,7 @@ void irq_update_inten(void)
 
 void irq_init(void)
 {
-    IO_INTSTAT = INTSTAT_VBLANK | INTSTAT_HSYNC | INTSTAT_PS2ERR;  /* W1C flags */
+    IO_INTSTAT = INTSTAT_VBLANK | INTSTAT_HSYNC | INTSTAT_LINKERR;  /* W1C flags */
     irq_update_inten();
     __asm__ volatile ("move.w #0x2000,%sr");
 }
@@ -46,29 +46,31 @@ __attribute__((interrupt_handler)) void irq_vblank(void)
     ticks++;
     clock_tick();
     joy_vblank();                               /* paddles: finish this frame's measurement, start the next */
-    kbd_service();                              /* answer a keyboard's power-on code, a step a frame */
-    mouse_service();                            /* start a mouse, a step a frame */
+    keys_service();                             /* the repeat of a held key */
+    link_service();                             /* ask the RP2354B for its status until it answers */
     if (irq_user_hook[IRQ_VBLANK_LEVEL]) irq_user_hook[IRQ_VBLANK_LEVEL]();
 }
 
-__attribute__((interrupt_handler)) void irq_ps2(void)
+/* Level 2: a byte from the RP2354B waits in LINKDATA (link.c). Reading it lets the link's
+ * clock go, so the next byte can come. */
+__attribute__((interrupt_handler)) void irq_link(void)
 {
     uint16_t st = IO_INTSTAT;
-    uint16_t d = IO_PS2DATA;                  /* clears PS2RDY and lets both ports' clocks go */
-    if (st & INTSTAT_PS2ERR) {                /* the stop bit was not 1 */
-        IO_INTSTAT = INTSTAT_PS2ERR;
-        ps2_errors++;
-        if (st & INTSTAT_PS2PORT) mouse_rx_error();
-    } else if (!ps2_parity_ok(d)) {           /* the glue leaves parity to us */
-        ps2_errors++;
-        if (st & INTSTAT_PS2PORT) mouse_rx_error();
-    } else if (st & INTSTAT_PS2PORT) {        /* port B: the mouse */
-        mouse_byte((uint8_t)d);
+    uint16_t d = IO_LINKDATA;
+    if (st & INTSTAT_LINKERR) {               /* the stop bit was not 1 */
+        IO_INTSTAT = INTSTAT_LINKERR;
+        link_rx_error();
+    } else if (!link_parity_ok(d)) {          /* the glue leaves parity to us */
+        link_rx_error();
     } else {
-        ps2_feed((uint8_t)d);
+        link_byte((uint8_t)d);
     }
-    if (irq_user_hook[IRQ_PS2_LEVEL]) irq_user_hook[IRQ_PS2_LEVEL]();
+    if (irq_user_hook[IRQ_LINK_LEVEL]) irq_user_hook[IRQ_LINK_LEVEL]();
 }
+
+/* The two writes link.c makes for the RP2354B to hear on the bus. */
+void link_send(uint8_t b) { IO_LINKDATA = b; }
+void link_gpio_again(void) { IO_GPIO = gpio_shadow; }
 
 /* Level 3: the 68681's IRQ pin (level sensitive, gated by INTEN.DUART). RXRDYA is unmasked
  * in IMR, so draining the 3-byte RX FIFO is what releases the pin; while paddles are being

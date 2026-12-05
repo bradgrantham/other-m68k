@@ -9,7 +9,7 @@
  * interrupt level end the Musashi timeslice so the CPU samples IPL after the
  * current instruction (Musashi only checks interrupts at m68k_execute()
  * entry and on SR writes).  Peripherals that need the clock (DUART, console
- * RX, PS/2 delivery) are polled at the end of each line; the
+ * RX, the RP2354B's link) are polled at the end of each line; the
  * framebuffer is converted at the end of the last active line and shown,
  * paced to real time, at the end of the frame.
  */
@@ -31,7 +31,7 @@
 #include "video.h"
 #include "serial.h"
 #include "duart.h"
-#include "ps2.h"
+#include "rp.h"
 #include "sdcard.h"
 #include "joy.h"
 #include "audioin.h"
@@ -159,7 +159,7 @@ static void system_reset(void)
     video_reset();
     duart_reset();
     sd_reset();
-    ps2_reset();
+    rp_reset();
     audio_reset();
     cpu_halted = 0;
     m68k_pulse_reset();                 /* reads SSP/PC through the overlay */
@@ -181,7 +181,7 @@ static void mouse_hold(int on)
         fprintf(stderr, "m68k-emu: the mouse is the board's; Ctrl+Alt+G gives it back\n");
     else
         for (int mask = 1; mask <= 4; mask <<= 1)
-            ps2_mouse_button(mask, 0);
+            rp_mouse_button(mask, 0);
 }
 
 static int mouse_mask(int sdl_button)
@@ -199,22 +199,22 @@ static void handle_events(void)
             break;
         case SDL_MOUSEBUTTONDOWN:
         case SDL_MOUSEBUTTONUP:
-            if (!ps2_mouse_present())
+            if (!rp_mouse_present())
                 break;
             if (!mouse_held) {                      /* the click that takes the mouse is not passed on */
                 if (ev.type == SDL_MOUSEBUTTONDOWN)
                     mouse_hold(1);
             } else if (mouse_mask(ev.button.button)) {
-                ps2_mouse_button(mouse_mask(ev.button.button), ev.type == SDL_MOUSEBUTTONDOWN);
+                rp_mouse_button(mouse_mask(ev.button.button), ev.type == SDL_MOUSEBUTTONDOWN);
             }
             break;
         case SDL_MOUSEMOTION:
             if (mouse_held)
-                ps2_mouse_move(ev.motion.xrel, ev.motion.yrel);
+                rp_mouse_move(ev.motion.xrel, ev.motion.yrel);
             break;
         case SDL_MOUSEWHEEL:
             if (mouse_held)                         /* SDL: away from the user is positive */
-                ps2_mouse_wheel(-ev.wheel.y);
+                rp_mouse_wheel(-ev.wheel.y);
             break;
         case SDL_KEYDOWN:
         case SDL_KEYUP: {
@@ -232,7 +232,7 @@ static void handle_events(void)
                 if (!ev.key.repeat)
                     io_set_nmi(down);
             } else {
-                ps2_key(sc, down);   /* repeats become typematic make codes */
+                rp_key(sc, down);    /* the host's repeats are dropped there: the BIOS makes its own */
             }
             break;
         }
@@ -285,12 +285,16 @@ static void usage(FILE *f)
         "  --break ADDR        dump registers and exit when PC reaches ADDR\n"
         "  --serial-log FILE   also write serial (DUART channel A) output to FILE\n"
         "  --duart-b-log FILE  write DUART channel B output to FILE (dropped otherwise)\n"
-        "  --type STR          type STR on the PS/2 keyboard (\\n = Enter, \\e = Esc, \\^s = Ctrl-S,\n"
+        "  --type STR          type STR on the keyboard (\\n = Enter, \\e = Esc, \\^s = Ctrl-S,\n"
         "                      \\<up> \\<S-right> \\<C-home> \\<pgdn> \\<del> \\<f3> ... = named keys,\n"
+        "                      \\<+KEY> \\<-KEY> = hold a key down and let it go (a name or a character:\n"
+        "                      \\<+a>\\p\\p\\<-a>), also \\<esc> \\<enter> \\<space> \\<tab> \\<bksp> \\<shift> \\<ctrl> \\<alt>,\n"
         "                      \\p = wait half a second; the mouse: \\<m:DX,DY> move by counts,\n"
         "                      \\<m:+l> \\<m:-l> press and let go of l, r or m, \\<m:wN> the wheel)\n"
-        "  --mouse KIND        the mouse on PS/2 port B: wheel (the default), plain, or none.  Click\n"
+        "  --mouse KIND        the USB mouse: wheel (the default), plain, or none.  Click\n"
         "                      in the window to give it the host's mouse; Ctrl+Alt+G takes it back\n"
+        "  --keyboard KIND     the USB keyboard: usb (the default), or none: no keyboard is plugged in\n"
+        "  --rp on|off         off: the RP2354B has no firmware, so no keyboard, no mouse, nothing sent\n"
         "  --joy LIST          hold joystick switches: up,down,left,right,fire (a game controller also works)\n"
         "  --paddle A,B|pad    paddles on the port at A,B (0..1023), or from a controller's triggers\n"
         "  --type-delay N      ... after N frames (default 120)\n"
@@ -299,8 +303,7 @@ static void usage(FILE *f)
         "  --sd-trace          log SD card commands to stderr\n"
         "  --sd-sdsc           emulate a byte-addressed SDSC card (CSD v1) instead of SDHC\n"
         "  --io-trace          log CPLD2 register accesses and soft switches to stderr\n"
-        "  --ps2-bad-parity N  the Nth byte the keyboard sends has a wrong parity bit\n"
-        "  --mouse-bad-parity N  the same for the mouse\n"
+        "  --link-bad-parity N the Nth byte the RP2354B sends (keys, mouse, status) has a wrong parity bit\n"
         "  --exit-on-berr      exit with status 2 on the first bus error\n"
         "  --dump-regs-on-exit print the CPU registers at exit\n"
         "  --dump-mem ADDR LEN hex dump memory at exit (repeatable)\n"
@@ -316,7 +319,7 @@ static void usage(FILE *f)
         "                      bits, any rate; full scale is line level); it starts each time a\n"
         "                      program turns recording on.  Without it the input is silent\n"
         "  --no-stdin          do not read serial RX bytes from stdin\n"
-        "Keys: F11 reset button, F12 or Pause NMI button, others -> PS/2 keyboard.\n"
+        "Keys: F11 reset button, F12 or Pause NMI button, others -> the keyboard.\n"
         "Serial (DUART channel A) output goes to stdout; diagnostics go to stderr.\n");
 }
 
@@ -372,8 +375,9 @@ static void parse_args(int argc, char **argv)
         else if (!strcmp(a, "--sd-trace")) opts.sd_trace = 1;
         else if (!strcmp(a, "--sd-sdsc")) opts.sd_sdsc = 1;
         else if (!strcmp(a, "--io-trace")) opts.io_trace = 1;
-        else if (!strcmp(a, "--ps2-bad-parity")) opts.ps2_bad_parity = (long)parse_num(need_arg(argc, argv, &i), "byte number");
-        else if (!strcmp(a, "--mouse-bad-parity")) opts.mouse_bad_parity = (long)parse_num(need_arg(argc, argv, &i), "byte number");
+        else if (!strcmp(a, "--link-bad-parity")) opts.link_bad_parity = (long)parse_num(need_arg(argc, argv, &i), "byte number");
+        else if (!strcmp(a, "--keyboard")) opts.keyboard_opt = need_arg(argc, argv, &i);
+        else if (!strcmp(a, "--rp")) opts.rp_opt = need_arg(argc, argv, &i);
         else if (!strcmp(a, "--mouse")) opts.mouse_opt = need_arg(argc, argv, &i);
         else if (!strcmp(a, "--exit-on-berr")) opts.exit_on_berr = 1;
         else if (!strcmp(a, "--dump-regs-on-exit")) opts.dump_regs = 1;
@@ -459,11 +463,25 @@ int main(int argc, char **argv)
     signal(SIGHUP, on_signal);
 
     if (opts.mouse_opt) {
-        if (!strcmp(opts.mouse_opt, "none")) ps2_mouse_kind(0);
-        else if (!strcmp(opts.mouse_opt, "plain")) ps2_mouse_kind(1);
-        else if (!strcmp(opts.mouse_opt, "wheel")) ps2_mouse_kind(2);
+        if (!strcmp(opts.mouse_opt, "none")) rp_mouse_kind(0);
+        else if (!strcmp(opts.mouse_opt, "plain")) rp_mouse_kind(1);
+        else if (!strcmp(opts.mouse_opt, "wheel")) rp_mouse_kind(2);
         else {
             fprintf(stderr, "m68k-emu: --mouse: wheel, plain or none, not \"%s\"\n", opts.mouse_opt);
+            return 1;
+        }
+    }
+    if (opts.keyboard_opt) {
+        if (!strcmp(opts.keyboard_opt, "none")) rp_keyboard_kind(0);
+        else if (strcmp(opts.keyboard_opt, "usb")) {
+            fprintf(stderr, "m68k-emu: --keyboard: usb or none, not \"%s\"\n", opts.keyboard_opt);
+            return 1;
+        }
+    }
+    if (opts.rp_opt) {
+        if (!strcmp(opts.rp_opt, "off")) rp_enable(0);
+        else if (strcmp(opts.rp_opt, "on")) {
+            fprintf(stderr, "m68k-emu: --rp: on or off, not \"%s\"\n", opts.rp_opt);
             return 1;
         }
     }
@@ -508,7 +526,7 @@ int main(int argc, char **argv)
             const struct video_timing *t = video_timing();
             run_line(t->line_clocks);
             duart_tick(cycle_base);
-            ps2_tick(cycle_base);
+            rp_tick(cycle_base);
             if (v == t->v_active - 1)
                 video_render();
             if (got_signal)
@@ -529,7 +547,7 @@ int main(int argc, char **argv)
             video_present();
         }
         if (!typed && frames_done >= opts.type_delay) {
-            ps2_type_text(opts.type_text);
+            rp_type_text(opts.type_text);
             typed = 1;
         }
         if (!serial_typed && frames_done >= opts.serial_type_delay) {

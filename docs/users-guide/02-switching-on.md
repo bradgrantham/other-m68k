@@ -103,7 +103,8 @@ headphones are too thin to carry enough current.
 you used, and that the cable is in the socket marked VIDEO and not in the audio socket.
 Then watch the green lights as you plug in the power. If they come on and both go off
 again after a few seconds, the computer has started properly and the fault is in the cable
-or the television.
+or the television. On the HDMI socket a poor cable can give a blank screen too, so try
+another, and try switching the screen off and on again.
 
 **The picture rolls or has no color.** The television may not accept NTSC, so try another
 set.
@@ -121,8 +122,10 @@ try again.
 prompt still appears, the machine can put a fresh copy in place by itself, and the
 appendix on updating the flash describes how.
 
-**The prompt appears but typing does nothing.** Unplug the power, check the keyboard plug,
-and plug the power back in.
+**The prompt appears but typing does nothing.** The keyboard has not been found. Pull its
+plug out and push it in again, or move it to the other USB socket, and give it a second.
+There is no need to unplug the power. One clue comes earlier: when the Griffin Jr. finds
+no keyboard as it starts, it waits a second and a half for one before it shows the prompt.
 
 ::: curious
 []{.ix t="POST (power-on self test); serial port A!start-up report"}**The report you can read without a screen**

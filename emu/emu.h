@@ -28,9 +28,10 @@ struct emu_opts {
     int sd_trace;
     int sd_sdsc;                /* emulate a byte-addressed SDSC card */
     int io_trace;
-    long ps2_bad_parity;        /* the Nth byte from the keyboard has a wrong parity bit; 0 = none */
-    long mouse_bad_parity;      /* the same for the mouse */
+    long link_bad_parity;       /* the Nth byte the RP2354B sends has a wrong parity bit; 0 = none */
     const char *mouse_opt;      /* --mouse: wheel (the default), plain or none */
+    const char *keyboard_opt;   /* --keyboard: usb (the default) or none */
+    const char *rp_opt;         /* --rp: on (the default) or off, the RP2354B with no firmware */
     int exit_on_berr;
     int dump_regs;
     int no_audio;

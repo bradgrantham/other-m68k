@@ -1,7 +1,7 @@
 <!-- Generated from spec/board.json by tools/gen.py -- DO NOT EDIT; edit the spec and run `make gen`. -->
 # Griffin Jr. hardware reference
 
-68000 SBC: 1 MB SRAM, 1 MB flash ROM window (256 KB BIOS image + 768 KB FAT12 volume), memory-mapped 320x240 composite colour framebuffer of hue/saturation/luminance bytes, with a 640x240 mode of 16 greys, made without a video encoder chip and time-slicing the SRAM with the CPU; 28.636 MHz oscillator (8 x the NTSC colour subcarrier, so one bus slot is one subcarrier cycle) and a 14.318 MHz CPU; PS/2 keyboard, Atari joystick/paddle port on the DUART's I/O pins, bit-banged SD, 68681 DUART serial (two FTDI headers), 8-bit audio (one sample per video line, played by CPLD2 as a pulse of that width four times a line). This is board revision 2, planned and not yet built (docs/rev2-plan.md); the board that was built, rev C3 (24 MHz, RGB332, AD724 encoder), is the git tag rev-c3.
+68000 SBC: 1 MB SRAM, 1 MB flash ROM window (256 KB BIOS image + 768 KB FAT12 volume), memory-mapped 320x240 composite colour framebuffer of hue/saturation/luminance bytes, with a 640x240 mode of 16 greys, made without a video encoder chip and time-slicing the SRAM with the CPU; 28.636 MHz oscillator (8 x the NTSC colour subcarrier, so one bus slot is one subcarrier cycle) and a 14.318 MHz CPU; a USB keyboard and mouse and a second picture and sound output over HDMI, both through an RP2354B that listens to the machine and never answers a bus cycle (see link); Atari joystick/paddle port on the DUART's I/O pins, bit-banged SD, 68681 DUART serial (two FTDI headers), 8-bit audio (one sample per video line, played by CPLD2 as a pulse of that width four times a line). This is board revision 2, planned and not yet built (docs/rev2-plan.md); the board that was built, rev C3 (24 MHz, RGB332, AD724 encoder), is the git tag rev-c3.
 
 CPU clock 14.318 MHz from a 29 MHz oscillator; one slot = 4 CPU clocks.
 
@@ -149,13 +149,10 @@ Interrupt and pin status. Reading returns flags and live pin levels; bits not li
 |---|---|---|
 | 0 | VBLANK | Set at the leading edge of vertical sync (3 lines after the last active line on NTSC). W1C. |
 | 1 | HSYNC | Set at start of each horizontal sync. W1C. |
-| 2 | PS2RDY | PS/2 byte received, from either port (PS2PORT says which); cleared by reading PS2DATA. |
-| 4 | PS2PORT | Which PS/2 port the receiver is serving: 0 = port A (keyboard), 1 = port B (mouse). While PS2RDY is set it is the port the byte in PS2DATA came from. Between bytes it rests at 1 while port A's clock line is high. |
+| 2 | LINKRDY | A byte from the RP2354B (the keyboard and the mouse; see link) waits in LINKDATA; cleared by reading LINKDATA. |
 | 3 | DUARTIRQ | Live level of the DUART IRQ pin, inverted (1 = DUART requesting). Read the DUART ISR for the cause. |
-| 5 | PS2ERR | The stop bit of the last PS/2 frame was not 1 (a framing error). Parity is not checked in CPLD2: the parity bit is PS2DATA.PARITY and the host checks it. W1C. |
+| 5 | LINKERR | The stop bit of the last frame from the RP2354B was not 1 (a framing error). Parity is not checked in CPLD2: the parity bit is LINKDATA.PARITY and the host checks it. W1C. |
 | 7 | NMIBTN | Live level of the NMI/break pushbutton (1 = pressed). |
-| 9 | PS2CLK | Live level of the clock line of the PS/2 port GPIO.PS2SEL selects (0 = port A, the keyboard; 1 = port B, the mouse). |
-| 10 | PS2DAT | Live level of the data line of the PS/2 port GPIO.PS2SEL selects. |
 | 13 | VSYNCPIN | Live vertical sync (1 during vsync lines). |
 | 14 | DEPIN | Live display enable (1 during active video). |
 | 15 | HSYNCPIN | Live horizontal sync (1 during sync). |
@@ -168,7 +165,7 @@ Interrupt enables (write-only, reads 0). A pending flag with its enable set driv
 |---|---|---|
 | 0 | VBLANK | Enable level-1 interrupt on VBLANK flag. |
 | 1 | HSYNC | Enable level-4 interrupt on HSYNC flag. |
-| 2 | PS2 | Enable level-2 interrupt on PS2RDY. |
+| 2 | LINK | Enable level-2 interrupt on LINKRDY. |
 | 3 | DUART | Enable level-3 interrupt while the DUART IRQ pin is asserted. |
 
 ### SDIO @ 0xF00004 (RW) reset 0x003F
@@ -184,29 +181,25 @@ SD card lines, native 4-bit SD bus bit-banged by the CPU (revision 7). Each bit 
 | 4 | DAT1 | Data line 1. |
 | 5 | DAT2 | Data line 2. |
 
-### GPIO @ 0xF00006 (W) reset 0x0003
+### GPIO @ 0xF00006 (W) reset 0x0000
 
-Misc outputs (write-only, reads 0). PS/2 lines are open-drain: 1 releases the line (read it via INTSTAT), 0 pulls it low. Bits 2 and 5 select the video mode.
+Misc outputs (write-only, reads 0). Bits 2 and 5 select the video mode; the RP2354B hears writes to this register to know the mode (see link), and the reset line tells it that the register went back to 0.
 
 | Bit | Name | Description |
 |---|---|---|
-| 0 | PS2CLK | Clock drive of the PS/2 port PS2SEL selects (1 = release, 0 = pull low). |
-| 1 | PS2DAT | Data drive of the PS/2 port PS2SEL selects (1 = release, 0 = pull low). The other port's data line is always released. |
 | 3 | LED0 | Diagnostic LED 0 (1 = on). |
 | 4 | LED1 | Diagnostic LED 1 (1 = on). |
 | 2 | MONO | 1 = no colour burst and no chroma: a monochrome picture. |
 | 5 | HIRES | 1 = 640 pixels a line, four bits each, luminance only (see video.pixel_desc). The burst stays under MONO. |
-| 6 | PS2SEL | Which PS/2 port the PS2CLK and PS2DAT drive bits act on and INTSTAT.PS2CLK and PS2DAT show: 0 = port A (keyboard), 1 = port B (mouse). It does not choose which port is received: the receiver takes a byte from whichever port starts one. |
-| 7 | PS2INH | 1 = hold the clock line of the port PS2SEL does NOT select low, so that device stays quiet. Set while sending a byte to the selected port; 0 otherwise. |
 
-### PS2DATA @ 0xF00008 (R)
+### LINKDATA @ 0xF00008 (RW)
 
-Last PS/2 byte received (bits 7..0) and its parity bit (bit 8). Reading clears INTSTAT.PS2RDY. CPLD2 holds the keyboard's clock low from the stop bit until this register is read, so the keyboard keeps its next byte until then. A byte the host clocks out to the keyboard through GPIO.PS2CLK and GPIO.PS2DAT passes the receiver too: it sets PS2RDY and PS2ERR and the clock is held, so whoever sent it reads this register and clears PS2ERR afterwards (the BIOS does, in fw/kbd.c).
+Read: the last byte the RP2354B sent (bits 7..0) and its parity bit (bit 8); reading clears INTSTAT.LINKRDY. CPLD2 holds the link's clock wire low from the stop bit until this register is read, so the RP2354B keeps its next byte until then and nothing is lost when the 68000 is slow to read. Write: CPLD2 stores nothing; the RP2354B, which listens to writes in the I/O region, takes the low byte as a command (see link, from_bios). A write is not acknowledged and is lost if the RP2354B is not running.
 
 | Bit | Name | Description |
 |---|---|---|
-| 7..0 | DATA | Received scan code byte. |
-| 8 | PARITY | The parity bit of the frame as received. A good frame has an odd number of ones in bits 8..0; the host checks this (CPLD2 does not, from glue revision 3). |
+| 7..0 | DATA | Read: the received byte of a message. Write: a command byte for the RP2354B. |
+| 8 | PARITY | Read only: the parity bit of the frame as received. A good frame has an odd number of ones in bits 8..0; the host checks this (CPLD2 does not, from glue revision 3). |
 
 ### AUDIO @ 0xF0000A (RW) reset 0x0000
 
@@ -224,9 +217,9 @@ Audio control (write-only, reads 0). One bit, which turns the AUDIO register fro
 |---|---|---|
 | 4 | REC | 1 = the AUDIO register records (see AUDIO and audio_in): the audio pin stays low and the register counts only during a conversion of the audio input, one a video line. 0 = it plays. The BIOS writes it (sys_audio_rec). |
 
-### ID @ 0xF0000E (R) reset 0x6804
+### ID @ 0xF0000E (R) reset 0x6805
 
-Board/glue identification: 0x68 in the upper byte, CPLD2 logic revision in the lower byte. 2 = the rev C3 board as built (PS/2 parity checked in CPLD2); 3 = the rev C3 board with PS/2 parity left to the host (PS2DATA.PARITY); 4 = board revision 2.
+Board/glue identification: 0x68 in the upper byte, CPLD2 logic revision in the lower byte. 2 = the rev C3 board as built (PS/2 parity checked in CPLD2); 3 = the rev C3 board with PS/2 parity left to the host; 4 = board revision 2 with two PS/2 ports (never built); 5 = board revision 2 with the RP2354B: one receiver for its messages (LINKDATA), no PS/2 line bits in GPIO or INTSTAT, the whole pixel byte on pins.
 
 | Bit | Name | Description |
 |---|---|---|
@@ -437,7 +430,7 @@ autovector (VPA asserted by CPLD1 on every IACK; the DUART's IACK pin is tied in
 | Level | Name | Vector | Source | Description |
 |---|---|---|---|---|
 | 1 | VBLANK | 25 (0x064) | INTSTAT.VBLANK & INTEN.VBLANK | Leading edge of vertical sync, 59.92 Hz. |
-| 2 | PS2 | 26 (0x068) | INTSTAT.PS2RDY & INTEN.PS2 | PS/2 byte available. |
+| 2 | LINK | 26 (0x068) | INTSTAT.LINKRDY & INTEN.LINK | A byte from the RP2354B is available: part of a key, mouse or status message. |
 | 3 | DUART | 27 (0x06C) | DUART IRQ pin & INTEN.DUART | 68681 interrupt (receiver ready, transmitter ready, counter/timer, ...): read the DUART ISR. Level sensitive; the DUART IACK pin is tied high, so this is autovectored like the others. |
 | 4 | HSYNC | 28 (0x070) | INTSTAT.HSYNC & INTEN.HSYNC | Line tick, 15.7 kHz; audio sample timer. |
 | 7 | NMI | 31 (0x07C) | pushbutton | Break into monitor. Edge-triggered by the 68000. |
@@ -445,8 +438,6 @@ autovector (VPA asserted by CPLD1 on every IACK; the DUART's IACK pin is tied in
 ## Peripherals
 
 **serial**: device: MC68681 DUART channel A on the FTDI header J2 (serial A); channel B on the identical FTDI header J11 (serial B, board rev C2; rev B/C1 brought it to the expansion header); baud: 38400; format: 8N1; xtal_hz: 3686400; csr: 0xCC; acr_brg_set: 0; mr1: 0x13; mr2: 0x07; cr_commands: OrderedDict({'RESET_MR': '0x10', 'RESET_RX': '0x20', 'RESET_TX': '0x30', 'RESET_ERR': '0x40', 'RESET_BRK': '0x50', 'ENABLE': '0x05'}); init: MR1A=0x13 (8 bits, no parity), MR2A=0x07 (1 stop), ACR=0x00 (baud-rate set 1), CSRA=0xCC (38.4k RX and TX), CRA=0x05 (enable RX+TX); IMR bit 1 (RXRDYA) for receive interrupts; note: 38400 is the highest rate in the 68681's fixed tables: CSR code 0xC is 38.4k in set 1 (ACR[7]=0) and 19.2k in set 2 (ACR[7]=1), data sheet Table 4-5. The counter/timer or an external 16x clock could give more but are not used.; connector: two 6-pin FTDI headers, J2 channel A and J11 channel B (GND, CTS, VCC, TXD, RXD, RTS); both right-angle headers at the back edge, wired alike: only GND (pin 1), TXD (pin 4, into the DUART's receiver) and RXD (pin 5, from its transmitter) are connected, so an FTDI cable or breakout can go into either; pins 2 (CTS), 3 (VCC) and 6 (RTS) are not connected (rev C3's J11 put 5 V on pin 3 and DUART OP1 on pin 6 for a serial-mouse adapter; revision 2 has PS/2 port B for a mouse); 5V TTL levels, FT232H inputs are 5V tolerant; console: Channel A carries the power-on self test report and the BIOS banner. After the banner the BIOS releases it: console output (monitor, exceptions, putchar/puts/write to fd 1 and 2) goes to the video console only and console input (getchar/pollchar, read from fd 0) comes from the PS/2 keyboard only. The receive interrupt keeps filling the 512-byte ring, which serial_getc and reads of /dev/ttya drain; the BIOS itself never touches the port again except for the monitor's `srec` command while it runs, and the `flash` command's RAM routine, which reports its progress and result there because the ROM holding the video console code is being rewritten.; devices: `/dev/ttya` (DUART channel A as a byte stream: open(O_RDONLY/O_WRONLY/O_RDWR; O_CREAT, O_TRUNC and O_APPEND are ignored) needs no card. write sends raw bytes (no newline translation, blocks on the transmitter). read blocks for the first byte and then returns what else is already in the receive ring, up to len. lseek is E_INVAL. Unknown /dev/ names are E_NOENT. An operating system personality that wants a serial terminal opens this and uses it as its console; the BIOS's own console stays on video.)
-
-**ps2**: rx: hardware 11-bit frame receiver in CPLD2 (start, 8 data, odd parity, stop) -> PS2DATA + PS2RDY; tx: software bit-bang via GPIO.PS2CLK/PS2DAT open-drain bits; connector: 6-pin mini-DIN, 5V
 
 **sd**: mode: Native SD bus (not SPI), 4-bit data, bit-banged through SDIO. All six lines (CLK, CMD, DAT0..3) are open-drain from the 5 V CPLD2 with 10 k pull-ups to 3.3 V; the CPU drives a line low or releases it and reads every line back from SDIO. Commands carry CRC7 (48-bit frames on CMD, responses R1/R2/R3/R6/R7 read back on CMD). Data blocks are 512 bytes sent as 1024 nibbles on DAT3..0 (MSB nibble first), start bit (all four lines low), then 16 CRC16-CCITT bits per line, end bit; the BIOS ignores the CRC on reads and computes the four CRC16s on writes. Initialisation: 74+ clocks, CMD0, CMD8 (SDHC), ACMD41 until ready (HCS set), CMD2 (CID), CMD3 (RCA), CMD7 (select), ACMD6 (4-bit bus), CMD16 512 (SDSC); block I/O with CMD17 / CMD24 (single block), busy on DAT0 after a write. Speed: two clock pulses per byte of data (a nibble per pulse) instead of eight in SPI mode.; connector: microSD push-push socket; power: 3.3V LDO; CLK, CMD, DAT0..3 open-drain from CPLD2 (drive low / release) with 10 k pull-ups to 3.3 V; no level dividers.; filesystem: Drive D:. FAT12/16/32 via FatFs (long file names on, see "filesystem"). A FAT32 volume needs >= 65525 clusters: use cards/images of 64 MB or more for FAT32 (smaller ones are FAT16, also fine). The socket has no card-detect line: the card is treated as fixed media; removing it while powered is unsupported (an open file loses its data and the FAT may be left inconsistent).
 
@@ -459,6 +450,56 @@ autovector (VPA asserted by CPLD1 on every IACK; the DUART's IACK pin is tied in
 **power**: input: USB-C receptacle, 5V only (5.1k CC pull-downs); rails: 5V, 3.3V (SD card only)
 
 **reset**: supervisor: open-drain voltage supervisor + pushbutton -> SYSRESET; diodes to 68000 RESET and HALT; SYSRESET also resets both CPLDs. The RESET instruction does not reset the glue (so the ROM overlay is not re-armed by software).
+
+## The link to the RP2354B: keyboard and mouse
+
+The keyboard and the mouse are USB devices on an RP2354B, which sends what they do to the 68000 as messages of the board's own, a byte at a time through CPLD2's serial receiver (LINKDATA, INTSTAT.LINKRDY, the level-2 interrupt). The 68000 sends it one-byte commands by writing LINKDATA, which the RP2354B hears on the bus. The RP2354B also hears writes to GPIO (the video mode), AUDCTL and AUDIO, for the picture and sound it sends over HDMI; those need nothing from the BIOS.
+
+**The wires.** Two wires from the RP2354B to CPLD2, clock and data, each pulled up to 3.3 V. A frame is the eleven bits a PS/2 device sends: start (0), eight data bits low bit first, odd parity, stop (1). The RP2354B makes the clock; it changes data while the clock is high and CPLD2 takes each bit at the clock's falling edge. CPLD2 pulls the clock low from the stop bit until LINKDATA is read (flow control), and the RP2354B starts no frame while the clock is low. A frame that stops for three line times is dropped by CPLD2. (the RP2354B clocks at 20000 Hz, so a byte takes 0.55 ms)
+
+**Messages.** The first byte of a message has bit 7 set and says what the message is; the bytes after it have bit 7 clear. A byte with bit 7 set always starts a new message, so a lost or damaged byte costs one message and the two ends cannot stay out of step. A byte with wrong parity or a framing error is dropped and the message it belonged to with it. A first byte the BIOS does not know is skipped with the bytes after it.
+
+| To the BIOS | Bytes | Layout | Meaning |
+|---|---|---|---|
+| KEY | 2 | `1000 00DU, 0uuu uuuu` | A key went down (D = 1) or came up (D = 0). U and u are the key's number in the USB keyboard usage table (U is its bit 7): 0x04 is A, 0x28 Enter, 0xE0 to 0xE7 the Ctrl, Shift, Alt and GUI keys of the left and right side, which are keys like any other. The RP2354B sends each change once: a held key is not sent again, and the BIOS makes the repeats. |
+| MOUSE | 4 | `11YX 0MRL, 0xxx xxxx, 0yyy yyyy, 0xyw wwww` | The mouse moved, a button changed or the wheel turned. Movement is two nine-bit two's complement counts: X is bit 4 of the first byte (bit 8, the sign), bit 6 of the fourth (bit 7) and the second byte (bits 6..0), right positive; Y is bit 5 of the first, bit 5 of the fourth and the third byte, down the screen positive. M, R and L are the middle, right and left buttons as they now are (1 = down), in the places of MOUSE_MIDDLE, MOUSE_RIGHT and MOUSE_LEFT. w is the wheel, five bits two's complement, notches toward the user positive. The RP2354B adds up what the mouse reports and sends at most MOUSE_RATE messages a second, none while nothing changes; a movement too large for one message goes in the next. |
+| STATUS | 3 | `1010 0000, 0000 rwmk, 0vvv vvvv` | What is plugged in: k = a keyboard, m = a mouse, w = that mouse has a wheel. r = the RP2354B has started since it last sent a STATUS (it lost what it knew: the BIOS writes GPIO again, for the video mode, and sends the keyboard's lights again). v is the version of the RP2354B's firmware, 1 to 127. Sent when it starts, when a device is plugged in or pulled out, and when the BIOS asks. |
+
+| From the BIOS (a write to LINKDATA) | Byte | Meaning |
+|---|---|---|
+| LEDS | `0001 0scn` | Set the keyboard's lights: n Num Lock, c Caps Lock, s Scroll Lock (1 = lit). The RP2354B keeps them and sets them on a keyboard plugged in later. |
+| STATUS | `0010 0000` | Send a STATUS message now, and after it a KEY message for each key that is down. The BIOS sends this when it starts, so a key held through the reset button reaches it. |
+
+`generated/link.h` has these as constants for the BIOS, the emulator and the RP2354B's firmware:
+
+| Name | Value |
+|---|---|
+| LINK_FIRST | 0x80 |
+| LINK_KEY | 0x80 |
+| LINK_KEY_MASK | 0xFC |
+| LINK_KEY_DOWN | 0x02 |
+| LINK_KEY_USAGE7 | 0x01 |
+| LINK_KEY_BYTES | 2 |
+| LINK_MOUSE | 0xC0 |
+| LINK_MOUSE_MASK | 0xC8 |
+| LINK_MOUSE_Y8 | 0x20 |
+| LINK_MOUSE_X8 | 0x10 |
+| LINK_MOUSE_BUTTONS | 0x07 |
+| LINK_MOUSE_X7 | 0x40 |
+| LINK_MOUSE_Y7 | 0x20 |
+| LINK_MOUSE_WHEEL | 0x1F |
+| LINK_MOUSE_BYTES | 4 |
+| LINK_STATUS | 0xA0 |
+| LINK_STATUS_KBD | 0x01 |
+| LINK_STATUS_MOUSE | 0x02 |
+| LINK_STATUS_WHEEL | 0x04 |
+| LINK_STATUS_RESTART | 0x08 |
+| LINK_STATUS_BYTES | 3 |
+| LINK_CMD_LEDS | 0x10 |
+| LINK_LED_NUM | 0x01 |
+| LINK_LED_CAPS | 0x02 |
+| LINK_LED_SCROLL | 0x04 |
+| LINK_CMD_STATUS | 0x20 |
 
 ## System calls
 
@@ -493,7 +534,7 @@ TRAP #15 with the call number in D0.W. Integer args in D1..D3, pointer args in A
 | 24 | con_clear | `int sys_con_clear(void)` | Clear the console. |
 | 25 | con_info | `int sys_con_info(struct con_info * info)` | Console columns, rows, cursor position. |
 | 26 | exec | `int sys_exec(const char * path, const char * args)` | Load and run another ELF executable (path syntax as for open; no search path) with argument string `args` (passed as given: no wildcard expansion; words split on blanks, double quotes group). Returns a negative error only if the file cannot be opened or does not fit user RAM, before any user memory is overwritten; otherwise the new program replaces the caller and its exit returns to the monitor. |
-| 27 | key_event | `int sys_key_event(void)` | Next raw keyboard event: bit 8 = release, bits 7..0 = PS/2 set-2 scan code (E0-prefixed codes have bit 9 set); -1 if none. |
+| 27 | key_event | `int sys_key_event(void)` | Next raw keyboard event: bit 8 = release, bits 7..0 = the key's code, bit 9 set for the keys of the second group (the arrows and the block above them, the right Ctrl and Alt, the keypad's Enter and /); -1 if none. The codes are those of PS/2 scan code set 2 (0x1C is A, 0x5A Enter, 0x275 the up arrow), which is what the machine's first keyboards sent; the BIOS now makes them from the USB keyboard's key numbers, so programs written for them need no change. A key held down comes again as presses, after half a second and then twenty times a second, with one release at the end. |
 | 28 | sleep_ms | `void sys_sleep_ms(uint32_t ms)` | Delay for approximately ms milliseconds. |
 | 29 | set_audio_cb | `int sys_set_audio_cb(void * cb)` | Install a function called from the HSYNC interrupt once per video line (15.7 kHz) in supervisor mode; it takes over the AUDIO register (the buffer stream of audio_start/next/last is not serviced while a callback is installed, and audio_start fails while one is) and should write one sample per call. A write to AUDIO waits (up to 128 CPU clocks) if it arrives while the hardware counts out a pulse; the callback is entered in the stretch between two counts, so it should write the sample it worked out on the previous line as its first act and then work out the next. NULL disables. |
 | 30 | audio_start | `uint8_t * sys_audio_start(unsigned bufsize)` | Begin streaming samples to the AUDIO register, one byte per video line (15.7 kHz). The BIOS owns AUDIO_NBUF buffers of AUDIO_BUF_MAX bytes; bufsize (1..AUDIO_BUF_MAX) is how many bytes of each the program will fill and the hardware will play. Resets the stream (anything queued is dropped, the output goes to the idle level) and returns the first buffer to fill. Non-blocking. Returns NULL if bufsize is out of range or an audio callback is installed. The bytes are unsigned 8-bit samples, 128 = silence, written to AUDIO as they are (board revision 2; they were pulse-density patterns before). Playback starts at the first audio_next. The buffer is BIOS RAM below user RAM; sys_read may still write into it while the stream is open. |
@@ -516,7 +557,7 @@ TRAP #15 with the call number in D0.W. Integer args in D1..D3, pointer args in A
 | 47 | audio_rec_start | `int sys_audio_rec_start(uint8_t * buf, uint32_t size, int loop)` | Record from the audio input into the program's buffer: recording is turned on (as audio_rec(1)) and from then on the line interrupt stores one sample a video line (15.7 kHz), an unsigned byte with 128 for silence and line level for full scale, which is what the audio stream plays. The BIOS reads the AUDIO register after the line's conversion, takes the difference from its last reading and looks it up in audio_in_sample[]. loop = 0: the recording stops by itself when size bytes are stored. loop != 0: the buffer is a ring; after the last byte the next goes to the first, for as long as the recording runs, and the program must take the samples out before they are overwritten (audio_rec_count says how many have been stored in all, so the newest is at (count - 1) modulo size). The call returns when the first sample is due, one or two lines later; the reading before it, which has no reading before it to subtract, is thrown away. The handler takes about a third of the CPU while it records (irq_hsync.S has the count) and the audio output is silent. End it with audio_rec(0); the BIOS ends it when the program ends. Returns 0; E_INVAL if size is 0, a stream of audio_start is open or an audio callback is installed; E_FAULT if the buffer is not in the program's memory. A callback installed while it runs takes the line interrupt over and the recording stands still. |
 | 48 | audio_rec_count | `uint32_t sys_audio_rec_count(void)` | The number of samples audio_rec_start's recording has stored since it began (it goes on counting past size when the buffer is a ring); 0 when there has been none. The count stays readable after the recording ends, until the next one begins. |
 | 49 | video_page_mode | `int sys_video_page_mode(int page)` | The video mode (VIDEO_MODE_* as in sys_video_mode) that the picture on a page was made for, so that a program which reads a page another program left knows whether its bytes are 320 pixels of hue, saturation and luminance or 640 of luminance. Page 0 is the console's, so its answer is the mode in use. For page 1 the BIOS remembers the mode in use at the last moment a program had page 1 on show: it is noted when sys_video_set_page(1) is called and when sys_video_mode is called while page 1 is on show. The BIOS's own return to the monitor's mode and to page 0, when a program ends or faults, does not change the note, and neither do the monitor's `mode` and `page` commands; it is VIDEO_MODE_320 from start-up until a program shows page 1. A program that draws on page 1 and never shows it leaves no note. E_INVAL for a page other than 0 or 1; E_NOSYS from a BIOS older than this call, which a caller takes as VIDEO_MODE_320. |
-| 50 | mouse | `int sys_mouse(struct mouse * m)` | What the mouse has done since the program last asked, as one sum. The BIOS queues each report the mouse sends (MOUSE_QUEUE of them; it asks the mouse for MOUSE_RATE a second, one a frame, and a mouse at rest sends none); this call takes every report that is waiting and adds them up: dx and dy are counts moved, right and down positive (MOUSE_COUNTS_PER_MM counts to a millimeter of travel on the desk, the mouse's own default); wheel is notches turned, toward the user positive; buttons is MOUSE_LEFT, MOUSE_RIGHT and MOUSE_MIDDLE as they are now (1 = held down); pressed and released are the buttons that went down and that came up among the reports taken, so a click that began and ended between two calls shows in both; tick is the sys_ticks value at which the newest report taken arrived, or the present one if there was none; flags has MOUSE_WHEEL if the mouse has a wheel and MOUSE_OVERRUN if the queue was full at some point (see mouse_next). Returns the number of reports added up, 0 if the mouse has not moved; E_NODEV, with the structure zeroed, if no mouse is answering (none is plugged in, or it has not finished starting: a mouse plugged in later starts by itself, so a program may go on asking); E_FAULT for a pointer outside the program's memory. The BIOS holds no pointer position: a program adds the counts to a position of its own, scaled to the video mode. The queue is emptied when a program starts, so nothing from before it ran is seen. A program that wants the path the mouse took, and where on it each button changed, takes the reports one at a time with mouse_next. |
+| 50 | mouse | `int sys_mouse(struct mouse * m)` | What the mouse has done since the program last asked, as one sum. The BIOS queues each report of the mouse that reaches it (MOUSE_QUEUE of them; the RP2354B, which the mouse is plugged into, sends at most MOUSE_RATE a second, one a frame, and none for a mouse at rest); this call takes every report that is waiting and adds them up: dx and dy are counts moved, right and down positive (about MOUSE_COUNTS_PER_MM counts to a millimeter of travel on the desk for a mouse of 100 counts to the inch, the old standard; many mice count several times finer); wheel is notches turned, toward the user positive; buttons is MOUSE_LEFT, MOUSE_RIGHT and MOUSE_MIDDLE as they are now (1 = held down); pressed and released are the buttons that went down and that came up among the reports taken, so a click that began and ended between two calls shows in both; tick is the sys_ticks value at which the newest report taken arrived, or the present one if there was none; flags has MOUSE_WHEEL if the mouse has a wheel and MOUSE_OVERRUN if the queue was full at some point (see mouse_next). Returns the number of reports added up, 0 if the mouse has not moved; E_NODEV, with the structure zeroed, if there is no mouse (none is plugged in, or the RP2354B has not yet found it: a mouse plugged in later is found by itself, so a program may go on asking); E_FAULT for a pointer outside the program's memory. The BIOS holds no pointer position: a program adds the counts to a position of its own, scaled to the video mode. The queue is emptied when a program starts, so nothing from before it ran is seen. A program that wants the path the mouse took, and where on it each button changed, takes the reports one at a time with mouse_next. |
 | 51 | mouse_next | `int sys_mouse_next(struct mouse * m)` | The oldest report still in the mouse's queue, by itself, in the same structure as sys_mouse: dx, dy and wheel of that report, buttons as they were after it, pressed and released the buttons it changed, tick the sys_ticks value when it arrived. Returns 1 with the report, 0 if none is waiting (the structure then holds zeros and the present buttons), E_NODEV and E_FAULT as sys_mouse. Call it until it returns 0 and act on each report in turn: a drawing program gets a line through every point the mouse reported, with each press and release at its own place, even when one pass of its loop took several frames. The queue holds MOUSE_QUEUE reports, about a second of steady movement. When it is full the BIOS adds each new report into the newest entry and marks that entry MOUSE_OVERRUN in flags: the total movement and the button changes are still right and only the detail of the path within that entry is lost. sys_mouse and sys_mouse_next take from the same queue and may be mixed. |
 
 ### ABI constants
@@ -603,11 +644,11 @@ TRAP #15 with the call number in D0.W. Integer args in D1..D3, pointer args in A
 * inputs: FCLK, SYSRESET, A1..A23, AS, UDS, LDS, RW
 * outputs: CPUCLK, MA0..MA16, DTACK, BERR, VPA, RAMOE, WEU, WEL, ROMOE, ROMWE, IOCS, BUFEN, LATCH, DE, HSYNC, VSYNC, DUARTCS, AUDSTEP, BURST
 
-**CPLD2** (ATF1508AS-7JX84): I/O and shifter: video word latch and the video outputs (luminance, chroma and composite sync from a hue/saturation/luminance pixel; the 640-wide mode), interrupt controller (incl. DUART IRQ), one PS/2 receiver serving two ports (keyboard and mouse), 4-bit SD card lines (open drain, read back), GPIO bits, the audio pulse (the AUDIO register is its own counter), registers, upper SRAM address bits MA17..MA18 (CPU A18..A19 in the CPU half of each slot, the framebuffer page bits during the video fetch)
+**CPLD2** (ATF1508AS-7JX84): I/O and shifter: video word latch and the video outputs (luminance, chroma and composite sync from a hue/saturation/luminance pixel; the 640-wide mode), interrupt controller (incl. DUART IRQ), the serial receiver for the RP2354B's messages (LINKDATA), the whole pixel byte on pins for the RP2354B to capture, 4-bit SD card lines (open drain, read back), GPIO bits, the audio pulse (the AUDIO register is its own counter), registers, upper SRAM address bits MA17..MA18 (CPU A18..A19 in the CPU half of each slot, the framebuffer page bits during the video fetch)
 
-* inputs: FCLK, SYSRESET, A1..A3, A18, A19, IOCS, RW, LATCH, DE, HSYNC, VSYNC, AUDSTEP, BURST, NMIBTN, DUART_IRQ, AIN_CMP
-* bidir: D0..D15 (SRAM-side bus), AIN_RAMP (open drain), PS2_CLK, PS2_DAT, PS2B_CLK, PS2B_DAT, SD_CLK, SD_CMD, SD_DAT0..SD_DAT3
-* outputs: IPL0, IPL1, IPL2, LUMA0..LUMA3, CHROMA0..CHROMA2, CSYNC, AUDIO, LED0, LED1, MA17, MA18
+* inputs: FCLK, SYSRESET, A1..A3, A18, A19, IOCS, RW, LATCH, DE, HSYNC, VSYNC, AUDSTEP, BURST, NMIBTN, DUART_IRQ, AIN_CMP, LINK_DAT
+* bidir: D0..D15 (SRAM-side bus), AIN_RAMP (open drain), LINK_CLK (open drain: CPLD2 only pulls it low), SD_CLK, SD_CMD, SD_DAT0..SD_DAT3
+* outputs: IPL0, IPL1, IPL2, LUMA0..LUMA3, PIX4..PIX7 (bits 7..4 of the pixel register, beside LUMA0..3, which are bits 3..0: the byte the RP2354B captures; in the 640-wide mode the nibble that comes next), CHROMA0..CHROMA2, CSYNC, AUDIO, LED0, LED1, MA17, MA18
 
 2x 74AHCT245 between the CPU data bus (CPU, flash, DUART on D0..D7) and the SRAM-side data bus (SRAMs, CPLD2). Enabled only during the CPU half of each slot for RAM and IO cycles; direction from R/W.
 

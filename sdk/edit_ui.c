@@ -201,7 +201,7 @@ static void render(struct ui *u)
 
 /* ---- keyboard ----------------------------------------------------------------------------------- */
 
-/* PS/2 set 2, US layout: the BIOS's tables (fw/ps2.c) */
+/* The machine's key codes (those of PS/2 scan code set 2), US layout: the BIOS's tables (fw/keys.c) */
 static const char map_plain[128] = {
     0,0,0,0,0,0,0,0, 0,0,0,0,0,'\t','`',0, 0,0,0,0,0,'q','1',0, 0,0,'z','s','a','w','2',0,
     0,'c','x','d','e','4','3',0, 0,' ','v','f','t','r','5',0, 0,'n','b','h','g','y','6',0,

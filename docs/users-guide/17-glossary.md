@@ -47,6 +47,10 @@ Flash memory
 Frame
 :   One complete drawing of the screen by the television. There are 60 a second.
 
+HDMI
+:   The socket modern televisions and monitors use, which carries picture and sound in
+    one cable. The Griffin Jr. sends a copy of its picture and sound there.
+
 Hex
 :   Hexadecimal: counting in sixteens, with the digits 0 to 9 and a to f.
 
@@ -95,6 +99,10 @@ Register
 ROM
 :   Read-only memory. Memory that keeps its contents without power.
 
+RP2354B
+:   A microcontroller, a small computer in one chip. On the Griffin Jr. it runs the USB
+    sockets and the HDMI socket, and takes no part in the computing.
+
 Sample
 :   One number in the list of numbers that makes up a recorded sound.
 
@@ -107,6 +115,10 @@ SDK
 
 System call
 :   A request from a program to the BIOS.
+
+USB
+:   The flat socket that keyboards, mice and much else plug into. The Griffin Jr. has two
+    for a keyboard and a mouse, and takes its power through a third, smaller one.
 
 Variable
 :   In BASIC, a name that stands for a number or a piece of text.

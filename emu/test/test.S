@@ -7,6 +7,7 @@
  * RES_BASE that check.sh reads back with --dump-mem.
  */
 #include "hw.inc"
+#include "link.h"
 
 	.equ RES_BASE,     0x000800
 	.equ RES_RAMOK,    RES_BASE+0      /* .w 0x0001 when RAM pattern passed */
@@ -45,6 +46,9 @@
 	.equ RES_IVR,      RES_BASE+79     /* .b IVR before anything wrote it (0x0F) */
 	.equ RES_CUR,      RES_BASE+80     /* .w CUR:CLR after the counter stopped */
 	.equ RES_WORDRD,   RES_BASE+82     /* .w word read of SRA (0xFF in the upper byte) */
+	.equ RES_LINK,     RES_BASE+84     /* .w x3: LINKDATA read three times after LINK_CMD_STATUS (01A0 0008 0001) */
+	.equ RES_LINKST,   RES_BASE+90     /* .w INTSTAT while the first of them waited (LINKRDY set) */
+	.equ RES_LINKST2,  RES_BASE+92     /* .w INTSTAT after the third was read (LINKRDY clear) */
 	.equ GPIO_SHADOW,  0x000900        /* .w GPIO is write-only: software shadow */
 	.equ RXBUF_PTR,    0x000904        /* .l fill pointer into RES_RXBUF */
 	.equ SD_BUF,       0x001000        /* 512-byte block buffer */
@@ -57,7 +61,7 @@
 	.equ SD_OK_CMD7,   0x0010
 	.equ SD_OK_DATA,   0x0020
 
-	.equ GPIO_IDLE,    IO_GPIO_RESET   /* PS/2 released */
+	.equ GPIO_IDLE,    IO_GPIO_RESET
 	.equ ACR_CT_COUNTER_X16, 0x30      /* ACR[6:4] = 011: counter mode, X1/16 */
 	.equ ACR_CT_TIMER_X16,   0x70      /* ACR[6:4] = 111: timer mode, X1/16 */
 	.equ SRA_RXFULL_OE, SRA_FFULL_MASK+SRA_OE_MASK
@@ -101,6 +105,28 @@ _start:
 
 	/* Glue ID. */
 	move.w	IO_ID_ADDR,RES_ID
+
+	/* The link to the RP2354B: a write to LINKDATA is a command to it, and its answer
+	 * comes back a byte at a time, each waiting in LINKDATA (INTSTAT.LINKRDY set, the
+	 * link's clock held) until it is read.  This early nothing is plugged in yet, so
+	 * the STATUS message says only that the RP2354B has started: A0 08 01, the first
+	 * with its parity bit set.  Polled: INTEN.LINK is clear. */
+	move.w	#LINK_CMD_STATUS,IO_LINKDATA_ADDR
+	lea	RES_LINK,%a0
+	moveq	#2,%d2
+1:	move.l	#100000,%d0
+2:	move.w	IO_INTSTAT_ADDR,%d1
+	btst	#INTSTAT_LINKRDY_BIT,%d1
+	bne.s	3f
+	subq.l	#1,%d0
+	bne.s	2b
+	bra.s	4f				/* nothing came: the zeros say so */
+3:	cmp.w	#2,%d2
+	bne.s	5f
+	move.w	%d1,RES_LINKST
+5:	move.w	IO_LINKDATA_ADDR,(%a0)+
+	dbra	%d2,1b
+4:	move.w	IO_INTSTAT_ADDR,RES_LINKST2
 
 	/* Audio: value 0xB1 gives a pulse of 0xB2 fast clocks in every audio period
 	 * (check.sh verifies the edge timing from --audio-edge-log).  Eight writes one

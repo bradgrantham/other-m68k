@@ -1,6 +1,6 @@
 // tb_system.v -- whole-board simulation: CPLD1 + CPLD2 + 2 SRAM + 2 74AHCT245 + 2 flash
 // + behavioural 68000 bus master, with a video/frame monitor, a bus-contention checker
-// and nineteen self-checking tests.  Prints "RESULT: PASS" or "RESULT: FAIL".
+// and eighteen self-checking tests.  Prints "RESULT: PASS" or "RESULT: FAIL".
 // The parameter CPU_SLOW picks the bus master's delays (tb_m68k_bus.v); `make sim` runs
 // both values (iverilog -Ptb_system.CPU_SLOW=0).
 `timescale 1ns/1ps
@@ -179,48 +179,30 @@ module tb_duart (
 endmodule
 
 // ---------------------------------------------------------------------------------
-// A PS/2 device that obeys the rule a shared receiver relies on: it does not start while the
-// clock line is low, and if it finds the line low where it left it high before the eleventh
-// clock pulse (the host is holding it), it lets go of both lines and sends the byte again
-// from the start once the line has been high for 50 us.  send() returns when the byte has
-// gone out whole.  recv() is the other direction: eleven clock pulses for a byte from the
-// host, with the acknowledge.
-module tb_ps2_dev (inout wire clk, inout wire dat);
+// The RP2354B's end of the link (spec/board.json, "link"): two wires with pull-ups, which it
+// pulls low or lets go.  It makes the clock (20 kHz), changes the data while the clock is
+// high, and starts no frame while the clock wire is low, which is how CPLD2 makes it wait.
+// frame() sends the first `nbits` bits of an eleven-bit frame, bit 0 (the start bit) first;
+// send() a byte with good parity.  `sent` counts the whole frames that have gone out.
+module tb_rp_link (inout wire clk, inout wire dat);
     reg clk_drv = 1'b1, dat_drv = 1'b1;
     assign clk = clk_drv ? 1'bz : 1'b0;
     assign dat = dat_drv ? 1'bz : 1'b0;
-    integer sent = 0, aborts = 0;
-    reg [9:0] rx = 10'd0;
-    task send; input [7:0] b; reg [10:0] frame; integer i; reg done, ok; begin
-        frame = {1'b1, ~(^b), b, 1'b0};
-        done = 0;
-        while (!done) begin
-            ok = 0;
-            while (!ok) begin wait (clk === 1'b1); #50000; ok = (clk === 1'b1); end
-            for (i = 0; i < 11 && ok; i = i + 1) begin
-                dat_drv = frame[i];
-                #10000;
-                if (clk !== 1'b1) ok = 0;               // held by the host: give the frame up
-                else begin
-                    clk_drv = 0; #40000; clk_drv = 1; #30000;
-                end
-            end
-            dat_drv = 1;
-            if (ok) done = 1; else aborts = aborts + 1;
-        end
-        sent = sent + 1;
-    end endtask
-    task recv; integer j; begin
-        #500000;                                    // clocking starts 0.5 ms after the request
-        for (j = 0; j < 11; j = j + 1) begin
-            clk_drv = 0; #40000;
-            if (j < 10) rx[j] = dat;                // taken at the rising edge
-            clk_drv = 1; #20000;
-            if (j == 9) dat_drv = 0;                // acknowledge
-            #20000;
+    integer sent = 0;
+    task frame; input [10:0] f; input integer nbits; integer i; reg ok; begin
+        ok = 0;
+        while (!ok) begin wait (clk === 1'b1); #12500; ok = (clk === 1'b1); end
+        for (i = 0; i < nbits; i = i + 1) begin
+            dat_drv = f[i];
+            #12500; clk_drv = 0;
+            #25000; clk_drv = 1;
+            #12500;
         end
         dat_drv = 1;
+        if (nbits == 11) sent = sent + 1;
     end endtask
+    task send; input [7:0] b; begin frame({1'b1, ~(^b), b, 1'b0}, 11); end endtask
+    task send_bad_parity; input [7:0] b; begin frame({1'b1, ^b, b, 1'b0}, 11); end endtask
 endmodule
 
 // ---------------------------------------------------------------------------------
@@ -320,10 +302,10 @@ wire       csync_n;
 wire       audio;
 wire [1:0] led;
 reg        nmibtn = 1'b0;
-tri1       ps2_clk, ps2_dat;              // port A: the keyboard
-tri1       ps2b_clk, ps2b_dat;            // port B: the mouse
+tri1       link_clk, link_dat;            // the link from the RP2354B (pull-ups on the board)
+wire [3:0] pixhi;                         // bits 7..4 of CPLD2's pixel register
 // SD card lines: open drain with the board's 3.3 V pull-ups (tri1); the "card" side drives
-// each line low through sd_card_drv (1 = released), like the PS/2 lines below
+// each line low through sd_card_drv (1 = released)
 tri1       sd_dat3, sd_clk, sd_cmd, sd_dat0, sd_dat1, sd_dat2;
 reg [5:0]  sd_card_drv = 6'h3F;               // {DAT2, DAT1, DAT0, CMD, CLK, DAT3}, card side
 assign sd_dat3 = sd_card_drv[0] ? 1'bz : 1'b0;
@@ -333,11 +315,7 @@ assign sd_dat0 = sd_card_drv[3] ? 1'bz : 1'b0;
 assign sd_dat1 = sd_card_drv[4] ? 1'bz : 1'b0;
 assign sd_dat2 = sd_card_drv[5] ? 1'bz : 1'b0;
 wire [5:0] sd_lines = {sd_dat2, sd_dat1, sd_dat0, sd_cmd, sd_clk, sd_dat3};
-reg        ps2_clk_drv = 1'b1, ps2_dat_drv = 1'b1;   // tb side of the open-drain lines
-assign ps2_clk = ps2_clk_drv ? 1'bz : 1'b0;
-assign ps2_dat = ps2_dat_drv ? 1'bz : 1'b0;
-// port B has a device model that follows the protocol's rule about a held clock
-tb_ps2_dev mouse (.clk(ps2b_clk), .dat(ps2b_dat));
+tb_rp_link rp (.clk(link_clk), .dat(link_dat));
 
 // ---- audio input: the ramp and the comparator ------------------------------------------
 // CPLD2 holds AIN_RAMP low except while a conversion runs.  The model's comparator output
@@ -365,9 +343,9 @@ cpld2_io u2 (
     .fclk(fclk), .sysreset_n(sysreset_n),
     .a(a[3:1]), .iocs_n(iocs_p), .rw(rw),
     .latch(latch_p), .de(de_p), .hsync(hsync_p), .vsync(vsync_p), .audstep(audstep_p), .burst_in(burst_p),
-    .d(sram_d), .ipl_n(ipl_n), .luma(luma), .chroma(chroma), .csync_n(csync_n),
+    .d(sram_d), .ipl_n(ipl_n), .luma(luma), .pixhi(pixhi), .chroma(chroma), .csync_n(csync_n),
     .sd_dat3(sd_dat3), .sd_clk(sd_clk), .sd_cmd(sd_cmd), .sd_dat0(sd_dat0), .sd_dat1(sd_dat1), .sd_dat2(sd_dat2),
-    .ps2_clk(ps2_clk), .ps2_dat(ps2_dat), .ps2b_clk(ps2b_clk), .ps2b_dat(ps2b_dat),
+    .link_clk(link_clk), .link_dat(link_dat),
     .duart_irq_n(duart_irq_n),
     .audio(audio), .ain_cmp(ain_cmp), .ain_ramp(ain_ramp), .led(led), .nmibtn(nmibtn),
     .a18(a[18]), .a19(a[19]), .ma17(ma17), .ma18(ma18)
@@ -519,9 +497,14 @@ end
 // byte is on show in F4..F7 and its lower byte in F0..F3 of the next slot; in the 640-wide
 // mode the four nibbles take two fast clocks each from F4.  mon_mono and mon_hires are set
 // by the tests along with the GPIO register (with pix_check off across the change).
+// The PIXHI pins are bits 7..4 of the same register: the upper half of the byte on show in
+// the 320-wide mode, and in the 640-wide mode the nibble that comes next (0 with the last
+// nibble of a word).
 reg        mon_mono = 0, mon_hires = 0;
 reg [15:0] cur_word = 16'h0000;
 reg [7:0]  shown, shown_q = 8'h00;
+reg [3:0]  shown_hi;
+integer    n_pixhi = 0;                     // intervals in which PIXHI was not 0 (non-vacuity)
 reg [2:0]  ph_q = 3'd0;
 reg        q_valid = 0, on_q, w_q;
 real       t_hs_pin = 0;                    // leading edge of HSYNC at the pin
@@ -537,6 +520,13 @@ always @(posedge fclk) if (sysreset_n) begin
         2'd0:    shown = {4'd0, cur_word[7:4]};
         default: shown = {4'd0, cur_word[3:0]};
     endcase
+    if (!mon_hires) shown_hi = shown[7:4];
+    else case (u1.ph[2:1])
+        2'd2:    shown_hi = cur_word[11:8];
+        2'd3:    shown_hi = cur_word[7:4];
+        2'd0:    shown_hi = cur_word[3:0];
+        default: shown_hi = 4'd0;
+    endcase
     burst_zone = ($realtime - t_hs_pin > (NTSC_BURST_START - 1) * 8 * T_FCLK) &&
                  ($realtime - t_hs_pin < (BURST_END + 1) * 8 * T_FCLK);
     if (pix_check) begin
@@ -544,6 +534,11 @@ always @(posedge fclk) if (sysreset_n) begin
             mon_pix_err = mon_pix_err + 1;
             if (mon_pix_err < 5) $display("%0t MON: luminance %h expected %h (v=%0d h=%0d ph=%0d)", $time, luma, shown[3:0], u1.v, u1.h, u1.ph);
         end
+        if (pixhi !== shown_hi) begin
+            mon_pix_err = mon_pix_err + 1;
+            if (mon_pix_err < 5) $display("%0t MON: PIXHI %h expected %h (v=%0d h=%0d ph=%0d)", $time, pixhi, shown_hi, u1.v, u1.h, u1.ph);
+        end
+        if (pixhi !== 4'd0) n_pixhi = n_pixhi + 1;
         if (q_valid && !burst_zone) begin
             on_q = shown_q[4] & ~mon_mono & ~mon_hires;
             w_q  = (ph_q + shown_q[7:5]) >> 2;             // bit 2 of subcarrier phase + hue
@@ -703,76 +698,6 @@ function [23:0] io_addr;  input [3:0] off; begin io_addr = IO_BASE + {off, 1'b0}
 function [23:0] sw_addr;  input [3:0] off; begin sw_addr = SWITCHES_BASE + {off, 1'b0}; end endfunction
 
 // ---- peripheral stimulus tasks -------------------------------------------------------
-task ps2_send_frame; input [10:0] frame; integer i; begin   // bit 0 (start) first
-    for (i = 0; i < 11; i = i + 1) begin
-        ps2_dat_drv = frame[i];
-        #10000; ps2_clk_drv = 0;
-        #40000; ps2_clk_drv = 1;
-        #30000;
-    end
-    ps2_dat_drv = 1;
-end endtask
-
-task ps2_send; input [7:0] b; input good_parity; reg p; begin
-    p = ~(^b);                              // odd parity
-    if (!good_parity) p = ~p;
-    ps2_send_frame({1'b1, p, b, 1'b0});
-end endtask
-
-task ps2_send_partial; input integer nbits; integer i; begin   // start + some data bits, then silence
-    for (i = 0; i < nbits; i = i + 1) begin
-        ps2_dat_drv = (i == 0) ? 0 : 1;
-        #10000; ps2_clk_drv = 0;
-        #40000; ps2_clk_drv = 1;
-        #30000;
-    end
-    ps2_dat_drv = 1;
-end endtask
-
-
-// The keyboard's side of a host-to-device frame.  After the host's request (data low with
-// the clock released) it makes eleven clock pulses of 40 us low and 40 us high, takes a bit
-// from the data line at each of the first ten rising edges (eight data bits, parity, stop)
-// and pulls the data line low itself through the eleventh pulse: the acknowledge.
-reg [9:0] kbd_rx = 10'd0;
-reg       kbd_rx_done = 1'b0;
-event     kbd_rx_go;
-always @(kbd_rx_go) begin : kbd_rx_frame
-    integer j;
-    kbd_rx_done = 1'b0;
-    #500000;                                    // the keyboard starts clocking 0.5 ms after the request
-    for (j = 0; j < 11; j = j + 1) begin
-        ps2_clk_drv = 0;
-        #40000;
-        if (j < 10) kbd_rx[j] = ps2_dat;        // taken at the rising edge
-        ps2_clk_drv = 1;
-        #20000;
-        if (j == 9) ps2_dat_drv = 0;            // acknowledge, before the eleventh pulse
-        #20000;
-    end
-    ps2_dat_drv = 1;
-    kbd_rx_done = 1'b1;
-end
-
-// The BIOS's side (fw/kbd.c): clock low for 350 us, data low, clock released, then a new bit
-// about 10 us after each of the keyboard's falling edges.  GPIO bit 0 is the clock, bit 1 the
-// data, of port A (PS2SEL 0); bit 7 (PS2INH) holds port B quiet throughout.
-task host_send_ps2; input [7:0] b; reg [9:0] bits; integer j; begin
-    bits = {1'b1, ~(^b), b};
-    cpu.write_word(io_addr(IO_GPIO_OFF), 16'h0082);
-    #350000;
-    cpu.write_word(io_addr(IO_GPIO_OFF), 16'h0080);
-    cpu.write_word(io_addr(IO_GPIO_OFF), 16'h0081);
-    -> kbd_rx_go;
-    for (j = 0; j < 10; j = j + 1) begin
-        @(negedge ps2_clk);
-        #10000;
-        cpu.write_word(io_addr(IO_GPIO_OFF), bits[j] ? 16'h0083 : 16'h0081);
-    end
-    @(negedge ps2_clk);                         // the eleventh pulse
-    #10000;
-end endtask
-
 // ---- the tests -------------------------------------------------------------------
 integer i, j, k, n;
 reg [15:0] w;
@@ -1016,7 +941,8 @@ initial begin
     cpu.read_word(io_addr(IO_GPIO_OFF));    check_eq(cpu.last_data, 16'h0000, "GPIO is write-only (reads 0)");
     cpu.read_word(24'hF0000C);              check_eq(cpu.last_data, 16'h0000, "former USERIO offset reads 0 (rev 7)");
     check(sd_lines === 6'h3F, "SDIO reset value on the pins (released)");
-    check(ps2_clk === 1'b1 && ps2_dat === 1'b1 && led === 2'b00, "GPIO reset value on the pins");
+    check(link_clk === 1'b1 && link_dat === 1'b1 && led === 2'b00, "reset: LEDs off, the link's wires let go");
+    check_eq(u2.gpio, 4'h0, "GPIO resets to 0");
     cpu.write_word(io_addr(IO_INTEN_OFF), 16'hFFFF);
     cpu.read_word(io_addr(IO_INTEN_OFF));   check_eq(cpu.last_data, 16'h0000, "INTEN still reads 0 after write");
     check_eq(u2.inten, 4'hF, "INTEN written (4 bits)");
@@ -1026,20 +952,21 @@ initial begin
     aud_expect = 8'h00; aud_next = 8'h00;    // reset value: a pulse of one fast clock in every period
     aud_pulse(n);
     check_eq(n, 1, "AUDIO resets to 0 (one-clock pulses); GPIO does not reach the audio pin");
-    check_eq(u2.gpio, 8'hFF, "GPIO holds eight bits (MONO 2, HIRES 5, PS2SEL 6, PS2INH 7)");
+    check_eq(u2.gpio, 4'hF, "GPIO holds four bits (MONO 2, LED0 3, LED1 4, HIRES 5)");
     @(negedge audstep_p); #(16 * T_FCLK);
     cpu.read_word(io_addr(IO_AUDIO_OFF));   check_eq(cpu.last_data, 16'h0000, "AUDIO reads its value between counts (0 after reset)");
     cpu.read_word(io_addr(IO_AUDCTL_OFF));  check_eq(cpu.last_data, 16'h0000, "AUDCTL is write-only (reads 0)");
     cpu.read_word(io_addr(IO_GPIO_OFF));    check_eq(cpu.last_data, 16'h0000, "GPIO reads 0");
-    cpu.write_word(io_addr(IO_GPIO_OFF), 16'h0000);        // pull PS/2 lines low, LEDs off
-    #100;                                                  // (the clock drive is registered)
-    check(ps2_clk === 1'b0 && ps2_dat === 1'b0 && led === 2'b00, "PS/2 open-drain pulled low (port A: PS2SEL is 0)");
-    check(ps2b_clk === 1'b1 && ps2b_dat === 1'b1, "port B's lines are left alone");
-    cpu.read_word(io_addr(IO_INTSTAT_OFF));
-    check(cpu.last_data[INTSTAT_PS2CLK_BIT] == 0 && cpu.last_data[INTSTAT_PS2DAT_BIT] == 0, "INTSTAT shows PS/2 pins low");
-    cpu.write_word(io_addr(IO_GPIO_OFF), 16'h0003);
+    cpu.write_word(io_addr(IO_GPIO_OFF), 16'h0000);        // LEDs off
     #100;
-    check(ps2_clk === 1'b1 && ps2_dat === 1'b1, "PS/2 lines released");
+    check(led === 2'b00 && link_clk === 1'b1 && link_dat === 1'b1, "GPIO 0: LEDs off, and the link's wires are not GPIO's to pull");
+    cpu.write_word(io_addr(IO_GPIO_OFF), 16'hFFC3);        // bits 0, 1, 6, 7 (once the PS/2 drive bits) and the upper byte
+    #100;
+    check_eq(u2.gpio, 4'h0, "GPIO bits 0, 1, 6 and 7 are not stored");
+    check(led === 2'b00 && link_clk === 1'b1 && link_dat === 1'b1, "and move no pin");
+    cpu.read_word(io_addr(IO_INTSTAT_OFF));
+    check(cpu.last_data[4] == 0 && cpu.last_data[9] == 0 && cpu.last_data[10] == 0, "INTSTAT bits 4, 9 and 10 (once PS2PORT, PS2CLK, PS2DAT) read 0");
+    cpu.write_word(io_addr(IO_GPIO_OFF), 16'h0000);
     cpu.write_word(24'hF0000C, 16'h000A);                  // former USERIO: ignored
     cpu.read_word(24'hF0000C);              check_eq(cpu.last_data, 16'h0000, "former USERIO offset ignores writes");
     cpu.read_word(io_addr(IO_INTSTAT_OFF));
@@ -1087,7 +1014,7 @@ initial begin
     cpu.write_word(io_addr(IO_INTSTAT_OFF), 16'hFFFF);     // clear VBLANK/HSYNC flags
     @(frame_start);
     pix_check = 1; burst_check = 1;
-    n_colour = 0; n_grey = 0; burst_lines = 0; noburst_lines = 0;
+    n_colour = 0; n_grey = 0; n_pixhi = 0; burst_lines = 0; noburst_lines = 0;
     @(frame_start);
     pix_check = 0; burst_check = 0;
     check_eq(fr_lines, NTSC_V_TOTAL, "lines per frame");
@@ -1096,7 +1023,8 @@ initial begin
     check_eq(fr_fetch_err, 0, "no line with a wrong fetch count");
     check_eq(fr_slot_err, 0, "every line has H_TOTAL slots");
     check_eq(fr_addr_err, 0, "every fetch address correct");
-    check_eq(fr_pix_err, 0, "luminance and chroma pins match the SRAM contents on every fast clock");
+    check_eq(fr_pix_err, 0, "luminance, PIXHI and chroma pins match the SRAM contents on every fast clock");
+    check(n_pixhi > 100000, "PIXHI carried bits 7..4 of pixels that have them");
     check(n_colour > 100000 && n_grey > 100000, "pixels with and without colour were both checked");
     check_eq(burst_err, 0, "burst: 10 cycles at the right place on every line outside VSYNC, none inside");
     check_eq(burst_lines, NTSC_V_TOTAL - (NTSC_V_SYNC_END - NTSC_V_SYNC_START), "lines with a burst");
@@ -1121,19 +1049,20 @@ initial begin
 
     // ------------------------------------------------------------------ 7b
     begin_test("GPIO.HIRES: 640 pixels a line as four nibbles a slot; GPIO.MONO: no burst, no chroma");
-    cpu.write_word(io_addr(IO_GPIO_OFF), 16'h0003 | (1 << GPIO_HIRES_BIT));
+    cpu.write_word(io_addr(IO_GPIO_OFF), 1 << GPIO_HIRES_BIT);
     mon_hires = 1;
     @(frame_start);
     pix_check = 1; burst_check = 1;
-    n_colour = 0; n_grey = 0; burst_lines = 0; noburst_lines = 0;
+    n_colour = 0; n_grey = 0; n_pixhi = 0; burst_lines = 0; noburst_lines = 0;
     @(frame_start);
     pix_check = 0; burst_check = 0;
-    check_eq(fr_pix_err, 0, "640 wide: every nibble on the luminance pins, chroma pins steady in the picture");
+    check_eq(fr_pix_err, 0, "640 wide: every nibble on the luminance pins, the next one on PIXHI, chroma pins steady in the picture");
+    check(n_pixhi > 100000, "640 wide: PIXHI carried nibbles");
     check(n_colour == 0 && n_grey > 100000, "640 wide: no chroma in the picture");
     check_eq(fr_addr_err, 0, "640 wide: the fetch is the same");
     check_eq(burst_err, 0, "640 wide: the burst stays (it is MONO that removes it)");
     check(burst_lines > 250, "640 wide: lines with a burst");
-    cpu.write_word(io_addr(IO_GPIO_OFF), 16'h0003 | (1 << GPIO_MONO_BIT));
+    cpu.write_word(io_addr(IO_GPIO_OFF), 1 << GPIO_MONO_BIT);
     mon_hires = 0; mon_mono = 1;
     repeat (2) @(line_start);
     pix_check = 1; burst_check = 1;
@@ -1144,7 +1073,7 @@ initial begin
     check(n_colour == 0 && n_grey > 10000, "MONO: no chroma in the picture");
     check_eq(burst_err, 0, "MONO: no burst");
     check(burst_lines == 0 && noburst_lines >= 20, "MONO: lines without a burst were checked");
-    cpu.write_word(io_addr(IO_GPIO_OFF), 16'h0003);
+    cpu.write_word(io_addr(IO_GPIO_OFF), 16'h0000);
     mon_mono = 0;
     repeat (2) @(line_start);
     pix_check = 1; burst_check = 1; burst_lines = 0; k = mon_pix_err;
@@ -1154,92 +1083,74 @@ initial begin
     end_test;
 
     // ------------------------------------------------------------------ 8
-    begin_test("PS/2 frame -> PS2DATA/PS2RDY and IPL 2, clock held until the read");
-    cpu.write_word(io_addr(IO_INTEN_OFF), 1 << INTEN_PS2_BIT);
-    ps2_send(8'h1C, 1);
+    begin_test("the link: a byte from the RP2354B -> LINKDATA/LINKRDY and IPL 2, clock held until the read");
+    cpu.write_word(io_addr(IO_INTEN_OFF), 1 << INTEN_LINK_BIT);
+    rp.send(8'h1C);
     #1000;
-    check_eq(~ipl_n & 3'b111, IRQ_PS2_LEVEL, "IPL = PS2 level after frame");
-    check(ps2_clk === 1'b0, "CPLD2 holds the keyboard clock low while the byte waits");
+    check_eq(~ipl_n & 3'b111, IRQ_LINK_LEVEL, "IPL = link level after frame");
+    check(link_clk === 1'b0, "CPLD2 holds the link's clock low while the byte waits");
     cpu.read_word(io_addr(IO_INTSTAT_OFF));
-    check(cpu.last_data[INTSTAT_PS2RDY_BIT] == 1, "PS2RDY set");
-    check(cpu.last_data[INTSTAT_PS2ERR_BIT] == 0, "PS2ERR clear");
-    check(cpu.last_data[INTSTAT_PS2CLK_BIT] == 0, "INTSTAT shows the clock held");
+    check(cpu.last_data[INTSTAT_LINKRDY_BIT] == 1, "LINKRDY set");
+    check(cpu.last_data[INTSTAT_LINKERR_BIT] == 0, "LINKERR clear");
     #300000;                                               // longer than the receiver's watchdog
-    check(ps2_clk === 1'b0 && u2.ps2_busy == 0, "still held, and the hold is not taken for a new frame");
-    cpu.read_word(io_addr(IO_PS2DATA_OFF)); check_eq(cpu.last_data, 16'h001C, "PS2DATA (read from the shifter; the parity bit of 0x1C is 0)");
-    #200; check_eq(ipl_n, 3'b111, "IPL idle after PS2DATA read");
-    check(ps2_clk === 1'b1, "clock released by the PS2DATA read");
+    check(link_clk === 1'b0 && u2.rx_busy == 0, "still held, and the hold is not taken for a new frame");
+    // a write to LINKDATA is a command for the RP2354B, which hears it on the bus: nothing here changes
+    cpu.write_word(io_addr(IO_LINKDATA_OFF), 16'hFFFF);
+    #200;
+    check(u2.f_linkrdy == 1 && link_clk === 1'b0 && u2.rx_sh[8:1] == 8'h1C, "a write to LINKDATA does not take the waiting byte or let the clock go");
+    check(u2.gpio == 4'h0 && u2.inten == (4'd1 << INTEN_LINK_BIT) && u2.sdio == 6'h3F && led === 2'b00 && link_dat === 1'b1,
+          "and changes no register and no pin");
+    cpu.read_word(io_addr(IO_LINKDATA_OFF)); check_eq(cpu.last_data, 16'h001C, "LINKDATA (read from the shifter; the parity bit of 0x1C is 0)");
+    #200; check_eq(ipl_n, 3'b111, "IPL idle after LINKDATA read");
+    check(link_clk === 1'b1, "clock released by the LINKDATA read");
     cpu.read_word(io_addr(IO_INTSTAT_OFF));
-    check(cpu.last_data[INTSTAT_PS2RDY_BIT] == 0, "PS2RDY cleared by read");
-    // parity is the host's to check: the parity bit is PS2DATA bit 8 and PS2ERR ignores it
-    ps2_send(8'hF0, 1);                                    // four ones: the parity bit is 1
+    check(cpu.last_data[INTSTAT_LINKRDY_BIT] == 0, "LINKRDY cleared by read");
+    // parity is the host's to check: the parity bit is LINKDATA bit 8 and LINKERR ignores it
+    rp.send(8'hF0);                                    // four ones: the parity bit is 1
     #1000;
     cpu.read_word(io_addr(IO_INTSTAT_OFF));
-    check(cpu.last_data[INTSTAT_PS2RDY_BIT] == 1 && cpu.last_data[INTSTAT_PS2ERR_BIT] == 0, "good frame: PS2RDY, no PS2ERR");
-    cpu.read_word(io_addr(IO_PS2DATA_OFF)); check_eq(cpu.last_data, 16'h01F0, "PS2DATA: parity bit 1 beside 0xF0");
-    ps2_send(8'hF0, 0);                                    // bad parity
+    check(cpu.last_data[INTSTAT_LINKRDY_BIT] == 1 && cpu.last_data[INTSTAT_LINKERR_BIT] == 0, "good frame: LINKRDY, no LINKERR");
+    cpu.read_word(io_addr(IO_LINKDATA_OFF)); check_eq(cpu.last_data, 16'h01F0, "LINKDATA: parity bit 1 beside 0xF0");
+    rp.send_bad_parity(8'hF0);                                    // bad parity
     #1000;
     cpu.read_word(io_addr(IO_INTSTAT_OFF));
-    check(cpu.last_data[INTSTAT_PS2RDY_BIT] == 1 && cpu.last_data[INTSTAT_PS2ERR_BIT] == 0, "bad parity: PS2RDY and no PS2ERR (CPLD2 does not check)");
-    cpu.read_word(io_addr(IO_PS2DATA_OFF)); check_eq(cpu.last_data, 16'h00F0, "PS2DATA shows the wrong parity bit for the host to find");
-    ps2_send_frame({1'b0, 1'b0, 8'h1C, 1'b0});             // stop bit 0: a framing error
+    check(cpu.last_data[INTSTAT_LINKRDY_BIT] == 1 && cpu.last_data[INTSTAT_LINKERR_BIT] == 0, "bad parity: LINKRDY and no LINKERR (CPLD2 does not check)");
+    cpu.read_word(io_addr(IO_LINKDATA_OFF)); check_eq(cpu.last_data, 16'h00F0, "LINKDATA shows the wrong parity bit for the host to find");
+    rp.frame({1'b0, 1'b0, 8'h1C, 1'b0}, 11);             // stop bit 0: a framing error
     #1000;
     cpu.read_word(io_addr(IO_INTSTAT_OFF));
-    check(cpu.last_data[INTSTAT_PS2RDY_BIT] == 1 && cpu.last_data[INTSTAT_PS2ERR_BIT] == 1, "PS2RDY and PS2ERR when the stop bit is 0");
-    cpu.read_word(io_addr(IO_PS2DATA_OFF)); check_eq(cpu.last_data, 16'h001C, "PS2DATA of the bad frame");
-    cpu.write_word(io_addr(IO_INTSTAT_OFF), 1 << INTSTAT_PS2ERR_BIT);
+    check(cpu.last_data[INTSTAT_LINKRDY_BIT] == 1 && cpu.last_data[INTSTAT_LINKERR_BIT] == 1, "LINKRDY and LINKERR when the stop bit is 0");
+    cpu.read_word(io_addr(IO_LINKDATA_OFF)); check_eq(cpu.last_data, 16'h001C, "LINKDATA of the bad frame");
+    cpu.write_word(io_addr(IO_INTSTAT_OFF), 1 << INTSTAT_LINKERR_BIT);
     cpu.read_word(io_addr(IO_INTSTAT_OFF));
-    check(cpu.last_data[INTSTAT_PS2ERR_BIT] == 0, "PS2ERR W1C");
+    check(cpu.last_data[INTSTAT_LINKERR_BIT] == 0, "LINKERR W1C");
     // watchdog: a truncated frame followed by silence must not desynchronise the receiver
-    ps2_send_partial(3);
+    rp.frame(11'h7FE, 3);                                  // a start bit and two data bits, then silence
     #400000;                                               // > 4 HSYNC periods (~254 us)
-    check(u2.ps2_busy == 0, "receiver reset by watchdog");
-    ps2_send(8'hA7, 1);
+    check(u2.rx_busy == 0, "receiver reset by watchdog");
+    rp.send(8'hA7);
     #1000;
-    cpu.read_word(io_addr(IO_PS2DATA_OFF)); check_eq(cpu.last_data, 16'h00A7, "byte after resync (five ones: parity bit 0)");
-    #200; check(ps2_clk === 1'b1, "clock released at the end of the test");
+    cpu.read_word(io_addr(IO_LINKDATA_OFF)); check_eq(cpu.last_data, 16'h00A7, "byte after resync (five ones: parity bit 0)");
+    #200; check(link_clk === 1'b1, "clock released after the read");
+    cpu.write_word(io_addr(IO_LINKDATA_OFF), 16'h0020);    // and with nothing waiting: still nothing
+    #200; check(u2.f_linkrdy == 0 && u2.rx_busy == 0 && link_clk === 1'b1, "a write to LINKDATA with nothing waiting starts nothing");
+    // flow control: two bytes one after the other; the second waits for the read of the first
+    k = rp.sent;
+    fork
+        begin rp.send(8'h55); rp.send(8'h33); end
+        begin
+            wait (u2.f_linkrdy); #300000;
+            check(rp.sent == k + 1 && u2.rx_busy == 0 && link_clk === 1'b0, "the second byte waits while the first is unread");
+            cpu.read_word(io_addr(IO_LINKDATA_OFF)); check_eq(cpu.last_data, 16'h0155, "the first byte whole (four ones: parity bit 1)");
+            wait (!u2.f_linkrdy); wait (u2.f_linkrdy); #2000;
+            cpu.read_word(io_addr(IO_INTSTAT_OFF));
+            check(cpu.last_data[INTSTAT_LINKRDY_BIT] == 1 && cpu.last_data[INTSTAT_LINKERR_BIT] == 0, "then the second arrives");
+            cpu.read_word(io_addr(IO_LINKDATA_OFF)); check_eq(cpu.last_data, 16'h0133, "the second byte whole");
+        end
+    join
+    check_eq(rp.sent, k + 2, "both went out once each");
+    #200; check(link_clk === 1'b1, "clock released at the end of the test");
     cpu.write_word(io_addr(IO_INTEN_OFF), 0);
-    end_test;
-
-    // ------------------------------------------------------------------ 8b
-    begin_test("host to keyboard: a byte bit-banged through GPIO, and what the receiver makes of it");
-    // the request alone (clock low for more than four lines) must leave the receiver idle
-    cpu.write_word(io_addr(IO_GPIO_OFF), 16'h0082);
-    #350000;
-    check(u2.ps2_busy == 0 && u2.f_ps2rdy == 0, "the host's clock-low request starts no frame");
-    cpu.write_word(io_addr(IO_GPIO_OFF), 16'h0003);
-    #100000;
-    for (n = 0; n < 2; n = n + 1) begin
-        w = n ? 16'h0000 : 16'h00ED;                           // set LEDs, then its data byte
-        host_send_ps2(w[7:0]);
-        check(ps2_dat === 1'b0, "the keyboard's acknowledge bit is on the data line");
-        check(ps2b_clk === 1'b0, "port B was held quiet throughout");
-        cpu.write_word(io_addr(IO_GPIO_OFF), 16'h0003);
-        wait (kbd_rx_done);
-        #2000;
-        check_eq(kbd_rx[7:0], w[7:0], "the keyboard received the byte");
-        check(kbd_rx[8] == ~(^w[7:0]) && kbd_rx[9] == 1'b1, "with odd parity and a stop bit");
-        // CPLD2's receiver took the frame for one from the keyboard
-        check(ps2_dat === 1'b1, "data line released after the frame");
-        check(ps2_clk === 1'b0, "CPLD2 holds the clock: its receiver counted eleven edges");
-        cpu.read_word(io_addr(IO_INTSTAT_OFF));
-        check(cpu.last_data[INTSTAT_PS2RDY_BIT] == 1 && cpu.last_data[INTSTAT_PS2ERR_BIT] == 1,
-              "PS2RDY and PS2ERR are set (the acknowledge sits where a stop bit would)");
-        cpu.read_word(io_addr(IO_PS2DATA_OFF));                // the BIOS throws this byte away
-        cpu.write_word(io_addr(IO_INTSTAT_OFF), 1 << INTSTAT_PS2ERR_BIT);
-        #200;
-        check(ps2_clk === 1'b1, "reading PS2DATA lets the clock go");
-        cpu.read_word(io_addr(IO_INTSTAT_OFF));
-        check(cpu.last_data[INTSTAT_PS2RDY_BIT] == 0 && cpu.last_data[INTSTAT_PS2ERR_BIT] == 0, "flags clear");
-        // and the keyboard's reply arrives as any byte does
-        #100000;
-        ps2_send(8'hFA, 1);
-        #1000;
-        cpu.read_word(io_addr(IO_INTSTAT_OFF));
-        check(cpu.last_data[INTSTAT_PS2RDY_BIT] == 1 && cpu.last_data[INTSTAT_PS2ERR_BIT] == 0, "the keyboard's 0xFA is received");
-        cpu.read_word(io_addr(IO_PS2DATA_OFF)); check_eq(cpu.last_data, 16'h01FA, "PS2DATA = 0xFA with its parity bit");
-        #100000;
-    end
     end_test;
 
     // ------------------------------------------------------------------ 9
@@ -1278,102 +1189,6 @@ initial begin
     $display("     DUART selects in a row: %0.1f ns apart at the least (AS itself was high for about %0.1f ns)",
              duart.min_cswh, 1.5 * 2 * T_FCLK - (CPU_SLOW ? 50.0 : 30.0) + 3.0);
     cpu.read_word(24'h001000);  check(cpu.last_status == 0, "RAM answers after them");
-    end_test;
-
-    // ------------------------------------------------------------------ 9b
-    begin_test("two PS/2 ports, one receiver: who is heard, who waits, sending to either");
-    cpu.write_word(io_addr(IO_GPIO_OFF), 16'h0003);
-    cpu.read_word(io_addr(IO_INTSTAT_OFF));
-    check(cpu.last_data[INTSTAT_PS2PORT_BIT] == 1 && cpu.last_data[INTSTAT_PS2RDY_BIT] == 0, "idle: the receiver rests on port B");
-    // a byte from port B
-    mouse.send(8'h08);
-    #1000;
-    check(ps2_clk === 1'b0 && ps2b_clk === 1'b0, "both clocks held while the byte waits");
-    cpu.read_word(io_addr(IO_INTSTAT_OFF));
-    check(cpu.last_data[INTSTAT_PS2RDY_BIT] == 1 && cpu.last_data[INTSTAT_PS2PORT_BIT] == 1 && cpu.last_data[INTSTAT_PS2ERR_BIT] == 0, "PS2RDY with PS2PORT = 1");
-    cpu.read_word(io_addr(IO_PS2DATA_OFF)); check_eq(cpu.last_data, 16'h0008, "the byte from port B (one 1 bit: parity bit 0)");
-    #200; check(ps2_clk === 1'b1 && ps2b_clk === 1'b1, "both clocks let go by the read");
-    // a byte from port A is marked as such
-    #100000; ps2_send(8'h1C, 1); #1000;
-    cpu.read_word(io_addr(IO_INTSTAT_OFF));
-    check(cpu.last_data[INTSTAT_PS2RDY_BIT] == 1 && cpu.last_data[INTSTAT_PS2PORT_BIT] == 0, "PS2RDY with PS2PORT = 0 for port A");
-    cpu.read_word(io_addr(IO_PS2DATA_OFF)); check_eq(cpu.last_data, 16'h001C, "the byte from port A");
-    // both at once: B starts 200 us into A's frame.  A is heard; B is stopped by the hold
-    // that follows A's byte, before its own eleventh clock, and sends again.
-    #200000; k = mouse.aborts;
-    fork
-        ps2_send(8'h2A, 1);
-        begin #200000; mouse.send(8'h55); end
-        begin
-            wait (u2.f_ps2rdy); #2000;
-            cpu.read_word(io_addr(IO_INTSTAT_OFF));
-            check(cpu.last_data[INTSTAT_PS2PORT_BIT] == 0, "collision: port A, which started first, is heard");
-            #300000;                                       // the BIOS takes its time
-            cpu.read_word(io_addr(IO_PS2DATA_OFF)); check_eq(cpu.last_data, 16'h002A, "A's byte whole (three 1 bits: parity bit 0)");
-            wait (!u2.f_ps2rdy); wait (u2.f_ps2rdy); #2000;
-            cpu.read_word(io_addr(IO_INTSTAT_OFF));
-            check(cpu.last_data[INTSTAT_PS2PORT_BIT] == 1 && cpu.last_data[INTSTAT_PS2ERR_BIT] == 0, "then port B's, sent again");
-            cpu.read_word(io_addr(IO_PS2DATA_OFF)); check_eq(cpu.last_data, 16'h0155, "B's byte whole");
-        end
-    join
-    check(mouse.aborts == k + 1, "port B gave its first try up when the clock was held");
-    // the other way round: A starts 200 us into B's frame
-    #200000;
-    fork
-        mouse.send(8'h33);
-        begin #200000; ps2_send(8'h1C, 1); end
-        begin
-            wait (u2.f_ps2rdy); #2000;
-            cpu.read_word(io_addr(IO_INTSTAT_OFF));
-            check(cpu.last_data[INTSTAT_PS2PORT_BIT] == 1, "collision: port B first this time");
-            cpu.read_word(io_addr(IO_PS2DATA_OFF)); check_eq(cpu.last_data, 16'h0133, "B's byte whole");
-        end
-    join
-    #400000;                                               // (the tb's port A sender does not retry)
-    check(u2.ps2_busy == 0 && u2.f_ps2rdy == 0, "the receiver is idle again after A's unheard frame");
-    // PS2INH keeps the other port quiet; PS2SEL chooses whose lines the host drives and sees
-    cpu.write_word(io_addr(IO_GPIO_OFF), 16'h0083);        // port A selected, port B held
-    #200; check(ps2b_clk === 1'b0 && ps2_clk === 1'b1, "PS2INH holds the unselected port's clock (B)");
-    fork
-        mouse.send(8'h66);                                 // waits for its clock
-        begin #300000; check(mouse.sent == 3, "port B does not send while held"); cpu.write_word(io_addr(IO_GPIO_OFF), 16'h0003); end
-    join
-    #1000; cpu.read_word(io_addr(IO_INTSTAT_OFF));
-    check(cpu.last_data[INTSTAT_PS2RDY_BIT] == 1 && cpu.last_data[INTSTAT_PS2PORT_BIT] == 1, "and sends when let go");
-    cpu.read_word(io_addr(IO_PS2DATA_OFF)); check_eq(cpu.last_data, 16'h0166, "that byte");
-    cpu.write_word(io_addr(IO_GPIO_OFF), 16'h00C3);        // port B selected, port A held
-    #200; check(ps2_clk === 1'b0 && ps2b_clk === 1'b1, "PS2SEL swaps them: A's clock held");
-    cpu.read_word(io_addr(IO_INTSTAT_OFF));
-    check(cpu.last_data[INTSTAT_PS2CLK_BIT] == 1 && cpu.last_data[INTSTAT_PS2DAT_BIT] == 1, "INTSTAT shows the selected port's lines (B, high)");
-    cpu.write_word(io_addr(IO_GPIO_OFF), 16'h00C0);        // selected port's clock and data low
-    #200; check(ps2b_clk === 1'b0 && ps2b_dat === 1'b0 && ps2_dat === 1'b1, "the drive bits act on port B only");
-    cpu.read_word(io_addr(IO_INTSTAT_OFF));
-    check(cpu.last_data[INTSTAT_PS2CLK_BIT] == 0 && cpu.last_data[INTSTAT_PS2DAT_BIT] == 0, "and INTSTAT shows them low");
-    // a byte from the host to port B, port A held throughout: the receiver hears none of it
-    #350000;
-    cpu.write_word(io_addr(IO_GPIO_OFF), 16'h00C1);        // release the clock, data low: the request
-    w = {6'd0, 1'b1, ~(^8'hF4), 8'hF4};                    // stop, parity, 0xF4 (enable reporting)
-    fork
-        mouse.recv;
-        begin
-            for (k = 0; k < 10; k = k + 1) begin
-                @(negedge ps2b_clk); #10000;
-                cpu.write_word(io_addr(IO_GPIO_OFF), w[k] ? 16'h00C3 : 16'h00C1);
-            end
-            @(negedge ps2b_clk); #10000;
-            check(ps2b_dat === 1'b0, "port B's device acknowledges");
-        end
-    join
-    check_eq(mouse.rx, w[9:0], "port B's device received 0xF4 with parity and stop");
-    cpu.read_word(io_addr(IO_INTSTAT_OFF));
-    check(cpu.last_data[INTSTAT_PS2RDY_BIT] == 0, "the receiver did not take that frame for a byte (it was turned to the held port)");
-    check(u2.ps2_busy == 0, "and is idle");
-    cpu.write_word(io_addr(IO_GPIO_OFF), 16'h0003);        // back to rest
-    #100000;
-    mouse.send(8'hFA); #1000;
-    cpu.read_word(io_addr(IO_INTSTAT_OFF));
-    check(cpu.last_data[INTSTAT_PS2RDY_BIT] == 1 && cpu.last_data[INTSTAT_PS2PORT_BIT] == 1, "port B's reply is received");
-    cpu.read_word(io_addr(IO_PS2DATA_OFF)); check_eq(cpu.last_data, 16'h01FA, "0xFA");
     end_test;
 
     // ------------------------------------------------------------------ 10

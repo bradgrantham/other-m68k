@@ -72,19 +72,37 @@ a press.
 Use `joytest` from chapter 4 to check a controller, and `JOY` and `PADDLE` from chapter 7
 to use one in a program.
 
-## The mouse port {ix="mouse; mouse port; PS/2!mouse"}
+## The keyboard and the mouse {ix="keyboard!sockets; mouse; mouse!sockets; USB; USB!keyboard and mouse"}
 
-The second PS/2 socket takes a mouse with the round six-pin plug. The Griffin Jr. looks
-for one about a second after it starts, and the last line of `info` says what it found:
-`with a wheel`, `no wheel`, or `none`. A mouse plugged in later is found too, though the
-caution in chapter 1 about plugging PS/2 devices in with the power on still holds.
+The two USB sockets on the front edge are for a keyboard and a mouse. They are alike, so
+either device goes in either socket. Both can be plugged in and pulled out with the power
+on: the Griffin Jr. notices within a second or so, and the last two lines of `info` say
+what it has found. The `Keyboard` line reads `USB` or `none`, and the `Mouse` line reads
+`with a wheel`, `no wheel` or `none`.
 
-A mouse with a plain PS/2 plug works. So do many USB mice that were sold with a small
-green adapter from USB to PS/2, because those mice were built to speak both ways. A USB
-mouse that came without one usually speaks USB only, and an adapter will not help it.
+The sockets are for these two things only. A memory stick or a printer plugged into one
+does nothing, and the machine's own storage is still drive C: and the SD card. Plain wired
+keyboards and mice are the ones to use. A keyboard with USB sockets of its own, or a
+wireless one that comes with a small receiver, may not be recognized.
 
 The mouse does nothing at the prompt or in the editor. Programs read it: `paint`
 (chapter 6) draws with it, and `mousetest` from chapter 4 shows what it sends.
+
+::: curious
+[]{.ix t="RP2354B; keyboard!how it is read"}**How a key gets from your finger to the 68000**
+
+A USB keyboard is a small computer, and talking to it takes a good deal of program. The
+68000 does not do that work. The sockets belong to the RP2354B, the chip that chapter 1
+introduced, and it boils everything down to short messages: two bytes to say that a key
+has gone down or come up, and four to say how far the mouse has moved and which of its
+buttons are held.
+
+Each byte travels down a pair of wires to CPLD 2, which interrupts the 68000, and the
+BIOS reads it from a register and puts the message together. From there on nothing knows
+that the keyboard is a USB one. The BIOS turns the key into a letter, makes the repeats
+when you hold a key down, and remembers whether Caps Lock is on. It tells the RP2354B to
+light the keyboard's Caps Lock light, which is the one thing that goes back the other way.
+:::
 
 ## The serial ports {ix="serial ports; FTDI cable; baud; serial ports!settings"}
 
@@ -140,6 +158,9 @@ serial port to itself, and such a program has to set the port up before using it
 
 ## Video and audio {ix="video; composite video; NTSC; video!how the signal is made"}
 
+The Griffin Jr. has two sockets for a screen, and they show the same picture. You can use
+either, or both at once.
+
 The yellow VIDEO socket carries the picture as composite video, the signal that the
 yellow input of a television expects, and it follows the NTSC standard. The audio socket
 is described in chapter 9.
@@ -150,6 +171,23 @@ which is why fine detail on a composite picture shows fringes of false color.
 
 If the fringes bother you and the colors do not matter for what you are doing,
 `mode 320 mono` from chapter 3 switches the color off, and the fringes go with it.
+
+### The HDMI socket {ix="HDMI; video!HDMI; 80 columns!on HDMI"}
+
+The HDMI socket is for a modern television or monitor. It carries the picture and the
+sound in one cable, as a picture 640 pixels across and 480 down, which is a size every
+such screen is built to accept. The Griffin Jr.'s picture has 240 lines, so each one is sent twice.
+
+What you see is a copy. The RP2354B watches every pixel on its way to the VIDEO socket,
+keeps the last whole frame, and sends that. The copy is exact, where a composite picture
+never is: there are no fringes of false color, and each of the 640 pixels of `mode 640`
+gets a place of its own, so 80 columns are as sharp as the screen can make them.
+
+The price is time. The copy is one or two frames behind, a thirtieth of a second at most,
+before the screen adds any delay of its own, and many modern televisions add more. The
+VIDEO socket has no such wait: a pixel written to memory is on a composite screen the next
+time the beam passes it. For typing and for most programs you will not notice. For a fast
+game with a joystick, composite is the socket to use.
 
 ### A monochrome monitor for 80 columns {ix="monochrome monitor; monitor!monochrome; 80 columns!choosing a screen for"}
 
@@ -186,11 +224,22 @@ and so on down.
 
 ## Power {ix="power; USB-C; fuses"}
 
-The USB-C socket takes in 5 volts and nothing else. It does not carry data, so plugging
-the Griffin Jr. into a computer powers it but does not connect the two.
+The USB-C socket takes in 5 volts. Plugging the Griffin Jr. into a computer powers it, but
+the two do not see each other's files or keys. The serial ports are the way to connect
+them.
 
 The board draws up to about 1 amp. A fuse that resets itself protects the board and your
 power supply if something goes wrong, and a small supervisor chip holds the processor in
 reset until the voltage is high enough to run on. If the red light is on but the machine
 keeps restarting, the supply or the cable is too weak. Try a shorter cable or a stronger
 supply.
+
+::: curious
+[]{.ix t="RP2354B!its own program; USB-C!data wires"}**What the other wires of the power socket are for**
+
+A USB-C socket has wires for data beside the ones for power, and on the Griffin Jr. they
+go to the RP2354B alone. That chip runs a program of its own, kept inside it, and those
+wires are how a new copy of the program is put in from another computer. The 68000's
+software, the BIOS and drive C:, does not travel that way. It lives in the ROM chips, and
+the appendix on updating the BIOS covers it.
+:::

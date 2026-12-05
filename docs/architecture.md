@@ -14,7 +14,7 @@ this file explains the mechanism. If the two disagree, fix the spec and regenera
    |  /2 -> CPUCLK (14.318 MHz)         | LATCH  |  (ATF1508AS)                |
    |  decode, overlay, DTACK/BERR/VPA   |------->|  video word latch -> LUMA0..3, CHROMA0..2, CSYNC --> resistors --> composite
    |  SRAM addr mux + video counter     | DE,HS, |  interrupt ctrl -> IPL0..2  |
-   |  H/V timing -> HSYNC,VSYNC, and    |  VS,   |  PS/2 rx (2 ports), DUART   |
+   |  H/V timing -> HSYNC,VSYNC, and    |  VS,   |  link rx (RP2354B), DUART   |
    |  AUDSTEP, BURST for CPLD2          |AUDSTEP,|  IRQ -> IPL                 |
    |  soft switches (page)              | BURST  |  SD / GPIO / LED / audio    |
    |  DUARTCS                           |        |  MA17..18 <- A18..19 / FB   |
@@ -276,45 +276,42 @@ CPLD2 latches D at E0 when IOCS low & R/W low. INTEN, GPIO and AUDCTL are write-
 read as 0; AUDIO reads back, for the audio input): every readable bit is a product term and a fan-in on the data-bus LAB, and the
 fitter budget (section 7) does not allow them. SDIO reads back the six card lines (rev 7).
 
-* **Interrupt controller**: flags VBLANK (edge of VSYNC), HSYNC (edge of HSYNC), PS2RDY,
+* **Interrupt controller**: flags VBLANK (edge of VSYNC), HSYNC (edge of HSYNC), LINKRDY,
   and the live DUART IRQ pin; enables in INTEN. IPL2..0 encodes the highest enabled pending
-  level (1 VBLANK, 2 PS2, 3 DUART, 4 HSYNC); NMIBTN pressed forces level 7. VPA is asserted by CPLD1 on
+  level (1 VBLANK, 2 LINK, 3 DUART, 4 HSYNC); NMIBTN pressed forces level 7. VPA is asserted by CPLD1 on
   IACK so all vectors are autovectors (24 + level).
-* **PS/2 receiver**: PS2_CLK synchronised to FCLK, falling-edge detect, 11-bit frame shift
-  (start 0, 8 data LSB first, odd parity, stop 1). On the 11th bit: PS2RDY <- 1, PS2ERR <-
-  stop bit not 1, and **CPLD2 holds the keyboard's clock low until PS2DATA is read**.
-  **Parity is the host's to check** (glue revision 3 on; Brad, 2026-11-27): PS2DATA shows
-  the frame's parity bit in bit 8 beside the byte, a good frame has an odd number of ones
-  in bits 8..0, and the BIOS's level-2 handler drops and counts a frame that has not.
-  There is no holding register: PS2DATA reads the shifter, which cannot move while the
-  clock is held. Holding the clock is the protocol's own way of making a keyboard wait, so
-  a byte that is not read at once waits in the keyboard instead of being overwritten
-  (whether every keyboard accepts a hold that begins inside the stop bit is to be tried:
-  `docs/rev2-plan.md`, "Room in CPLD2"). The frame aborts if no PS/2 clock edge for 3 HSYNC
-  periods (~190 us) so a glitch cannot desynchronise it permanently.
-* **Two PS/2 ports, one receiver** (port A the keyboard, port B the mouse). Whichever port's
-  clock falls first is the one received; INTSTAT.PS2PORT says which port a waiting byte
-  came from. While a byte waits both clocks are held, so a device on the other port that
-  began a frame meanwhile is stopped before its eleventh clock and, by the protocol's rule,
-  sends the byte again. For the host's side GPIO.PS2SEL chooses the port that GPIO.PS2CLK
-  and PS2DAT drive and that INTSTAT.PS2CLK and PS2DAT show, and GPIO.PS2INH holds the other
-  port's clock low. The BIOS starts a mouse on port B and queues its reports for
-  `sys_mouse` and `sys_mouse_next` (`fw/mouse.c`).
-* **PS/2, host to keyboard**: there is no transmitter. Software drives the two open-drain
-  lines through GPIO.PS2CLK/PS2DAT (with PS2SEL choosing the port and PS2INH keeping the
-  other one quiet) and watches them in INTSTAT: clock low for at least
-  100 us, data low, clock released; the keyboard then makes eleven clock pulses, the host
-  changes the data line after each of the first ten falling edges (eight bits, odd parity,
-  stop), and the keyboard pulls data low on the eleventh to acknowledge. **The BIOS needs
-  this**: a keyboard sends 0xAA when its self-test passes, and the keyboard this board was
-  built around repeats it, and sends no keys, until the host has sent it something. The
-  BIOS answers with the set-LEDs command and its data byte (0xED, 0x00), as the Griffin
-  firmware does (`fw/kbd.c`). The receiver cannot tell such a frame from the keyboard's
-  own: it shifts the bits in one late, and at the eleventh edge it sees the acknowledge
-  where a stop bit belongs, sets PS2RDY and PS2ERR and holds the clock. The sender
-  therefore masks the PS/2 interrupt for the frame, then reads PS2DATA and clears PS2ERR,
-  which releases the clock; the keyboard's reply (0xFA) follows as an ordinary byte. The
-  whole-board testbench runs this sequence against CPLD2.
+* **The link's receiver** (glue revision 5, 2026-12-05; `spec/board.json`, `link`): the
+  keyboard and the mouse are USB devices on an RP2354B, which sends the 68000 messages of
+  the board's own a byte at a time on two wires, LINK_CLK and LINK_DAT, each pulled up to
+  3.3 V. A byte is the eleven-bit frame a PS/2 device sends, which is what this receiver
+  was built for on the earlier boards: LINK_CLK synchronised to FCLK, falling-edge detect,
+  an 11-bit frame shift (start 0, 8 data LSB first, odd parity, stop 1). On the 11th bit:
+  LINKRDY <- 1, LINKERR <- stop bit not 1, and **CPLD2 holds LINK_CLK low until LINKDATA is
+  read**. The RP2354B makes the clock (20 kHz) and starts no frame while the wire is low,
+  so a byte that is not read at once waits in the RP2354B instead of being overwritten.
+  There is no holding register: LINKDATA reads the shifter, which cannot move while the
+  clock is held. **Parity is the host's to check** (glue revision 3 on; Brad, 2026-11-27):
+  LINKDATA shows the frame's parity bit in bit 8 beside the byte, a good frame has an odd
+  number of ones in bits 8..0, and the BIOS's level-2 handler drops and counts a byte that
+  has not, with the message it belonged to. The frame aborts if no clock edge comes for 3
+  HSYNC periods (~190 us) so a glitch cannot desynchronise it permanently. The messages
+  (KEY, MOUSE, STATUS; a first byte with bit 7 set) are the BIOS's business (`fw/link.c`)
+  and are described in the programmer's guide, 2.9.
+* **To the RP2354B there is no wire.** A write to LINKDATA stores nothing in CPLD2. The
+  RP2354B listens to writes in the I/O region on the SRAM side of the transceivers (D0 to
+  D7, A1 to A3, IOCS, R/W, never driving them) and takes a write there as a command; the
+  same listening gives it the video mode (GPIO), the sound (AUDIO) and the recording bit
+  (AUDCTL), and it takes the reset line because a reset clears GPIO without a write. The
+  whole-board testbench has a model of the RP2354B's sender and checks that a LINKDATA
+  write changes no register and no pin. Glue revisions 2 to 4 had PS/2 sockets on this
+  receiver, revision 4 two of them with a port flag and four GPIO bits to drive their
+  lines; those are gone, and with them the bit-banged sending to a keyboard (the record
+  is in this file's history; rev C3 still works that way, on its branch).
+* **The pixel byte on pins.** LUMA0..3 are bits 3..0 of the pixel register and PIX4..7
+  (new in glue revision 5) bits 7..4, so that the RP2354B can capture the byte CPLD2 shows,
+  at the CPU clock with HSYNC and VSYNC, and send the picture over HDMI. In the 640-wide
+  mode PIX4..7 carry the nibble that comes next, and 0 beside the last nibble of a word.
+  Not tried on anything but the testbench: `docs/rp2350-proposal.md`.
 * **Serial**: not in the CPLDs. A 68681 DUART on the CPU bus provides channel A (FTDI
   header J2, 38400 8N1, the top of the chip's fixed baud table) and channel B (a second FTDI
   header, J11, since board rev C2). Its input port carries the Atari joystick switches (IP0..IP4)
@@ -371,7 +368,7 @@ fitter budget (section 7) does not allow them. SDIO reads back the six card line
 Open-drain supervisor (plus pushbutton) -> SYSRESET, held >= 150 ms at power-up. Diodes
 from SYSRESET to the 68000's RESET and HALT (both pulled up separately, so the RESET
 instruction cannot pull HALT). SYSRESET is also the asynchronous reset of both CPLDs
-(overlay set, PAGE 0, INTEN 0, GPIO released/idle with colour on and the 320-wide mode, SDIO 0x3F = all six card lines released).
+(overlay set, PAGE 0, INTEN 0, GPIO 0: LEDs off, colour on and the 320-wide mode, SDIO 0x3F = all six card lines released).
 CPUCLK is the exception: the divider that makes it is not reset and runs from power-on, because
 the 68000 must be clocked while RESET and HALT are low.
 
@@ -382,11 +379,14 @@ Measured with the Atmel fitter (hdl/README.md has the full ladder):
 * CPLD1: 27 inputs (A1..A23, AS, UDS, LDS, RW) + 35 outputs (AUDSTEP and BURST the newest)
   on all 60 regular I/O and both input-only pins, plus FCLK on GCLK1 and SYSRESET on GCLR.
   No pin of any kind is spare. 115 of 128 macrocells.
-* CPLD2: 15 inputs, 26 bidirectional (D0..D15, two PS/2 ports, six SD lines), 16 outputs
-  (LUMA0..3, CHROMA0..2, CSYNC, IPL0..2, AUDIO, two LEDs, MA17, MA18) = 57, and the audio
-  input's AIN_CMP and AIN_RAMP make 59; two I/O spare. 125 of 128 macrocells. What made room for the video and the second PS/2 port:
-  the PS/2 holding register (the keyboard's clock is held instead), the parity check (the
-  host does it), and the audio step counter (CPLD1 times the audio and the burst). It was
+* CPLD2: 16 inputs (LINK_DAT and the audio input's AIN_CMP among them), 24 bidirectional
+  (D0..D15, six SD lines, LINK_CLK, AIN_RAMP) and 20 outputs (LUMA0..3, PIX4..7,
+  CHROMA0..2, CSYNC, IPL0..2, AUDIO, two LEDs, MA17, MA18) = 60, every regular I/O pin,
+  with FCLK, SYSRESET and A19 on three of the four dedicated pins: no I/O pin is spare.
+  125 of 128 macrocells (80 flip-flops), the same count as with two PS/2 ports, which had
+  86 flip-flops and three times the foldbacks (27 against 9). What made room for the video in the first place:
+  no holding register in the receiver (the sender's clock is held instead), no parity check (the
+  host does it), and no audio step counter (CPLD1 times the audio and the burst). It was
   126, and full, until the audio became a pulse (2026-11-28), which gave five cells back.
   Earlier: 107 at spec rev 4, 119 with the PDM audio shifter (rev 5) and 123 with the six
   open-drain SD lines (rev 7).

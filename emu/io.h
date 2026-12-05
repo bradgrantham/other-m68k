@@ -15,7 +15,7 @@ uint16_t io_peek16(uint32_t offset);       /* no side effects */
 /* Soft switch write at SWITCHES_BASE + offset (0,2,4,6). */
 void io_switch_write(uint32_t offset);
 
-/* Interrupt flag sources (set by video, ps2). */
+/* Interrupt flag sources (set by video, the link). */
 void io_set_flag(uint16_t mask);           /* INTSTAT flag bits */
 int  io_flag_set(uint16_t mask);
 void io_set_nmi(int held);                 /* NMI button level */
@@ -26,9 +26,8 @@ void io_update_ipl(void);
 int  io_current_ipl(void);
 
 /* Peripheral deliveries. */
-void io_ps2_deliver(int port, uint16_t data9, int frame_error);   /* from port 0 (A) or 1 (B): byte and parity bit; frame_error = stop bit not 1 */
-int  io_ps2_ready(void);                   /* PS2RDY still set (byte unread) */
-int  io_ps2_receiver_hears(int port);      /* would CPLD2's receiver follow a frame the host sends to this port now? */
+void io_link_deliver(uint16_t data9, int frame_error);   /* a frame from the RP2354B: byte and parity bit; frame_error = stop bit not 1 */
+int  io_link_ready(void);                  /* LINKRDY still set: the byte is unread and CPLD2 holds the link's clock */
 
 /* Current GPIO output register (LEDs for the window title, etc.).  The
  * register is write-only for the CPU; this is the emulator's view of the pins. */

@@ -7,20 +7,25 @@ PCB with `gen_pcb.py` (KiCad's `pcbnew` Python module), placed from `placement.j
 autorouted with freerouting and checked with DRC. Everything is Python 3 standard library
 plus `pcbnew`.
 
-**State (2026-11-29): the schematic is board revision 2, the board is still rev C3.**
+**State (2026-12-05): the schematic is board revision 2 without its RP2354B, the board is still rev C3.**
 `board.py` describes revision 2's circuit as far as it is decided: the 28.636 MHz oscillator
 and the 68HC000, composite video from eight CPLD2 pins and a resistor network (no AD724, no
-S-video jack), the audio output's divider, the second PS/2 port, and the audio input (jack
+S-video jack), the audio output's divider, and the audio input (jack
 J14, nine passive parts and the comparator U15, a TLV3201). It takes every value of the video network, the
 audio output's filter and the audio input from `spec/board.json`. `make sch-board` builds
-it: 9 pages, ERC clean, the netlist equal to the description. Nothing after the schematic
+it: 9 pages, ERC clean, the netlist equal to the description (206 nets). **The RP2354B
+decided on 2026-12-04 is not drawn**: the PS/2 sockets J3 and J13 are out, CPLD2's two link
+pins end at their pull-ups to 3.3 V, its four new pixel pins (PIX4..7 on 75, 76, 79, 81) are
+open, and the chip, its four buffers, the HDMI socket, the two USB-A sockets, their power
+switches and the 16-pin USB-C socket are still to come (`docs/rp2350-proposal.md`, "What is
+to be built"). Nothing after the schematic
 has been done for revision 2. `placement.json`, `release/`, `ORDER.md` and
 `parts-to-gather.csv` are rev C3's, and so are the sections below from "Assembly package"
 on, except where they say otherwise; `make board` and `make route` would place and route
 revision 2's parts on rev C3's plan, which is not a board anyone should order. Connectors
 that `docs/rev2-plan.md` leaves open (the JTAG header J7, the analyzer header J9, the
 serial headers J2 and J11) are drawn as rev C3 had them, and the footprint faults of its
-section 1 (J5's pads, J3 unverified) are not fixed here. The part numbers added for
+section 1 (J5's pads) are not fixed here (J3, the PS/2 socket, is gone). The part numbers added for
 revision 2 are marked `verify` in `parts.json`: none has been checked against a distributor.
 
 ```
@@ -64,7 +69,7 @@ one node reads without its labels running together.
 | 2 | cpu | U1 MC68HC000P16, DTACK/BR/BGACK/RESET/HALT pull-ups, the two reset diodes, decoupling, J9 analyzer header and its resistor arrays |
 | 3 | memory | U2/U3 SRAM (hi/lo byte), U4/U5 SST39SF040 flash (even/odd), U8/U9 74AHCT245 (hi/lo) |
 | 4 | cpld1 | U6 ATF1508AS "MMU" with every pin labelled from `hdl/pins_cpld1_mmu.json`, X1 28.636 MHz oscillator, J7 JTAG, JTAG pull-ups, 8+1 decoupling capacitors |
-| 5 | cpld2 | U7 ATF1508AS "I/O", J3 PS/2 and J13 the second PS/2 port, J4 microSD with its six 10 k pull-ups (native 4-bit SD bus, CPLD2 open-drain), SW2 NMI, D3/D4 LEDs, decoupling |
+| 5 | cpld2 | U7 ATF1508AS "I/O", the two pull-ups of the link from the RP2354B (which is not drawn yet), J4 microSD with its six 10 k pull-ups (native 4-bit SD bus, CPLD2 open-drain), SW2 NMI, D3/D4 LEDs, decoupling |
 | 6 | video | the eight resistors from CPLD2's video pins into `VID_NODE`, its two bias resistors, Q2 BC847C follower, 75 ohm, 220 uF, J5 RCA |
 | 7 | audio | out: the 1 k / 33 nF filter, the 10 k : 4.7 k divider, 10 uF, J6. In: J14, the series capacitor, the two filter stages, the bias divider, the ramp's resistor and capacitor and the 100 ohm to CPLD2's pin, U15 TLV3201, test pads TP5..TP7 |
 | 8 | io | U10 MC68681 DUART, Y1 3.6864 MHz, J2 FTDI (channel A), J11 FTDI (channel B), U13 MCP130 + SW1 reset, DUART pull-ups, J12 Atari joystick/paddle port with U14 74HC14, Q1 dual NPN, D6/D7, F2 |
@@ -73,7 +78,7 @@ one node reads without its labels running together.
 Net names follow the spec (`A1..A23`, `D0..D15` CPU data bus, `MD0..MD15` SRAM-side bus,
 `MA0..MA16` SRAM address, `AS`, `UDS`, `LDS`, `RW`, `DTACK`, `BERR`, `VPA`, `ROMOE`, `ROMWE`,
 `RAMOE`, `WEU`, `WEL`, `BUFEN`, `IOCS`, `LATCH`, `DE`, `HSYNC`, `VSYNC`, `AUDSTEP`, `BURST`,
-`DUARTCS`, `SYSRESET`, `FCLK`, `CPUCLK`, `IPL0..2`, `PS2_CLK/DAT`, `PS2B_CLK/DAT`,
+`DUARTCS`, `SYSRESET`, `FCLK`, `CPUCLK`, `IPL0..2`, `LINK_CLK/DAT`,
 `SD_CLK SD_CMD SD_DAT0..3`, `LED0/1`, `AUDIO`, `LUMA0..3`, `CHROMA0..2`, `CSYNC`, `AIN_CMP`,
 `AIN_RAMP`, `NMIBTN`, `DUART_IRQ`). Active-low signals keep their plain spec names; the
 polarity is in `spec/board.json`. Rails: `VCC` (+5 V), `GND`, `+3V3` (SD card only), `VBUS`
@@ -123,9 +128,12 @@ polarity is in `spec/board.json`. Rails: `VCC` (+5 V), `GND`, `+3V3` (SD card on
   the output's track stays away from the inputs. The filter's two capacitors and the ramp's
   are C0G, the ramp's because the conversion times it. Nothing protects the input beyond
   the 26.7 k in series with the comparator's pin.
-* **Second PS/2 port** J13 (revision 2): wired as J3 is (1 data, 3 ground, 4 +5 V, 5 clock)
-  with its own two 4.7 k pull-ups, to CPLD2's `PS2B_CLK` and `PS2B_DAT`. It has J3's
-  footprint, which is itself unverified.
+* **The link from the RP2354B** (revision 2, 2026-12-05; spec `link`): `LINK_CLK` (CPLD2
+  pin 37) and `LINK_DAT` (pin 80), each with a 4.7 k pull-up to +3V3 beside U7. CPLD2 only
+  pulls the clock low and reads both at TTL levels, so nothing on the two wires is at 5 V
+  and the RP2354B's pins need no buffer there. Until the RP2354B is drawn the nets end at
+  the pull-ups. The PS/2 sockets J3 and J13 (the second one was added for revision 2 on
+  2026-11-29 and never built) and their pull-ups to 5 V are gone.
 * **68681 unused inputs** IP0..IP5: 10 k to VCC each (data sheet: "operation is enhanced if
   unused inputs are tied to an appropriate logic level"). OP0..OP7 open. IACK: 4.7 k to
   VCC. Crystal per section 2.2/2.3: 15 pF from X1/CLK to GND, 0-5 pF from X2 to GND as a
@@ -144,8 +152,8 @@ polarity is in `spec/board.json`. Rails: `VCC` (+5 V), `GND`, `+3V3` (SD card on
   FTDI pinout GND, CTS, VCC, TXD, RXD, RTS, 5 V TTL. Each has only GND, TXD and RXD connected
   (revision 2, 2026-11-29), so an FTDI cable or breakout goes into either. Rev C3's J11 also
   carried 5 V on pin 3 through F3 (200 mA polyfuse) and D8 (BAT54W) and DUART OP1 on pin 6 (RTS)
-  for the serial-mouse adapter; an FTDI breakout drives both of those pins itself, and revision 2
-  has PS/2 port B for a mouse, so F3 and D8 are gone and OP1 is not connected.
+  for the serial-mouse adapter; an FTDI breakout drives both of those pins itself, and revision 2's
+  mouse is a USB one, so F3 and D8 are gone and OP1 is not connected.
 * **Joystick port** J12 (rev C3, spec "joystick"): DE-9 male, Atari pinout (1 up, 2 down,
   3 left, 4 right, 5 pot B, 6 fire, 7 +5 V through F2 200 mA polyfuse, 8 GND, 9 pot A, shell
   GND). The switches go through 1 k into the DUART's IP0..IP4, which already have 10 k pull-ups.
@@ -184,7 +192,7 @@ All symbols and footprints are KiCad 9 system libraries except:
 | 74AHCT245 (U8/U9) | `74xx:74HC245` | `Package_SO:SOIC-20W_7.5x12.8mm_P1.27mm` | no AHCT symbol, pins identical; SN74AHCT245DW |
 | MCP130 (U13) | `Power_Supervisor:MCP130-xxxxTT` | `Package_TO_SOT_SMD:SOT-23` | MCP130T-450I/TT |
 | ATF1508AS (U6/U7) | `CPLD_Microchip:ATF1508ASx-xxJx84` | `Package_LCC:PLCC-84_THT-Socket` | all I/O pins are named "I/O", so they are wired by number from `hdl/pins_*.json` |
-| PS/2 (J3) | `other-m68k:Mini-DIN-6_Shield` (project library `lib/other-m68k.kicad_sym`: the system Mini-DIN-6 plus a shield pin) | `other-m68k:MiniDIN-6_CUI_MD-60SM_Horizontal` (project library `lib/other-m68k.pretty`) | no mini-DIN footprint in the system libraries; dimensions from the CUI/Same Sky MD-60SM drawing ("date codes prior to 03/03/2022" layout) |
+| PS/2 (J3; rev C3 only, not in revision 2's schematic since 2026-12-05) | `other-m68k:Mini-DIN-6_Shield` (project library `lib/other-m68k.kicad_sym`: the system Mini-DIN-6 plus a shield pin) | `other-m68k:MiniDIN-6_CUI_MD-60SM_Horizontal` (project library `lib/other-m68k.pretty`) | no mini-DIN footprint in the system libraries; dimensions from the CUI/Same Sky MD-60SM drawing ("date codes prior to 03/03/2022" layout) |
 | RCA (J5) | `Connector:Conn_Coaxial` | `other-m68k:RCA_CUI_RCJ-041_Horizontal` | no RCA footprint in the system libraries; dimensions from the RCJ-04x drawing |
 | analyzer header (J9) | `Connector_Generic:Conn_02x15_Odd_Even` | `Connector_PinHeader_2.54mm:PinHeader_2x15_P2.54mm_Vertical` | gusmanb LogicAnalyzer channel pinout, 100 ohm arrays `Device:R_Pack04` / `Resistor_SMD:R_Array_Convex_4x0603` in series |
 
@@ -382,7 +390,7 @@ and then in `kicad/lib/`.
 
 ## Known limitations
 
-* **Serial mouse: rev C3 only.** On revision 2 the mouse is a PS/2 one on port B (J13), and J11
+* **Serial mouse: rev C3 only.** On revision 2 the mouse is a USB one on the RP2354B, and J11
   no longer powers an adapter (2026-11-29). What follows is the rev C3 decision of 2026-10-20: an
   adapter, not a board change. A Microsoft/Logitech
   serial mouse (1200 baud 7N1, RS-232 levels, powered from RTS/DTR) hangs off DUART channel

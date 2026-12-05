@@ -38,7 +38,11 @@ $(B)/sd.img: | $(B)
 $(B)/sdtest: sdtest.c ../sdcard.c ../sdcard.h $(GEN)/hw.h | $(B)
 	$(HOSTCC) -std=gnu11 -O1 -g -Wall -Wextra -I$(GEN) -I.. -o $@ sdtest.c ../sdcard.c
 
-check: $(B)/test.bin $(B)/test.lst $(B)/sd.img $(B)/sdtest
+# host-side unit test of the RP2354B model: the messages it puts on the link, and when
+$(B)/rptest: rptest.c ../rp.c ../rp.h ../io.h ../emu.h $(GEN)/hw.h $(GEN)/link.h | $(B)
+	$(HOSTCC) -std=gnu11 -O1 -g -Wall -Wextra -I$(GEN) -I.. $(shell sdl2-config --cflags) -o $@ rptest.c ../rp.c
+
+check: $(B)/test.bin $(B)/test.lst $(B)/sd.img $(B)/sdtest $(B)/rptest
 	@test -x $(EMU) || { echo "test: build the emulator first (make -C emu)"; exit 1; }
 	./check.sh $(EMU) $(B)
 

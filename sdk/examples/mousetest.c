@@ -1,4 +1,4 @@
-/* mousetest: show what the mouse on PS/2 port B is doing. Any key quits.
+/* mousetest: show what the mouse is doing. Any key quits.
  *
  *   mousetest        a line of text whenever something changes: where a pointer kept here
  *                    would be, the buttons, the wheel, and how many reports have come
@@ -13,7 +13,8 @@
  * line follows the path the mouse took even when this loop falls behind, and begins and
  * ends where the button went down and came up.
  *
- * A count is a quarter of a millimeter on the desk. A count is one pixel here, down and
+ * A count is a quarter of a millimeter on the desk for an old mouse, less for most new ones.
+ * A count is one pixel here, down and
  * across, and two pixels across when the screen is 640 wide. */
 #include <stdio.h>
 #include <string.h>
@@ -29,7 +30,7 @@ static int wait_for_mouse(struct mouse *m)
 {
     int told = 0;
     while (sys_mouse(m) == E_NODEV) {
-        if (!told) { printf("no mouse yet: plug one into PS/2 port B\n(any key quits)\n"); told = 1; }
+        if (!told) { printf("no mouse yet: plug one into a USB socket\n(any key quits)\n"); told = 1; }
         sys_wait_vblank();
         if (sys_pollchar() >= 0) return 0;
     }

@@ -1,6 +1,6 @@
 # hdl/ status
 
-**This directory is board revision 2 (spec rev 13), which is not built.** Nothing here has
+**This directory is board revision 2 (spec rev 14), which is not built.** Nothing here has
 run in a chip. The chips on the rev C3 board are at the tag `rev-c3`, and work on that
 board goes on the branch `rev-c3-bringup`.
 
@@ -10,15 +10,36 @@ board goes on the branch `rev-c3-bringup`.
   Verilog-2001, one clock, async reset, no inferred memories. Lint clean (`iverilog -Wall`).
 * `tb/`: 68000 bus master, 512Kx8 55 ns SRAM model (AS6C4008-55 timings) with timing
   checks, SST39SF040 flash model (JEDEC program/erase/ID, busy status, write-timing checks)
-  and 74AHCT245 models, whole-board testbench with 20 tests, a frame monitor, monitors on
+  and 74AHCT245 models, whole-board testbench with 18 tests, a frame monitor, monitors on
   the video pins, the burst and composite sync, a bus-contention checker and an MA18..17
   edge checker; a second testbench for CPLD2's video alone.
-  `make -C hdl sim` ends in `RESULT: PASS` three times (20 tests, 0 errors, with slow and
+  `make -C hdl sim` ends in `RESULT: PASS` three times (18 tests, 0 errors, with slow and
   with fast CPU delays; then the video bench; ~80 s).
 * **Real Atmel fits** (`make fit`, `fit.sh`, `pins.py`; tables in README.md): CPLD1 115/128
-  (pass 2, fan-in 36/40, no pin of any kind left) and CPLD2 125/128 (pass 2, fan-in 39/40,
-  2 I/O spare) with the pin blocks kept. JEDs in `build/fit/`. No SVF files have been made:
+  (pass 2, fan-in 36/40, no pin of any kind left) and CPLD2 125/128 (pass 2, fan-in 38/40,
+  no I/O pin spare) with the pin blocks kept. JEDs in `build/fit/`. No SVF files have been made:
   there is no board to take them, and they must not go into a rev C3 board.
+* **The link to the RP2354B (2026-12-05; glue revision 5, ID 0x6805).** The PS/2 sockets
+  are gone from the board (`docs/rp2350-proposal.md`): the keyboard and the mouse are USB
+  devices on an RP2354B, which sends their events as bytes through the receiver that used
+  to serve the PS/2 ports (`spec/board.json`, `link`).
+  * Out: port B's two pins, the port flag `ps2_port`, GPIO bits 0, 1, 6 and 7 (the PS/2
+    drive, select and hold bits) and INTSTAT bits 4, 9 and 10 (PS2PORT and the two line
+    levels). GPIO resets to 0 and stores bits 2 to 5.
+  * Kept under new names: the receiver (`link_clk` on pin 37, open drain and pulled low
+    only while a byte waits; `link_dat` on pin 80, an input), LINKDATA with the parity bit
+    in bit 8, LINKRDY, LINKERR, INTEN.LINK, level 2, the watchdog. A write to LINKDATA
+    stores nothing: it is a command the RP2354B hears on the bus.
+  * In: `pixhi[3:0]`, bits 7..4 of the pixel register, on pins 75, 76, 79 and 81 (the
+    board's PIX4..PIX7), so that with LUMA0..3 the whole pixel byte is on pins for the
+    RP2354B to capture. In the 640-wide mode they carry the nibble that comes next.
+  * Fit: 125/128 macrocells as before, 80 flip-flops (86), 9 foldbacks (27), fan-in 38/40
+    (39), pass 2, every earlier pin where it was. No I/O pin is spare now.
+  * Testbench: the PS/2 device models became a model of the RP2354B's sender; the tests of
+    port B and of the host sending to a keyboard are gone (20 tests -> 18); the monitor
+    checks PIXHI on every fast clock in both widths; new checks that a write to LINKDATA
+    changes nothing, that GPIO's old bits do nothing, and that a second byte waits for the
+    read of the first. Three deliberate faults each fail.
 * **The audio input (2026-11-29).** With AUDCTL.REC set the AUDIO register is a
   single-slope converter: once a line, in the count that begins with HSYNC, CPLD2 releases
   the ramp capacitor (AIN_RAMP, pin 77) and the register counts until the comparator
@@ -165,25 +186,33 @@ board goes on the branch `rev-c3-bringup`.
 
 1. **Nothing has been tried in a chip.** The burst, the chroma levels and the colours
    need a television; the audio pulse needs ears and a look at the pin.
-2. **The PS/2 clock hold** depends on keyboards accepting a clock that is still low at the
-   end of the stop bit. One that does not would send the byte again (doubled keys). The
-   fallback is one flip-flop that starts the hold after the clock has risen. It could be
-   tried on the rev C3 board, but only once the PS/2 fault on that board is found.
-3. **The second PS/2 port has met no real mouse.** Its software exists as of 2026-11-30
-   (`fw/mouse.c`, `sys_mouse` and `sys_mouse_next`, a mouse in the emulator, `tests/mouse`),
-   and all of it has run only against the emulator's model and the testbench's. The hold
-   that stops a device which was not heard relies on that device giving its frame up and
-   sending again, which the protocol requires and no real mouse has been asked to do here;
-   and the hold after the stop bit (item 2) is as untried for mice as for keyboards.
+2. **The hold of the link's clock is now a rule for our own sender.** CPLD2 pulls the clock
+   wire low within three fast clocks of the stop bit's falling edge, while the RP2354B
+   still has it low, and keeps it low until LINKDATA is read. The RP2354B's firmware has
+   to let go of the wire after the stop bit, find it still low, and wait for it to rise
+   before the next frame; it must not take the low wire for a fault. With PS/2 keyboards
+   this was a question about other people's devices; that question has gone with the
+   sockets. (The one-flip-flop fallback, a hold that starts after the clock has risen, is
+   not needed for a sender we write.)
+3. **The link has met no RP2354B.** The receiver has run against the testbench's sender
+   and the emulator's, nothing else. Untried on a board: the two wires with pull-ups to
+   3.3 V read by a 5 V CPLD at TTL levels, the RP2354B's open-drain drive of them, its
+   20 kHz clock against the receiver's synchroniser and watchdog, and the RP2354B
+   sampling PIX7..0 at the CPU clock (the pins change on rising edges of CPUCLK at E0
+   and E4, and at E2 and E6 as well in the 640-wide mode).
 4. **The 68681 may hold DTACK for 100 ns after its select ends** and the 68000 allows
    110 ns after AS: 2.5 ns to spare by the worst figures.
-5. **CPLD2 is at 121 of 128** since the audio became a pulse (it was 126 and full). The
-   one-flip-flop fallback for the clock hold (item 2) should now go in, but that has not
-   been tried with the pins fixed; the question is still better answered on the rev C3
-   board (the clock-hold experiment on its branch) before this board's pins are fixed.
+5. **CPLD2 is at 125 of 128 with no I/O pin spare** (2026-12-05; it was 121 when the audio
+   became a pulse, 125 with the audio input and the second PS/2 port). The
+   one-flip-flop fallback for the clock hold was never tried with the pins fixed and is
+   no longer wanted (item 2). Three macrocells are free; what can be added with the pins
+   fixed has not been tried.
 6. **Resistor values are calculated, not tried** (`spec/board.json` `video.dac`), and rest
    on the CPLD's output-high level being 3.9 V: measure a pin before buying parts.
-7. `kicad/board.py` still draws rev C3 and uses the old net names and pin tables.
+7. `kicad/board.py` draws revision 2's circuit from the current pin tables (`LINK_CLK`,
+   `LINK_DAT`; 206 nets, the netlist check and ERC pass), but not yet the RP2354B: `PIX4`
+   to `PIX7` are open and the link's two wires end at their pull-ups to 3.3 V. No board
+   has been placed or routed for revision 2.
 
 ## Open on the first rev C3 board (2026-11-23)
 

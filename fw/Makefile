@@ -33,9 +33,9 @@ LDFLAGS = -m68000 -nostdlib -ffreestanding -T rom.ld -Wl,--gc-sections
 
 # Planned source list (see STATUS.md); only files that exist are built.
 ASRCS = crt0.S post.S duart.S memops.S sd4.S flashram.S irq_hsync.S
-CSRCS = main.c console.c serial.c input.c ps2.c irq.c exception.c monitor.c srec.c queue.c \
+CSRCS = main.c console.c serial.c input.c keys.c link.c irq.c exception.c monitor.c srec.c queue.c \
         hexdump.c printf.c syscall.c string.c sd.c diskio.c fs.c elf.c exec.c flash.c audio.c \
-        clock.c flashdisk.c args.c lineedit.c joy.c kbd.c mouse.c
+        clock.c flashdisk.c args.c lineedit.c joy.c mouse.c
 CXXSRCS =
 FATFS = fatfs/ff.c fatfs/ffunicode.c
 OBJS  = $(patsubst %.S,$(B)/%.o,$(ASRCS)) $(patsubst %.c,$(B)/%.o,$(CSRCS)) \
@@ -85,12 +85,12 @@ $(B)/rom.bin: $(B)/rom.elf mkrom.py
 $(B)/rom.lst: $(B)/rom.elf
 	$(OBJDUMP) -d -S $< > $@
 
-# Host-side unit tests: pure-C modules (srec, ps2, printf, console, hexdump, queue, mouse), the SD
+# Host-side unit tests: pure-C modules (srec, keys, link, printf, console, hexdump, queue, mouse), the SD
 # driver against the emulator's card model, the ELF parser (synthetic image and
 # ../sdk/build/hello.elf when present) and FatFs + the fd table against a FAT32 image made
 # with mkfs.vfat/mcopy (skipped with a message when mtools/dosfstools are missing).
-TEST_SRCS = test/test_main.c test/test_sd.c test/test_elf.c test/test_fs.c test/test_audio.c test/test_mouse.c \
-            srec.c ps2.c printf.c console.c hexdump.c queue.c sd.c fs.c elf.c audio.c clock.c flashdisk.c args.c joy.c mouse.c $(FATFS)
+TEST_SRCS = test/test_main.c test/test_sd.c test/test_elf.c test/test_fs.c test/test_audio.c test/test_link.c \
+            srec.c keys.c link.c printf.c console.c hexdump.c queue.c sd.c fs.c elf.c audio.c clock.c flashdisk.c args.c joy.c mouse.c $(FATFS)
 TEST_IMG  = $(B)/test/fat.img
 TEST_CIMG = $(B)/test/c.img
 

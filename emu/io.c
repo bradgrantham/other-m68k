@@ -33,31 +33,22 @@
 #include "sdcard.h"
 #include "audio.h"
 #include "audioin.h"
-#include "ps2.h"
+#include "rp.h"
 
 static uint16_t flags;          /* INTSTAT bits that are flags */
 static uint16_t inten;
 static uint16_t sdio;
 static uint16_t gpio;
-static uint16_t ps2data;
-static int ps2_rx_port;                 /* the port the byte in ps2data came from */
+static uint16_t linkdata;
 static int nmi_held;
 static int cur_ipl = -1;
 static int pending_page;
 
-#define FLAG_MASK (INTSTAT_VBLANK | INTSTAT_HSYNC | INTSTAT_PS2RDY | INTSTAT_PS2ERR)
-#define W1C_MASK  (INTSTAT_VBLANK | INTSTAT_HSYNC | INTSTAT_PS2ERR)
-#define INTEN_MASK (INTEN_VBLANK | INTEN_HSYNC | INTEN_PS2 | INTEN_DUART)
+#define FLAG_MASK (INTSTAT_VBLANK | INTSTAT_HSYNC | INTSTAT_LINKRDY | INTSTAT_LINKERR)
+#define W1C_MASK  (INTSTAT_VBLANK | INTSTAT_HSYNC | INTSTAT_LINKERR)
+#define INTEN_MASK (INTEN_VBLANK | INTEN_HSYNC | INTEN_LINK | INTEN_DUART)
 #define SDIO_OUT_MASK (SDIO_DAT3 | SDIO_CLK | SDIO_CMD | SDIO_DAT0 | SDIO_DAT1 | SDIO_DAT2)
-#define GPIO_MASK (GPIO_PS2CLK | GPIO_PS2DAT | GPIO_LED0 | GPIO_LED1 | GPIO_MONO | GPIO_HIRES | GPIO_PS2SEL | GPIO_PS2INH)
-
-/* The two PS/2 ports as the host's GPIO bits drive them (1 = released).  PS2CLK and PS2DAT act
- * on the port PS2SEL selects; PS2INH holds the other port's clock low.  The keyboard is on
- * port A and the mouse on port B (ps2.c). */
-#define HOST_A_CLK(g) (((g) & GPIO_PS2SEL) ? !((g) & GPIO_PS2INH) : ((g) & GPIO_PS2CLK) != 0)
-#define HOST_A_DAT(g) (((g) & GPIO_PS2SEL) || ((g) & GPIO_PS2DAT))
-#define HOST_B_CLK(g) (((g) & GPIO_PS2SEL) ? ((g) & GPIO_PS2CLK) != 0 : !((g) & GPIO_PS2INH))
-#define HOST_B_DAT(g) (!((g) & GPIO_PS2SEL) || ((g) & GPIO_PS2DAT))
+#define GPIO_MASK (GPIO_LED0 | GPIO_LED1 | GPIO_MONO | GPIO_HIRES)
 
 /* audio pulse.  A line begins, for the emulator, at the leading edge of HSYNC, and a line is
  * a whole number of periods, so every count begins PWM_PHASE CPU clocks after a multiple of
@@ -94,7 +85,7 @@ void io_reset(void)
     inten = IO_INTEN_RESET;
     sdio = IO_SDIO_RESET;
     gpio = IO_GPIO_RESET;
-    ps2data = 0;
+    linkdata = 0;
     pending_page = 0;
     cur_ipl = -1;
     pwm_reg = 0;
@@ -111,8 +102,8 @@ int io_current_ipl(void)
     int level = 0;
     if ((flags & INTSTAT_VBLANK) && (inten & INTEN_VBLANK) && level < IRQ_VBLANK_LEVEL)
         level = IRQ_VBLANK_LEVEL;
-    if ((flags & INTSTAT_PS2RDY) && (inten & INTEN_PS2) && level < IRQ_PS2_LEVEL)
-        level = IRQ_PS2_LEVEL;
+    if ((flags & INTSTAT_LINKRDY) && (inten & INTEN_LINK) && level < IRQ_LINK_LEVEL)
+        level = IRQ_LINK_LEVEL;
     if (duart_irq() && (inten & INTEN_DUART) && level < IRQ_DUART_LEVEL)
         level = IRQ_DUART_LEVEL;
     if ((flags & INTSTAT_HSYNC) && (inten & INTEN_HSYNC) && level < IRQ_HSYNC_LEVEL)
@@ -151,28 +142,21 @@ void io_set_nmi(int held)
     io_update_ipl();
 }
 
-/* data9: the byte in bits 7..0 and the frame's parity bit in bit 8 (PS2DATA.PARITY).
- * frame_error: the stop bit was not 1.  CPLD2 does not check parity; the host does. */
-void io_ps2_deliver(int port, uint16_t data9, int frame_error)
+/* A frame from the RP2354B has ended.  data9: the byte in bits 7..0 and the frame's parity
+ * bit in bit 8 (LINKDATA.PARITY).  frame_error: the stop bit was not 1.  CPLD2 does not check
+ * parity; the host does.  From here until LINKDATA is read CPLD2 holds the link's clock. */
+void io_link_deliver(uint16_t data9, int frame_error)
 {
-    ps2data = data9 & 0x1FF;
-    ps2_rx_port = port;
-    flags |= INTSTAT_PS2RDY;
+    linkdata = data9 & 0x1FF;
+    flags |= INTSTAT_LINKRDY;
     if (frame_error)
-        flags |= INTSTAT_PS2ERR;
+        flags |= INTSTAT_LINKERR;
     io_update_ipl();
 }
 
-int io_ps2_ready(void)
+int io_link_ready(void)
 {
-    return (flags & INTSTAT_PS2RDY) != 0;
-}
-
-/* The receiver follows whichever port's clock falls first, and stays on port A while the
- * host holds port A's clock low (as it does, with GPIO.PS2INH, when it sends to port B). */
-int io_ps2_receiver_hears(int port)
-{
-    return port == 0 || HOST_A_CLK(gpio);
+    return (flags & INTSTAT_LINKRDY) != 0;
 }
 
 uint16_t io_gpio(void)
@@ -195,23 +179,6 @@ static uint16_t intstat_value(void)
         v |= INTSTAT_DUARTIRQ;
     if (nmi_held)
         v |= INTSTAT_NMIBTN;
-    /* PS/2 lines are open-drain with pull-ups: high unless something drives them low.
-     * The clocks: GPIO, CPLD2 while a received byte waits to be read (both ports), or the
-     * device while it clocks a byte in from the host.  The data: GPIO or the device.
-     * INTSTAT shows the lines of the port GPIO.PS2SEL selects. */
-    int a_clk = HOST_A_CLK(gpio) && !(flags & INTSTAT_PS2RDY) && ps2_dev_clk(0, emu_cycles());
-    int a_dat = HOST_A_DAT(gpio) && ps2_dev_dat(0, emu_cycles());
-    int b_clk = HOST_B_CLK(gpio) && !(flags & INTSTAT_PS2RDY) && ps2_dev_clk(1, emu_cycles());
-    int b_dat = HOST_B_DAT(gpio) && ps2_dev_dat(1, emu_cycles());
-    if ((gpio & GPIO_PS2SEL) ? b_clk : a_clk)
-        v |= INTSTAT_PS2CLK;
-    if ((gpio & GPIO_PS2SEL) ? b_dat : a_dat)
-        v |= INTSTAT_PS2DAT;
-    /* PS2PORT: the port the waiting byte came from.  At rest the receiver is turned to
-     * port B unless A's clock is low or the host holds B quiet. */
-    if ((flags & INTSTAT_PS2RDY) ? ps2_rx_port
-                                 : a_clk && !((gpio & GPIO_PS2INH) && !(gpio & GPIO_PS2SEL)))
-        v |= INTSTAT_PS2PORT;
     v |= video_live_pins();
     return v;
 }
@@ -224,7 +191,7 @@ uint16_t io_peek16(uint32_t offset)
     case IO_SDIO_OFFSET:    return (uint16_t)(sdio & sd_lines());  /* line levels */
     case IO_GPIO_OFFSET:    return 0;                   /* write-only */
     case IO_AUDIO_OFFSET:   return io_audio_reg();      /* the register as it stands */
-    case IO_PS2DATA_OFFSET: return ps2data;
+    case IO_LINKDATA_OFFSET: return linkdata;
     case IO_ID_OFFSET:      return IO_ID_RESET;
     default:                return 0;                   /* unassigned: no register */
     }
@@ -237,9 +204,9 @@ uint16_t io_read16(uint32_t offset, int lanes)
     if (opts.io_trace)
         io_trace("rd", offset, v);
     switch (offset & 0xE) {
-    case IO_PS2DATA_OFFSET:
-        if (flags & INTSTAT_PS2RDY) {
-            flags &= (uint16_t)~INTSTAT_PS2RDY;
+    case IO_LINKDATA_OFFSET:
+        if (flags & INTSTAT_LINKRDY) {            /* the read lets the link's clock go */
+            flags &= (uint16_t)~INTSTAT_LINKRDY;
             io_update_ipl();
         }
         break;
@@ -253,18 +220,6 @@ static uint16_t lane_merge(uint16_t old, uint16_t val, int lanes)
 {
     uint16_t mask = (uint16_t)(((lanes & 2) ? 0xFF00 : 0) | ((lanes & 1) ? 0x00FF : 0));
     return (uint16_t)((old & ~mask) | (val & mask));
-}
-
-static void gpio_write(uint16_t val)
-{
-    val &= GPIO_MASK;
-    /* port B first: a write that turns the drive bits from port B back to port A lets port
-     * A's clock go in the same instant, and nothing of port B's may be read as port A's */
-    if (HOST_B_CLK(val) != HOST_B_CLK(gpio) || HOST_B_DAT(val) != HOST_B_DAT(gpio))
-        ps2_host_lines(1, emu_cycles(), HOST_B_CLK(val), HOST_B_DAT(val));
-    if (HOST_A_CLK(val) != HOST_A_CLK(gpio) || HOST_A_DAT(val) != HOST_A_DAT(gpio))
-        ps2_host_lines(0, emu_cycles(), HOST_A_CLK(val), HOST_A_DAT(val));
-    gpio = val;
 }
 
 /* ---- audio pulse ------------------------------------------------------------ */
@@ -373,10 +328,12 @@ void io_write16(uint32_t offset, uint16_t val, int lanes)
         sd_bus(sdio);
         break;
     case IO_GPIO_OFFSET:
-        gpio_write(lane_merge(gpio, val, lanes));
+        gpio = lane_merge(gpio, val, lanes) & GPIO_MASK;
         break;
-    case IO_PS2DATA_OFFSET:
-        break;                      /* read only */
+    case IO_LINKDATA_OFFSET:        /* CPLD2 stores nothing; the RP2354B hears the low byte on the bus */
+        if (lanes & 1)
+            rp_command(emu_cycles(), (uint8_t)val);
+        break;
     case IO_AUDIO_OFFSET:
         audio_write((uint8_t)lane_merge(pwm_reg, val, lanes));
         break;

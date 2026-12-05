@@ -83,7 +83,7 @@ it caught.
 :::
 
 The audio socket falls silent whenever the input is being used, because CPLD 2 uses the
-same counter for both.
+same counter for both. The sound on the HDMI socket stops with it.
 
 ## Making sound from a program {ix="sound!from a program; BIOS!sound stream"}
 
@@ -129,7 +129,9 @@ instructions, which is the row marked "asm".
 ## Getting the best sound {ix="audio socket; sound!stutter"}
 
 The audio socket gives a signal at the level that amplified speakers, headphones and the
-audio input of a television expect. The same signal goes to both ears.
+audio input of a television expect. The same signal goes to both ears. A screen on the
+HDMI socket is sent the same sound through its cable, so one with speakers needs nothing
+plugged into the audio socket at all.
 
 Sound stutters briefly whenever a file is written to drive C:. Writing to the flash chips
 stops everything else for about a tenth of a second at a time, and the sound holds its

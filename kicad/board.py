@@ -4,8 +4,9 @@
     python3 board.py [outdir]      writes outdir/other-m68k*.kicad_sch, .kicad_pro, lib tables
 
 This is board revision 2 as far as its circuit is decided (2026-11-29): the clock, the CPU
-part, video from resistors, the audio pulse's divider, the second PS/2 port and the audio
-input.  It makes a schematic that passes ERC and the netlist check.  It does not make a board:
+part, video from resistors, the audio pulse's divider and the audio input.  The RP2354B
+decided on 2026-12-04 (HDMI, two USB-A sockets, its buffers) is not drawn yet: the PS/2
+sockets are gone and the two wires of its link end at their pull-ups.  It makes a schematic that passes ERC and the netlist check.  It does not make a board:
 placement.json, the routed board in release/ and the order files are still rev C3's, and the
 connectors that docs/rev2-plan.md leaves open (JTAG J7, the analyzer header J9, the serial
 headers J2 and J11) are drawn as rev C3 had them.
@@ -46,7 +47,7 @@ Decisions taken here that the documents leave open (also listed in kicad/README.
     symbol because the library has none for it and the two parts have the same pins (1 OUT,
     2 GND, 3 IN+, 4 IN-, 5 VCC, each checked against its data sheet), so either can be fitted.
     Push-pull output: no pull-up on AIN_CMP.  Test pads TP5..TP7 on AIN_SIG, AIN_RAMP, AIN_CMP.
-  * Second PS/2 port J13: wired as J3 is, with its own two 4.7 k pull-ups.
+  * The link from the RP2354B: LINK_CLK and LINK_DAT into CPLD2 with 4.7 k pull-ups to 3.3 V.
   * 68681 inputs IP0..IP5: 10 k to VCC each; IP0..IP4 carry the joystick port switches (rev C3), IP5 is spare.
     Crystal: 15 pF on X1 to GND, 0-5 pF on X2 marked DNP (data sheet section 2.2/2.3).
   * ATF1508 dedicated inputs OE1 (84) and OE2/GCLK2 (2): signal inputs where the pin map
@@ -106,10 +107,10 @@ class Counter:
 
 def build():
     sp = spec()
-    b = Board("other-m68k", title="Griffin Jr.: 68000 SBC with 68681 DUART, framebuffer, PS/2, SD, audio",
+    b = Board("other-m68k", title="Griffin Jr.: 68000 SBC with 68681 DUART, framebuffer, USB keyboard and mouse, SD, audio",
               rev="2 (draft, spec rev %d)" % sp["board"]["revision"])
     for name, title in (("cpu", "68000 CPU"), ("memory", "SRAM, flash, bus transceivers"),
-                        ("cpld1", "CPLD1 MMU, clock, JTAG"), ("cpld2", "CPLD2 I/O, PS/2, SD, LEDs"),
+                        ("cpld1", "CPLD1 MMU, clock, JTAG"), ("cpld2", "CPLD2 I/O, link, SD, LEDs"),
                         ("video", "Composite video from resistors"), ("audio", "Audio out and in"),
                         ("io", "DUART, serial, headers, reset"), ("power", "USB-C power, 3.3 V LDO")):
         b.sheet(name, title)
@@ -163,7 +164,6 @@ def build():
     # breakout on a 1:1 print (docs/rev2-plan.md, "Serial").
     j2 = b.part("J2", "Connector_Generic", "Conn_01x06", "Connector_PinHeader_2.54mm:PinHeader_1x06_P2.54mm_Horizontal",
                 "FTDI (GND CTS VCC TXD RXD RTS)", sheet="io")
-    j3 = b.part("J3", "other-m68k", "Mini-DIN-6_Shield", "other-m68k:MiniDIN-6_CUI_MD-60SM_Horizontal", "PS/2", sheet="cpld2")
     j4 = b.part("J4", "Connector", "Micro_SD_Card_Det_Hirose_DM3AT", "Connector_Card:microSD_HC_Hirose_DM3AT-SF-PEJM5",
                 "microSD DM3AT-SF-PEJM5", sheet="cpld2")
     j5 = b.part("J5", "Connector", "Conn_Coaxial", "other-m68k:RCA_CUI_RCJ-041_Horizontal", "RCA composite", sheet="video")
@@ -172,7 +172,6 @@ def build():
     j14 = b.part("J14", "Connector_Audio", "AudioJack3", "Connector_Audio:Jack_3.5mm_CUI_SJ1-3523N_Horizontal",
                  "3.5mm audio in", sheet="audio")
     u15 = b.part("U15", "Comparator", "MCP6561-OT", "Package_TO_SOT_SMD:SOT-23-5", sp["audio_in"]["comparator"], sheet="audio", PcbNear="U7")
-    j13 = b.part("J13", "other-m68k", "Mini-DIN-6_Shield", "other-m68k:MiniDIN-6_CUI_MD-60SM_Horizontal", "PS/2 B", sheet="cpld2")
     q2 = b.part("Q2", "Transistor_BJT", "BC847", "Package_TO_SOT_SMD:SOT-23", "BC847C", sheet="video", PcbNear="J5")
     j7 = b.part("J7", "Connector_Generic", "Conn_02x05_Odd_Even", "Connector_PinHeader_2.54mm:PinHeader_2x05_P2.54mm_Vertical",
                 "JTAG (ByteBlaster)", sheet="cpld1")
@@ -309,22 +308,17 @@ def build():
     j7.nc(7)
 
     # ------------------------------------------------------------------ CPLD2 peripherals
-    # PS/2 (mini-DIN 6: 1 DATA, 3 GND, 4 VCC, 5 CLK; 2 and 6 unused)
-    for name, pin in (("PS2_DAT", 1), ("PS2_CLK", 5)):
-        r = R("4.7k", "cpld2", near="J3")
-        b.net(name, u7.pin(p2[name]), j3.pin(pin), r.pin(2))
-        b.power("VCC", r.pin(1))
-    b.power("VCC", j3.pin(4))
-    b.power("GND", j3.pin(3), j3.pin("SH"))
-    j3.nc(2, 6)
-    # second PS/2 port (revision 2; CPLD2 serves both with one receiver): the same wiring
-    for name, pin in (("PS2B_DAT", 1), ("PS2B_CLK", 5)):
-        r = R("4.7k", "cpld2", near="J13")
-        b.net(name, u7.pin(p2[name]), j13.pin(pin), r.pin(2))
-        b.power("VCC", r.pin(1))
-    b.power("VCC", j13.pin(4))
-    b.power("GND", j13.pin(3), j13.pin("SH"))
-    j13.nc(2, 6)
+    # The link from the RP2354B (spec "link"): clock and data into CPLD2's receiver, each with
+    # a pull-up to 3.3 V (CPLD2 only pulls the clock low, and reads both at TTL levels, so
+    # nothing on these two wires is at 5 V). The RP2354B itself, its buffers, the HDMI socket
+    # and the two USB-A sockets are not drawn yet (docs/rp2350-proposal.md, "What is to be
+    # built"): until they are, the two wires end at their pull-ups, and PIX4..PIX7 (CPLD2
+    # pins 75, 76, 79, 81: the upper half of the pixel byte for the RP2354B to capture) are
+    # left open with CPLD2's other unused pins. The two PS/2 sockets J3 and J13 are gone.
+    for name in ("LINK_DAT", "LINK_CLK"):
+        r = R("4.7k", "cpld2", near="U7")
+        b.net(name, u7.pin(p2[name]), r.pin(2))
+        b.power("+3V3", r.pin(1))
     # NMI button: active high, 10k pull-down, 100 nF debounce
     r = R("10k", "cpld2", near="SW2")
     c = C("100nF", "cpld2", near="SW2")
@@ -444,8 +438,8 @@ def build():
     # the identical J11 (rev C2; the 2x8 expansion header it replaces carried only these two
     # signals and the rails after spec rev 7). TTL levels, 5 V; CTS/RTS/VCC not connected on
     # either: an FTDI breakout drives pins 3 and 6 itself. (Rev C3's J11 had 5 V on pin 3 through
-    # F3 and D8 and DUART OP1 on pin 6, for a serial-mouse adapter; revision 2 has a PS/2 port for
-    # the mouse, and F3 and D8 are not used again.)
+    # F3 and D8 and DUART OP1 on pin 6, for a serial-mouse adapter; revision 2's mouse is a USB
+    # one on the RP2354B, and F3 and D8 are not used again.)
     b.net("FTDI_TXD", j2.pin(4), u10.pin("RXDA"))
     b.net("FTDI_RXD", j2.pin(5), u10.pin("TXDA"))
     b.power("GND", j2.pin(1))

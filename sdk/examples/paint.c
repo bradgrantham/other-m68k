@@ -215,7 +215,7 @@ static void panel_click(int px, int py, int which)
 
 /* ---- the keyboard ------------------------------------------------------------------------ */
 
-/* PS/2 set 2, US layout: the BIOS's tables (fw/ps2.c), as the editor has them. The keys
+/* The machine's key codes (those of PS/2 scan code set 2), US layout: the BIOS's tables (fw/keys.c), as the editor has them. The keys
  * are read as presses and releases (sys_key_event), because the arrow keys and Space are
  * held down to move and to draw. */
 static const char map_plain[128] = {

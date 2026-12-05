@@ -96,7 +96,7 @@ The first line gives the version of the BIOS. Each line after it names one thing
 how it stands: the ROM and the result of the check on it, the memory and how much of it
 programs can use, the two drives, the screen and its margins (both are explained later in
 this chapter), the clock, serial port A, the keyboard and the mouse. The last line reads
-`none` if no mouse is plugged in.
+`no wheel` for a mouse that has none, and `none` if no mouse is plugged in.
 
 `info hw` prints a second list instead, of registers and counters. It will mean more once
 you have read chapter 11.
@@ -118,6 +118,10 @@ like before then.
 | [↑]{.key} [↓]{.key} | Bring back lines you typed earlier |
 | [Tab]{.key} | Finish the word for you |
 | [ESC]{.key} | Stop a long listing or a file copy. At a pause in a listing, any other key goes on |
+
+[]{.ix t="keys!repeating; Caps Lock key"}A key you hold down repeats, here and everywhere else on the machine: after half a second
+it starts again and goes on twenty times a second until you let go. [Caps Lock]{.key}
+works as it does on any keyboard, and the keyboard's own light shows when it is on.
 
 The monitor remembers the last 32 lines you typed. Press [↑]{.key} to step back through
 them, change one if you like, and press [Enter]{.key} to use it again. If you want to see
@@ -311,9 +315,10 @@ show color in detail that fine, so the wide screen is black, white and grays. Wh
 change from one mode to the other, everything on the screen is drawn again in the new
 size and nothing is lost.
 
-Eighty columns want a sharp picture. A monochrome monitor, the one-color kind that
-chapter 10 describes, shows them well. An ordinary television may blur the narrow letters
-into one another, and there 53 columns is the better choice.
+Eighty columns want a sharp picture. A screen on the HDMI socket shows them exactly, and so
+does a monochrome monitor, the one-color kind that chapter 10 describes. An ordinary
+television on the yellow video socket may blur the narrow letters into one another, and
+there 53 columns is the better choice.
 
 `mode` takes a second word when you want something other than the usual pairing:
 

@@ -1,6 +1,6 @@
 /* Input queues: serial RX (filled by the level-3 ISR), keyboard ASCII and raw key events
- * (filled by the PS/2 decoder from the level-2 ISR). All SPSC rings. The mouse on PS/2 port B
- * has its own queue, of reports, in mouse.c. */
+ * (filled by keys.c from the link's level-2 ISR, and by its repeat with that level masked). All
+ * SPSC rings. The mouse has its own queue, of reports, in mouse.c. */
 #include "bios.h"
 
 static uint8_t serial_buf[512];
@@ -9,15 +9,15 @@ static uint8_t key_ev_buf[128];     /* 64 events, two bytes each */
 struct queue serial_rx_q;
 static struct queue kbd_q, key_ev_q;
 uint32_t serial_rx_overruns;
-uint32_t ps2_errors;
 
 void input_init(void)
 {
     queue_init(&serial_rx_q, serial_buf, sizeof serial_buf);
     queue_init(&kbd_q, kbd_buf, sizeof kbd_buf);
     queue_init(&key_ev_q, key_ev_buf, sizeof key_ev_buf);
-    ps2_init();
+    keys_init();
     mouse_init();
+    link_init();
 }
 
 void input_kbd_push(uint8_t c)

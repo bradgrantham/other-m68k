@@ -1,6 +1,7 @@
 // tb_video.v -- checks cpld2_io.v by itself (no CPU, no CPLD1), on every fast clock: the
-// luminance pins in both widths, the chroma pins against hue and saturation, the burst
-// window, composite sync, the audio pulse, and the PS/2 clock hold.  The line has the spec's
+// luminance pins in both widths and the PIXHI pins beside them, the chroma pins against hue
+// and saturation, the burst window, composite sync, the audio pulse, and the hold of the
+// link's clock.  The line has the spec's
 // horizontal timing; the frame is ten lines, eight of them active, to keep the run short
 // (tb_system.v has the real frame).  Run by `make -C hdl sim` after tb_system.
 `timescale 1ns/1ps
@@ -32,21 +33,20 @@ reg        iocs_n = 1, rw = 1;
 wire       vid_drive = (ph >= 3'd1 && ph <= 3'd3) & ~io_drive;
 wire [15:0] d = io_drive ? io_d : vid_drive ? fb[(line % VACT)*ACTIVE + (slot % ACTIVE)] : 16'bz;
 
-reg        kb_clk_low = 0, kb_dat_low = 0;
-wire       ps2_clk, ps2_dat;
-pullup(ps2_clk); pullup(ps2_dat);
-assign ps2_clk = kb_clk_low ? 1'b0 : 1'bz;
-assign ps2_dat = kb_dat_low ? 1'b0 : 1'bz;
+reg        rp_clk_low = 0, rp_dat_low = 0;     // the RP2354B's end of the link
+wire       link_clk, link_dat;
+pullup(link_clk); pullup(link_dat);
+assign link_clk = rp_clk_low ? 1'b0 : 1'bz;
+assign link_dat = rp_dat_low ? 1'b0 : 1'bz;
 
 wire [3:0] luma;
+wire [3:0] pixhi;
 wire [2:0] chroma;
 wire       csync_n, audio;
 wire [2:0] ipl_n;
 wire [1:0] led;
 wire       ma17, ma18;
 wire       sd3, sdc, sdm, sd0, sd1, sd2;
-wire       ps2b_clk, ps2b_dat;
-pullup(ps2b_clk); pullup(ps2b_dat);
 // what CPLD1 sends: AUDSTEP for the first AUDIO_PWM_COUNT_SLOTS slots of each audio period,
 // BURST from BURST0 to BURST1 slots after the slot where HSYNC begins, not on the VSYNC line
 wire [31:0] since_hs = (slot + SLOTS - HS0) % SLOTS;
@@ -58,9 +58,9 @@ pullup(sd3); pullup(sdc); pullup(sdm); pullup(sd0); pullup(sd1); pullup(sd2);
 cpld2_io dut (
     .fclk(clk), .sysreset_n(rst_n), .a(a), .iocs_n(iocs_n), .rw(rw),
     .latch(latch), .de(de), .hsync(~hs), .vsync(~vs), .audstep(audstep), .burst_in(burst_in), .d(d), .ipl_n(ipl_n),
-    .luma(luma), .chroma(chroma), .csync_n(csync_n),
+    .luma(luma), .pixhi(pixhi), .chroma(chroma), .csync_n(csync_n),
     .sd_dat3(sd3), .sd_clk(sdc), .sd_cmd(sdm), .sd_dat0(sd0), .sd_dat1(sd1), .sd_dat2(sd2),
-    .ps2_clk(ps2_clk), .ps2_dat(ps2_dat), .ps2b_clk(ps2b_clk), .ps2b_dat(ps2b_dat), .duart_irq_n(1'b1),
+    .link_clk(link_clk), .link_dat(link_dat), .duart_irq_n(1'b1),
     .audio(audio), .ain_cmp(1'b0), .ain_ramp(), .led(led), .nmibtn(1'b0),
     .a18(1'b0), .a19(1'b0), .ma17(ma17), .ma18(ma18));
 
@@ -99,6 +99,7 @@ wire       xcol = ppix[4] & ~hires_tb & ~mono_tb;
 wire       xon  = pburst | xcol;
 wire [2:0] xchroma = {xon & xw, ~xon | (xw ^ pburst), ~xon | xw};
 reg        checking = 0;
+integer    n_pixhi = 0, n_pixhi_wide = 0;  // clocks on which PIXHI was checked and was not 0
 integer    burst_edges = 0;              // rising edges of chroma[2] outside the active line
 integer    burst_rise_ph = -1, col_rise_ph = -1;
 reg        c2_q = 0;
@@ -120,14 +121,27 @@ always @(negedge clk) if (checking) begin
         w = fb[line*ACTIVE + (ph >= 4 ? slot : slot - 1)];
         if (!hires_tb) begin
             if (luma !== (ph >= 4 ? w[11:8] : w[3:0])) fail("luma, 320 wide");
-        end else case (ph)
+            if (pixhi !== (ph >= 4 ? w[15:12] : w[7:4])) fail("pixhi, 320 wide: bits 7..4 of the pixel shown");
+            if (pixhi !== 4'd0) n_pixhi = n_pixhi + 1;
+        end else begin
+            case (ph)
             3'd4, 3'd5: if (luma !== w[15:12]) fail("luma, 640 wide, nibble 0");
             3'd6, 3'd7: if (luma !== w[11:8])  fail("luma, 640 wide, nibble 1");
             3'd0, 3'd1: if (luma !== w[7:4])   fail("luma, 640 wide, nibble 2");
             default:    if (luma !== w[3:0])   fail("luma, 640 wide, nibble 3");
-        endcase
+            endcase
+            // PIXHI in the 640-wide mode: the nibble that comes next, 0 with the last of a word
+            case (ph)
+            3'd4, 3'd5: if (pixhi !== w[11:8]) fail("pixhi, 640 wide, with nibble 0");
+            3'd6, 3'd7: if (pixhi !== w[7:4])  fail("pixhi, 640 wide, with nibble 1");
+            3'd0, 3'd1: if (pixhi !== w[3:0])  fail("pixhi, 640 wide, with nibble 2");
+            default:    if (pixhi !== 4'd0)    fail("pixhi, 640 wide, with nibble 3");
+            endcase
+            if (pixhi !== 4'd0) n_pixhi_wide = n_pixhi_wide + 1;
+        end
     end
     if (slot >= ACTIVE + 2 && luma !== 4'd0) fail("luma not black in blanking");
+    if (slot >= ACTIVE + 2 && pixhi !== 4'd0) fail("pixhi not 0 in blanking");
 end
 
 // ---------------------------------------------------------------- bus cycles (CPU half: F4..F7)
@@ -145,7 +159,7 @@ task io_read; input [2:0] off; output [15:0] v; begin
     @(negedge clk); iocs_n = 1;
 end endtask
 task gpio; input m; input h; begin
-    io_write(IO_GPIO_OFF[2:0], {10'd0, h, 2'b00, m, 2'b11});
+    io_write(IO_GPIO_OFF[2:0], {10'd0, h, 2'b00, m, 2'b00});
     mono_tb = m; hires_tb = h;
 end endtask
 task next_frame; integer f; begin
@@ -154,15 +168,16 @@ end endtask
 // start of the line after next, counted from wherever we are
 task whole_frame; begin next_frame; csum = 0; cn = 0; burst_edges = 0; next_frame; end endtask
 
-task ps2_bit; input b; begin
-    kb_dat_low = ~b; #20000; kb_clk_low = 1; #40000; kb_clk_low = 0; #20000;
+// a frame as the RP2354B sends it: 20 kHz, data changed while the clock is high
+task link_bit; input b; begin
+    rp_dat_low = ~b; #12500; rp_clk_low = 1; #25000; rp_clk_low = 0; #12500;
 end endtask
-task ps2_send; input [7:0] v; integer i; begin
-    ps2_bit(1'b0);
-    for (i = 0; i < 8; i = i + 1) ps2_bit(v[i]);
-    ps2_bit(~^v);
-    ps2_bit(1'b1);
-    kb_dat_low = 0;
+task link_send; input [7:0] v; integer i; begin
+    link_bit(1'b0);
+    for (i = 0; i < 8; i = i + 1) link_bit(v[i]);
+    link_bit(~^v);
+    link_bit(1'b1);
+    rp_dat_low = 0;
 end endtask
 
 integer i, l, s, t0, t1, t2;
@@ -236,22 +251,29 @@ initial begin
     end
     $display("audio: 256 values, each a pulse of (value + 1) clocks at the end of the count, twice");
 
-    // ---- 5. PS/2: the byte is read from the shifter and the clock is held until then
-    ps2_send(8'hA5);
+    // ---- 5. the link: the byte is read from the shifter and the clock is held until then
+    if (n_pixhi < 1000 || n_pixhi_wide < 1000) begin $display("FAIL: PIXHI was hardly checked (%0d, %0d)", n_pixhi, n_pixhi_wide); errors = errors + 1; end
+    $display("PIXHI: bits 7..4 of the pixel shown at 320 wide (%0d clocks), the next nibble at 640 wide (%0d)", n_pixhi, n_pixhi_wide);
+    link_send(8'hA5);
     #5000;
-    if (ps2_clk !== 1'b0) begin $display("FAIL: PS/2 clock not held after a byte"); errors = errors + 1; end
+    if (link_clk !== 1'b0) begin $display("FAIL: the link's clock not held after a byte"); errors = errors + 1; end
     io_read(IO_INTSTAT_OFF[2:0], v);
-    if (!v[INTSTAT_PS2RDY_BIT] || v[INTSTAT_PS2ERR_BIT]) begin $display("FAIL: INTSTAT %04x after a byte", v); errors = errors + 1; end
+    if (!v[INTSTAT_LINKRDY_BIT] || v[INTSTAT_LINKERR_BIT]) begin $display("FAIL: INTSTAT %04x after a byte", v); errors = errors + 1; end
     #300000;                                   // longer than the receiver's watchdog
-    if (ps2_clk !== 1'b0) begin $display("FAIL: PS/2 clock released before the read"); errors = errors + 1; end
-    io_read(IO_PS2DATA_OFF[2:0], v);
-    if (v[PS2DATA_DATA_BIT +: 8] !== 8'hA5) begin $display("FAIL: PS2DATA %02x, expected a5", v[PS2DATA_DATA_BIT +: 8]); errors = errors + 1; end
+    if (link_clk !== 1'b0) begin $display("FAIL: the link's clock released before the read"); errors = errors + 1; end
+    io_write(IO_LINKDATA_OFF[2:0], 16'hFFFF);  // a command for the RP2354B: CPLD2 does nothing with it
     #2000;
-    if (ps2_clk !== 1'b1) begin $display("FAIL: PS/2 clock not released after the read"); errors = errors + 1; end
-    ps2_send(8'h3C);
-    #5000; io_read(IO_PS2DATA_OFF[2:0], v);
-    if (v[PS2DATA_DATA_BIT +: 8] !== 8'h3C) begin $display("FAIL: second byte %02x, expected 3c", v[PS2DATA_DATA_BIT +: 8]); errors = errors + 1; end
-    $display("PS/2: two bytes read from the shifter, clock held low between the stop bit and the read");
+    if (link_clk !== 1'b0 || !dut.f_linkrdy) begin $display("FAIL: a write to LINKDATA took the waiting byte"); errors = errors + 1; end
+    io_read(IO_LINKDATA_OFF[2:0], v);
+    if (v[LINKDATA_DATA_BIT +: 8] !== 8'hA5) begin $display("FAIL: LINKDATA %02x, expected a5", v[LINKDATA_DATA_BIT +: 8]); errors = errors + 1; end
+    #2000;
+    if (link_clk !== 1'b1) begin $display("FAIL: the link's clock not released after the read"); errors = errors + 1; end
+    link_send(8'h3C);
+    #5000; io_read(IO_LINKDATA_OFF[2:0], v);
+    if (v[LINKDATA_DATA_BIT +: 8] !== 8'h3C) begin $display("FAIL: second byte %02x, expected 3c", v[LINKDATA_DATA_BIT +: 8]); errors = errors + 1; end
+    io_read(IO_ID_OFF[2:0], v);
+    if (v !== 16'h6805) begin $display("FAIL: ID %04x, expected 6805", v); errors = errors + 1; end
+    $display("link: two bytes read from the shifter, clock held low between the stop bit and the read; ID 6805");
 
     #1000;
     if (errors == 0) $display("RESULT: PASS");

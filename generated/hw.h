@@ -4,7 +4,7 @@
 #include <stdint.h>
 
 #define BOARD_NAME "Griffin Jr."
-#define BOARD_REVISION 13
+#define BOARD_REVISION 14
 #define OSC_HZ 28636364UL
 #define CPU_CLOCK_HZ 14318182UL
 #define SLOT_CPU_CLOCKS 4
@@ -127,20 +127,14 @@
 #define INTSTAT_VBLANK (1u << 0)
 #define INTSTAT_HSYNC_BIT 1
 #define INTSTAT_HSYNC (1u << 1)
-#define INTSTAT_PS2RDY_BIT 2
-#define INTSTAT_PS2RDY (1u << 2)
-#define INTSTAT_PS2PORT_BIT 4
-#define INTSTAT_PS2PORT (1u << 4)
+#define INTSTAT_LINKRDY_BIT 2
+#define INTSTAT_LINKRDY (1u << 2)
 #define INTSTAT_DUARTIRQ_BIT 3
 #define INTSTAT_DUARTIRQ (1u << 3)
-#define INTSTAT_PS2ERR_BIT 5
-#define INTSTAT_PS2ERR (1u << 5)
+#define INTSTAT_LINKERR_BIT 5
+#define INTSTAT_LINKERR (1u << 5)
 #define INTSTAT_NMIBTN_BIT 7
 #define INTSTAT_NMIBTN (1u << 7)
-#define INTSTAT_PS2CLK_BIT 9
-#define INTSTAT_PS2CLK (1u << 9)
-#define INTSTAT_PS2DAT_BIT 10
-#define INTSTAT_PS2DAT (1u << 10)
 #define INTSTAT_VSYNCPIN_BIT 13
 #define INTSTAT_VSYNCPIN (1u << 13)
 #define INTSTAT_DEPIN_BIT 14
@@ -155,8 +149,8 @@
 #define INTEN_VBLANK (1u << 0)
 #define INTEN_HSYNC_BIT 1
 #define INTEN_HSYNC (1u << 1)
-#define INTEN_PS2_BIT 2
-#define INTEN_PS2 (1u << 2)
+#define INTEN_LINK_BIT 2
+#define INTEN_LINK (1u << 2)
 #define INTEN_DUART_BIT 3
 #define INTEN_DUART (1u << 3)
 #define IO_SDIO_OFFSET 4
@@ -178,11 +172,7 @@
 #define IO_GPIO_OFFSET 6
 #define IO_GPIO_ADDR (IO_BASE + 6)
 #define IO_GPIO (*(volatile uint16_t *)IO_GPIO_ADDR)
-#define IO_GPIO_RESET 0x0003
-#define GPIO_PS2CLK_BIT 0
-#define GPIO_PS2CLK (1u << 0)
-#define GPIO_PS2DAT_BIT 1
-#define GPIO_PS2DAT (1u << 1)
+#define IO_GPIO_RESET 0x0000
 #define GPIO_LED0_BIT 3
 #define GPIO_LED0 (1u << 3)
 #define GPIO_LED1_BIT 4
@@ -191,19 +181,15 @@
 #define GPIO_MONO (1u << 2)
 #define GPIO_HIRES_BIT 5
 #define GPIO_HIRES (1u << 5)
-#define GPIO_PS2SEL_BIT 6
-#define GPIO_PS2SEL (1u << 6)
-#define GPIO_PS2INH_BIT 7
-#define GPIO_PS2INH (1u << 7)
-#define IO_PS2DATA_OFFSET 8
-#define IO_PS2DATA_ADDR (IO_BASE + 8)
-#define IO_PS2DATA (*(volatile uint16_t *)IO_PS2DATA_ADDR)
-#define PS2DATA_DATA_BIT 0
-#define PS2DATA_DATA_SHIFT 0
-#define PS2DATA_DATA_WIDTH 8
-#define PS2DATA_DATA_MASK 0x00FF
-#define PS2DATA_PARITY_BIT 8
-#define PS2DATA_PARITY (1u << 8)
+#define IO_LINKDATA_OFFSET 8
+#define IO_LINKDATA_ADDR (IO_BASE + 8)
+#define IO_LINKDATA (*(volatile uint16_t *)IO_LINKDATA_ADDR)
+#define LINKDATA_DATA_BIT 0
+#define LINKDATA_DATA_SHIFT 0
+#define LINKDATA_DATA_WIDTH 8
+#define LINKDATA_DATA_MASK 0x00FF
+#define LINKDATA_PARITY_BIT 8
+#define LINKDATA_PARITY (1u << 8)
 #define IO_AUDIO_OFFSET 10
 #define IO_AUDIO_ADDR (IO_BASE + 10)
 #define IO_AUDIO (*(volatile uint16_t *)IO_AUDIO_ADDR)
@@ -221,7 +207,7 @@
 #define IO_ID_OFFSET 14
 #define IO_ID_ADDR (IO_BASE + 14)
 #define IO_ID (*(volatile uint16_t *)IO_ID_ADDR)
-#define IO_ID_RESET 0x6804
+#define IO_ID_RESET 0x6805
 #define ID_REV_BIT 0
 #define ID_REV_SHIFT 0
 #define ID_REV_WIDTH 8
@@ -435,9 +421,9 @@
 #define IRQ_VBLANK_LEVEL 1
 #define IRQ_VBLANK_VECTOR 25
 #define IRQ_VBLANK_VECTOR_ADDR 0x064
-#define IRQ_PS2_LEVEL 2
-#define IRQ_PS2_VECTOR 26
-#define IRQ_PS2_VECTOR_ADDR 0x068
+#define IRQ_LINK_LEVEL 2
+#define IRQ_LINK_VECTOR 26
+#define IRQ_LINK_VECTOR_ADDR 0x068
 #define IRQ_DUART_LEVEL 3
 #define IRQ_DUART_VECTOR 27
 #define IRQ_DUART_VECTOR_ADDR 0x06C

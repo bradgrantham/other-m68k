@@ -20,7 +20,7 @@ static const char *const emu_io_reg_names[] = {
     "INTEN",
     "SDIO",
     "GPIO",
-    "PS2DATA",
+    "LINKDATA",
     "AUDIO",
     "AUDCTL",
     "ID",

@@ -31,13 +31,22 @@
 //   luminance only; the word of a slot is shown as four nibbles, bits 15..12 first.  The
 //   burst stays under MONO's control.
 //
-// The audio periods and the burst window are timed by CPLD1's slot counter (AUDSTEP, BURST):
-// this chip has no counter of its own for them, which made room for a second PS/2 port.
+// * PIXHI[3:0] are bits 7..4 of the pixel register, beside LUMA[3:0], which are bits 3..0:
+//   the eight pins together are the byte, for the RP2354B to capture (glue revision 5).  In
+//   the 640-wide mode the register holds {the nibble that comes next, the nibble shown}.
 //
-// PS/2: two ports (A the keyboard, B the mouse) and one receiver; see "PS/2 receiver" below.
-// There is no holding register.  PS2DATA reads the receive shifter, and CPLD2 holds the
-// keyboard's clock low from the stop bit until PS2DATA is read, which is the protocol's own
-// way of making a keyboard wait (docs/rev2-plan.md, "Room in CPLD2").  The host checks parity.
+// The audio periods and the burst window are timed by CPLD1's slot counter (AUDSTEP, BURST):
+// this chip has no counter of its own for them.
+//
+// The link (glue revision 5; spec/board.json, "link"): the keyboard and the mouse are USB
+// devices on an RP2354B, which sends what they do as bytes on two wires, LINK_CLK and
+// LINK_DAT, in the eleven-bit frame a PS/2 device sends; see "The link's receiver" below.
+// There is no holding register.  LINKDATA reads the receive shifter, and CPLD2 holds the
+// clock wire low from the stop bit until LINKDATA is read, which makes the RP2354B keep its
+// next byte until then.  The host checks parity.  CPLD2 drives nothing else on the two
+// wires: the 68000 speaks to the RP2354B by writing LINKDATA, which stores nothing here and
+// which the RP2354B hears on the bus.  (Revisions 2 to 4 had PS/2 sockets on this receiver,
+// and revision 4 a second port, with GPIO bits that drove the lines; all of that is gone.)
 //
 // Serial lives in a 68681 DUART on the CPU bus (spec revision 2); CPLD2 only routes the
 // DUART's IRQ pin into the interrupt encoder (level 3) and INTSTAT.DUARTIRQ.
@@ -88,6 +97,7 @@ module cpld2_io #(
     output reg  [2:0]  ipl_n,
     // video: luminance DAC, three chroma pins (see the head of the file), composite sync (low = sync)
     output wire [3:0]  luma,
+    output wire [3:0]  pixhi,         // bits 7..4 of the pixel register (luma is bits 3..0)
     output reg  [2:0]  chroma,
     output reg         csync_n,
     // SD card, native 4-bit bus, all lines open drain (bit-banged through SDIO)
@@ -97,11 +107,10 @@ module cpld2_io #(
     inout  wire        sd_dat0,
     inout  wire        sd_dat1,
     inout  wire        sd_dat2,
-    // PS/2 (open drain): port A, the keyboard, and port B, the mouse
-    inout  wire        ps2_clk,
-    inout  wire        ps2_dat,
-    inout  wire        ps2b_clk,
-    inout  wire        ps2b_dat,
+    // the link from the RP2354B: its clock (open drain here: low while a byte waits to be
+    // read) and its data
+    inout  wire        link_clk,
+    input  wire        link_dat,
     // 68681 DUART interrupt request (open drain, active low)
     input  wire        duart_irq_n,
     // misc
@@ -129,7 +138,8 @@ module cpld2_io #(
 reg [2:0] ph2;
 reg [7:0] pix;                          // lores: the pixel shown; hires: {next nibble, nibble shown}
 reg [7:0] lo;
-assign luma = pix[3:0];
+assign luma  = pix[3:0];
+assign pixhi = pix[7:4];
 
 
 wire e0 = (ph2 == 3'd7);               // the coming edge is E0
@@ -139,7 +149,7 @@ wire        sel_intstat = (a[3:1] == IO_INTSTAT_OFF[2:0]);
 wire        sel_inten   = (a[3:1] == IO_INTEN_OFF[2:0]);
 wire        sel_sdio    = (a[3:1] == IO_SDIO_OFF[2:0]);
 wire        sel_gpio    = (a[3:1] == IO_GPIO_OFF[2:0]);
-wire        sel_ps2data = (a[3:1] == IO_PS2DATA_OFF[2:0]);
+wire        sel_linkdata = (a[3:1] == IO_LINKDATA_OFF[2:0]);
 wire        sel_id      = (a[3:1] == IO_ID_OFF[2:0]);
 wire        sel_audio   = (a[3:1] == IO_AUDIO_OFF[2:0]);
 wire        sel_audctl  = (a[3:1] == IO_AUDCTL_OFF[2:0]);
@@ -151,14 +161,14 @@ wire        rd_end = e0 & ~iocs_n &  rw;   // read side effects at E0
 // ---------------------------------------------------------------- registers
 reg [3:0]  inten;
 reg [5:0]  sdio;                        // DAT3, CLK, CMD, DAT0, DAT1, DAT2 drive bits (1 = released)
-reg [7:0]  gpio;                        // PS2CLK, PS2DAT, MONO, LED0, LED1, HIRES, PS2SEL, PS2INH
+reg [5:2]  gpio;                        // MONO, LED0, LED1, HIRES (bits 2..5; the others are not stored)
 reg [7:0]  aud_sh;                      // AUDIO register, and the pulse-width counter
 reg        aud_pin;
 reg        rec;                         // AUDCTL.REC: the AUDIO register records
 reg        cmp_s;                       // AIN_CMP, synchronised
 reg        run;                         // a conversion is running: the ramp is released and the register counts
-reg        f_ps2err;
-reg        f_vblank, f_hsync, f_ps2rdy;
+reg        f_linkerr;
+reg        f_vblank, f_hsync, f_linkrdy;
 reg        dirq_s;                      // DUART IRQ, synchronised, positive logic
 
 // sync inputs (positive logic inside)
@@ -177,18 +187,13 @@ assign sd_cmd  = sdio[SDIO_CMD_BIT]  ? 1'bz : 1'b0;
 assign sd_dat0 = sdio[SDIO_DAT0_BIT] ? 1'bz : 1'b0;
 assign sd_dat1 = sdio[SDIO_DAT1_BIT] ? 1'bz : 1'b0;
 assign sd_dat2 = sdio[SDIO_DAT2_BIT] ? 1'bz : 1'b0;
-// The two PS/2 ports.  GPIO.PS2CLK and PS2DAT drive the port GPIO.PS2SEL selects; the other
-// port's data line is released, and its clock is held low while GPIO.PS2INH is set.  Both
-// clocks are held low while a received byte waits to be read.  rel_a and rel_b ("clock
-// released") are flip-flops, so each pin's enable is one literal and the lines do not glitch.
-wire       psel = gpio[GPIO_PS2SEL_BIT];
-reg        rel_a, rel_b;
-assign ps2_clk  = rel_a ? 1'bz : rel_a;
-assign ps2b_clk = rel_b ? 1'bz : rel_b;
-assign ps2_dat  = (gpio[GPIO_PS2DAT_BIT] |  psel) ? 1'bz : 1'b0;
-assign ps2b_dat = (gpio[GPIO_PS2DAT_BIT] | ~psel) ? 1'bz : 1'b0;
+// The link's clock wire is held low while a received byte waits to be read.  link_rel
+// ("clock released") is a flip-flop, so the pin's enable is one literal and the wire does
+// not glitch.
+reg        link_rel;
+assign link_clk = link_rel ? 1'bz : link_rel;
 assign audio   = aud_pin;
-assign ain_ramp = run ? 1'bz : run;     // as the PS/2 clocks: the flop is the pin's value and its enable
+assign ain_ramp = run ? 1'bz : run;     // as the link's clock: the flop is the pin's value and its enable
 assign led     = {gpio[GPIO_LED1_BIT], gpio[GPIO_LED0_BIT]};
 
 // ---------------------------------------------------------------- chroma
@@ -207,18 +212,15 @@ always @* begin
     sel_intstat: begin
         rd_data[INTSTAT_VBLANK_BIT]    = f_vblank;
         rd_data[INTSTAT_HSYNC_BIT]     = f_hsync;
-        rd_data[INTSTAT_PS2RDY_BIT]    = f_ps2rdy;
+        rd_data[INTSTAT_LINKRDY_BIT]   = f_linkrdy;
         rd_data[INTSTAT_DUARTIRQ_BIT]  = dirq_s;
-        rd_data[INTSTAT_PS2ERR_BIT]    = f_ps2err;
+        rd_data[INTSTAT_LINKERR_BIT]   = f_linkerr;
         rd_data[INTSTAT_NMIBTN_BIT]    = nmibtn;
-        rd_data[INTSTAT_PS2PORT_BIT]   = ps2_port;
-        rd_data[INTSTAT_PS2CLK_BIT]    = psel ? ps2b_clk : ps2_clk;      // the selected port's lines
-        rd_data[INTSTAT_PS2DAT_BIT]    = psel ? ps2b_dat : ps2_dat;
         rd_data[INTSTAT_VSYNCPIN_BIT]  = vs;
         rd_data[INTSTAT_DEPIN_BIT]     = de;
         rd_data[INTSTAT_HSYNCPIN_BIT]  = hs;
     end
-    sel_ps2data: rd_data[8:0] = ps2_sh[9:1];           // PS2DATA.PARITY (bit 8) and PS2DATA.DATA
+    sel_linkdata: rd_data[8:0] = rx_sh[9:1];           // LINKDATA.PARITY (bit 8) and LINKDATA.DATA
     sel_sdio: begin                                // card line levels, same bits as the drivers
         rd_data[SDIO_DAT3_BIT] = sd_dat3;
         rd_data[SDIO_CLK_BIT]  = sd_clk;
@@ -234,31 +236,27 @@ always @* begin
 end
 assign d = io_rd ? rd_data : 16'bz;
 
-// ---------------------------------------------------------------- PS/2 receiver
-// 10-bit shifter loaded with a sentinel in bit 9 when the start bit is seen; data and
-// parity shift in from the top, so the sentinel reaching bit 0 marks the stop-bit edge
-// and the byte is then in bits 8..1 (bit 9 is the parity bit).  Parity is not checked here
-// (glue revision 3 on): PS2DATA shows the parity bit beside the byte and the host checks it.
-// PS2ERR is the stop bit alone.
+// ---------------------------------------------------------------- the link's receiver
+// The RP2354B sends a byte as a PS/2 device does: it makes the clock, and a frame is a start
+// bit (0), eight data bits low bit first, odd parity and a stop bit (1), each taken here at
+// a falling edge of the clock.  10-bit shifter loaded with a sentinel in bit 9 when the
+// start bit is seen; data and parity shift in from the top, so the sentinel reaching bit 0
+// marks the stop-bit edge and the byte is then in bits 8..1 (bit 9 is the parity bit).
+// Parity is not checked here (glue revision 3 on): LINKDATA shows the parity bit beside the
+// byte and the host checks it.  LINKERR is the stop bit alone.
 //
-// One receiver serves both ports.  While it is idle ps2_port follows port A's clock line: 1
-// (port B) while that line is high, 0 once it falls (and 0 throughout while the host holds
-// port B quiet with PS2INH, so that a byte the host sends to port A is clocked through the
-// receiver whole, as with one port, and one it sends to port B is not seen at all).  The receiver's clock and data are those
-// of ps2_port, so whichever port's clock falls first is the one received, and a frame or a
-// waiting byte freezes ps2_port (INTSTAT.PS2PORT).  A device that starts a frame while the
-// other port's is in progress is not heard; it is stopped by the hold that follows that
-// frame (both clocks low until PS2DATA is read), which comes before its own eleventh clock,
-// and the protocol has it send the byte again.
-reg        ps2c_s1, ps2c_s2;            // synchroniser
-reg        ps2c_q;
-wire       ps2_edge = ps2c_q & ~ps2c_s2;         // falling edge of the synchronised clock
-reg        ps2_busy;
-reg        ps2_port;                    // 0 = port A, 1 = port B
-reg [9:0]  ps2_sh;
-reg [1:0]  ps2_wd;                      // HSYNC periods since the last PS/2 clock edge
-reg        ps2_dat_s;                   // the data line of ps2_port, registered (stable around the clock edge)
-localparam [9:0] PS2_SENTINEL = 10'b10_0000_0000;
+// From the stop bit until LINKDATA is read the clock wire is held low (link_rel), and the
+// RP2354B starts no frame while it is low: that is the flow control, and there is no other
+// buffer.  A frame that stops part-way is given up after about three line times (rx_wd),
+// so a sender that restarts cannot leave the receiver waiting in the middle of a byte.
+reg        rxc_s1, rxc_s2;              // synchroniser
+reg        rxc_q;
+wire       rx_edge = rxc_q & ~rxc_s2;            // falling edge of the synchronised clock
+reg        rx_busy;
+reg [9:0]  rx_sh;
+reg [1:0]  rx_wd;                       // HSYNC periods since the last clock edge
+reg        rx_dat_s;                    // the data wire, registered (stable around the clock edge)
+localparam [9:0] RX_SENTINEL = 10'b10_0000_0000;
 
 // ---------------------------------------------------------------- IPL encoder
 function [2:0] max3;
@@ -267,10 +265,10 @@ function [2:0] max3;
 endfunction
 wire [2:0] l_vb  = (f_vblank & inten[INTEN_VBLANK_BIT]) ? IRQ_VBLANK_LEVEL : 3'd0;
 wire [2:0] l_hs  = (f_hsync  & inten[INTEN_HSYNC_BIT])  ? IRQ_HSYNC_LEVEL  : 3'd0;
-wire [2:0] l_ps2 = (f_ps2rdy & inten[INTEN_PS2_BIT])    ? IRQ_PS2_LEVEL    : 3'd0;
+wire [2:0] l_link = (f_linkrdy & inten[INTEN_LINK_BIT]) ? IRQ_LINK_LEVEL   : 3'd0;
 wire [2:0] l_du  = (dirq_s   & inten[INTEN_DUART_BIT])  ? IRQ_DUART_LEVEL  : 3'd0;
 wire [2:0] l_nmi = nmi_s ? IRQ_NMI_LEVEL : 3'd0;
-wire [2:0] level = max3(l_nmi, max3(max3(l_vb, l_hs), max3(l_ps2, l_du)));
+wire [2:0] level = max3(l_nmi, max3(max3(l_vb, l_hs), max3(l_link, l_du)));
 
 // ---------------------------------------------------------------- the one process
 always @(posedge fclk or negedge sysreset_n) begin
@@ -280,17 +278,17 @@ always @(posedge fclk or negedge sysreset_n) begin
         lo       <= 8'd0;
         inten    <= 4'd0;
         sdio     <= 6'h3F;              // SDIO reset 0x003F: every card line released
-        gpio     <= 8'b00000011;        // GPIO reset 0x0003: PS/2 released, colour, 320 wide, port A selected
+        gpio     <= 4'b0000;            // GPIO reset 0x0000: colour, 320 wide, LEDs off
         aud_sh   <= 8'd0; aud_pin <= 1'b0;
         rec      <= 1'b0; cmp_s <= 1'b0; run <= 1'b0;
         chroma   <= 3'b011; csync_n <= 1'b1;
-        f_ps2err <= 1'b0;
-        f_vblank <= 1'b0; f_hsync <= 1'b0; f_ps2rdy <= 1'b0; dirq_s <= 1'b0;
+        f_linkerr <= 1'b0;
+        f_vblank <= 1'b0; f_hsync <= 1'b0; f_linkrdy <= 1'b0; dirq_s <= 1'b0;
         hs_q     <= 1'b0; vs_q <= 1'b0; nmi_s <= 1'b0;
         ipl_n    <= 3'b111;
-        ps2c_s1  <= 1'b1; ps2c_s2 <= 1'b1; ps2c_q <= 1'b1;
-        ps2_busy <= 1'b0; ps2_sh <= 10'd0; ps2_wd <= 2'd0;
-        ps2_port <= 1'b1; ps2_dat_s <= 1'b1; rel_a <= 1'b1; rel_b <= 1'b1;
+        rxc_s1   <= 1'b1; rxc_s2 <= 1'b1; rxc_q <= 1'b1;
+        rx_busy  <= 1'b0; rx_sh <= 10'd0; rx_wd <= 2'd0;
+        rx_dat_s <= 1'b1; link_rel <= 1'b1;
         {ma18, ma17} <= FB_PAGE_HI;
     end else begin
         // -------- phase counter, synchronised by LATCH
@@ -328,30 +326,28 @@ always @(posedge fclk or negedge sysreset_n) begin
         vs_q    <= vs;
         nmi_s   <= nmibtn;
         dirq_s  <= ~duart_irq_n;
-        ps2c_s1 <= ps2_port ? ps2b_clk : ps2_clk;
-        ps2_dat_s <= ps2_port ? ps2b_dat : ps2_dat;
-        if (!ps2_busy & !f_ps2rdy)             // idle: B unless A's clock is low or the host holds B quiet
-            ps2_port <= ps2_clk & ~(gpio[GPIO_PS2INH_BIT] & ~psel);
-        rel_a <= ~f_ps2rdy & (psel ? ~gpio[GPIO_PS2INH_BIT] : gpio[GPIO_PS2CLK_BIT]);
-        rel_b <= ~f_ps2rdy & (psel ? gpio[GPIO_PS2CLK_BIT] : ~gpio[GPIO_PS2INH_BIT]);
-        ps2c_s2 <= ps2c_s1;
-        ps2c_q  <= ps2c_s2;
+        rxc_s1   <= link_clk;
+        rx_dat_s <= link_dat;
+        link_rel <= ~f_linkrdy;                // the clock is held while a byte waits
+        rxc_s2   <= rxc_s1;
+        rxc_q    <= rxc_s2;
 
-        // -------- register writes (data captured at E0 of a serviced I/O write)
+        // -------- register writes (data captured at E0 of a serviced I/O write; a write to
+        // LINKDATA stores nothing: it is for the RP2354B, which hears it on the bus)
         if (wr_en) begin
             if (sel_intstat) begin                     // W1C bits
                 if (d[INTSTAT_VBLANK_BIT])   f_vblank   <= 1'b0;
                 if (d[INTSTAT_HSYNC_BIT])    f_hsync    <= 1'b0;
-                if (d[INTSTAT_PS2ERR_BIT])   f_ps2err   <= 1'b0;
+                if (d[INTSTAT_LINKERR_BIT])  f_linkerr  <= 1'b0;
             end
             if (sel_inten)  inten   <= d[3:0];
             if (sel_sdio)   sdio    <= d[5:0];
-            if (sel_gpio)   gpio    <= d[7:0];
+            if (sel_gpio)   gpio    <= d[5:2];
             if (sel_audctl) rec     <= d[AUDCTL_REC_BIT];
             if (sel_audio)  aud_sh  <= d[7:0];
         end
         // -------- read side effects
-        if (rd_end & sel_ps2data) f_ps2rdy <= 1'b0;
+        if (rd_end & sel_linkdata) f_linkrdy <= 1'b0;
 
         // -------- interrupt flags (set wins over clear)
         if (vs_rise) f_vblank <= 1'b1;
@@ -371,24 +367,24 @@ always @(posedge fclk or negedge sysreset_n) begin
         else if (aud_sh == 8'hFF) aud_pin <= 1'b1;
         ipl_n <= ~level;
 
-        // -------- PS/2 receiver
-        if (ps2_edge) begin
-            ps2_wd <= 2'd0;
-            if (!ps2_busy) begin                       // start bit must be 0
-                if (!ps2_dat_s) begin
-                    ps2_busy <= 1'b1;
-                    ps2_sh   <= PS2_SENTINEL;
+        // -------- the link's receiver
+        if (rx_edge) begin
+            rx_wd <= 2'd0;
+            if (!rx_busy) begin                        // start bit must be 0
+                if (!rx_dat_s) begin
+                    rx_busy <= 1'b1;
+                    rx_sh   <= RX_SENTINEL;
                 end
-            end else if (ps2_sh[0]) begin              // stop bit: frame complete
-                ps2_busy <= 1'b0;
-                f_ps2rdy <= 1'b1;
-                f_ps2err <= ~ps2_dat_s;                // the stop bit must be 1
+            end else if (rx_sh[0]) begin               // stop bit: frame complete
+                rx_busy   <= 1'b0;
+                f_linkrdy <= 1'b1;
+                f_linkerr <= ~rx_dat_s;                // the stop bit must be 1
             end else begin                             // data bits 1..8 (LSB first), parity
-                ps2_sh  <= {ps2_dat_s, ps2_sh[9:1]};
+                rx_sh   <= {rx_dat_s, rx_sh[9:1]};
             end
-        end else if (hs_rise & ps2_busy) begin         // watchdog: ~3 HSYNC periods idle
-            if (&ps2_wd) ps2_busy <= 1'b0;
-            else ps2_wd <= ps2_wd + 2'd1;
+        end else if (hs_rise & rx_busy) begin          // watchdog: ~3 HSYNC periods idle
+            if (&rx_wd) rx_busy <= 1'b0;
+            else rx_wd <= rx_wd + 2'd1;
         end
 
     end
@@ -426,7 +422,7 @@ endmodule
 //PIN: luma_0         : 34
 //PIN: luma_2         : 35
 //PIN: luma_3         : 36
-//PIN: ps2_clk        : 37
+//PIN: link_clk       : 37
 //PIN: nmibtn         : 39
 //PIN: vsync          : 40
 //PIN: LATCH          : 41
@@ -454,9 +450,11 @@ endmodule
 //PIN: audio          : 70
 //PIN: burst_in       : 73
 //PIN: duart_irq_n    : 74
+//PIN: pixhi_0        : 75
+//PIN: pixhi_1        : 76
 //PIN: ain_ramp       : 77
-//PIN: ps2b_clk       : 79
-//PIN: ps2_dat        : 80
-//PIN: ps2b_dat       : 81
+//PIN: pixhi_2        : 79
+//PIN: link_dat       : 80
+//PIN: pixhi_3        : 81
 //PIN: fclk           : 83
 // ---- end pin block ----

@@ -302,7 +302,8 @@ the wheel has turned, upward as you roll it toward you, and `reports` counts the
 the mouse has sent. Here the mouse went up and to the right, its left button was held
 while it came back down, and then the wheel was turned two notches.
 
-If no mouse is plugged in, `mousetest` says so and waits for one.
+If no mouse is plugged in, `mousetest` says so and waits. Plug one into a USB socket and
+it carries on.
 
 Add `-p` and the program puts a pointer on the screen:
 
@@ -320,8 +321,8 @@ does on a mouse that has no wheel. Press any key to leave.
 []{.ix t="mouse!how it is read; pointer"}**Where the pointer lives**
 
 The Griffin Jr. itself has no pointer. A mouse does not know where it is, only how far it
-has moved, and up to sixty times a second it sends a report of that with the state of its
-buttons. The BIOS keeps those reports in a queue, in the order they came, and a program
+has moved, and up to sixty times a second a report of that reaches the BIOS, with the
+state of its buttons. The BIOS keeps those reports in a queue, in the order they came, and a program
 collects them when it is ready. Adding them up into a position, and drawing an arrow
 there, is the program's job, which is why the arrow in one program need not look like the
 arrow in another. It is also why a line drawn with `mousetest -p` follows the path your

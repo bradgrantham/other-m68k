@@ -23,7 +23,7 @@ assumes the previous ones pass.
 * Fit the SRAMs. Boot the real ROM. The POST runs the RAM test (1 MB, about 4 s, three dots) before
   using a stack and reports over serial; LED codes in `fw/README.md` tell you how far it got without serial.
   The banner is the last thing on serial: after it the BIOS releases port A to programs (spec rev 8),
-  so the monitor needs the video output and the PS/2 keyboard. Until video works the serial report
+  so the monitor needs the video output and a keyboard (on revision 2, a USB keyboard and an RP2354B with its firmware loaded). Until video works the serial report
   (`RAM ... OK`, then the banner: `Griffin Jr.` and `842K RAM available`) is all the firmware says;
 the firmware version, ROM checksum and ID are in the monitor's `info`, which needs video and a keyboard.
 

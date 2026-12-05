@@ -52,6 +52,7 @@ RXBUF=$(field 58 4); IRQCNT=$(field 62 2); ISRVAL=$(field 64 1); INTSTAT3=$(fiel
 GATED=$(field 66 2); GATEDCNT=$(field 68 2); CTCNT=$(field 70 2); CTPOLL=$(field 72 2)
 ISRSTOP=$(field 74 1); ISRTC=$(field 75 1); SRAERR=$(field 76 1); MR1RD=$(field 77 1)
 MR2RD=$(field 78 1); IVR=$(field 79 1); CUR=$(field 80 2); WORDRD=$(field 82 2)
+LINK=$(field 84 6); LINKST=$(field 90 2); LINKST2=$(field 92 2)
 
 echo "results: RAMOK=$RAMOK BERRCNT=$BERRCNT BERRADR=$BERRADR BERRINFO=$BERRINFO VBLANKS=$VBLANKS"
 echo "         SD=$SDFLAGS R1s=$SDR1 OCR=$OCR MARKER=$MARKER ID=$ID UNEXP=$UNEXP INTSTAT=$INTSTAT"
@@ -59,6 +60,7 @@ echo "         block0=$SDDATA lines/frame $LINES0 $LINES1 $LINES2"
 echo "duart:   IVR=$IVR MR1=$MR1RD MR2=$MR2RD SRA0=$SRA0 SRA1=$SRA1 WORDRD=$WORDRD SRARX=$SRARX first=$RXFIRST"
 echo "         isr-buf=$RXBUF irqs=$IRQCNT ISR=$ISRVAL INTSTAT.lo=$INTSTAT3 gated=$GATED/$GATEDCNT SRAERR=$SRAERR"
 echo "         counter: polls=$CTPOLL ISR tc/stop=$ISRTC/$ISRSTOP CUR:CLR=$CUR  timer irqs=$CTCNT"
+echo "link:    answer=$LINK INTSTAT waiting/after=$LINKST/$LINKST2"
 echo "serial:  $(tr '\n' ' ' < "$B/serial.txt" 2>/dev/null)"
 grep 'duart: channel A enabled' "$B/stderr.txt" | sed 's/^/note:    /'
 
@@ -83,10 +85,21 @@ check "SD: R7 index, 2 ACMD41 polls, CMD7 and CMD17 R1 indexes (got $SDR1)" [ "$
 check "SD: OCR ready with CCS" [ "$(echo "$OCR" | cut -c1-2)" = "C0" ]
 check "SD: block 0 contents" [ "$SDDATA" = "$(printf 'M68K-SD-TEST-BLO' | od -An -tx1 | tr -d ' \n' | tr 'a-f' 'A-F')" ]
 check "SD trace lists the 10 commands and the block read" [ "$(grep -c 'm68k-emu: sd: ' "$B/stderr.txt")" -eq 11 ]
+# The link to the RP2354B: LINK_CMD_STATUS written to LINKDATA, the answer read back from it
+check "link: STATUS answered A0 08 01, parity bit beside each byte (got $LINK)" [ "$LINK" = "01A000080001" ]
+check "link: INTSTAT.LINKRDY set while a byte waits ($LINKST)" [ $(( $(hexval "$LINKST") & 4 )) -eq 4 ]
+check "link: INTSTAT.LINKRDY clear once all three are read ($LINKST2)" [ $(( $(hexval "$LINKST2") & 4 )) -eq 0 ]
 # host-side unit test of the card model (CRC7/CRC16, 1- and 4-bit reads and writes, errors)
 "$B/sdtest" > "$B/sdtest.txt" 2>&1; sdstatus=$?
 cat "$B/sdtest.txt"
 if [ $sdstatus -ne 0 ] || grep -q '^FAIL' "$B/sdtest.txt"; then fail=1; fi
+
+# the RP2354B model (keyboard and mouse messages on the link), one run for each set of options
+for mode in main early held parity nokbd off; do
+    "$B/rptest" $mode > "$B/rptest.txt" 2>&1; rpstatus=$?
+    cat "$B/rptest.txt"
+    if [ $rpstatus -ne 0 ] || grep -q '^FAIL' "$B/rptest.txt"; then fail=1; fi
+done
 check "lines per frame: 262" [ "$(hexval "$LINES0")" -eq 262 ]
 check "lines per frame: 262 again" [ "$(hexval "$LINES1")" -eq 262 ]
 check "lines per frame: 262 a third time" [ "$(hexval "$LINES2")" -eq 262 ]

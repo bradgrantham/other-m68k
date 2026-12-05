@@ -5,20 +5,24 @@
 
 int fails, checks;
 
-/* ---- sinks for ps2.c ---- */
-static char kbd_out[256]; static int kbd_n;
-static uint16_t ev_out[64]; static int ev_n;
+/* ---- sinks for keys.c ---- */
+char test_kbd_out[256]; int test_kbd_n;
+uint16_t test_ev_out[64]; int test_ev_n;
+#define kbd_out test_kbd_out
+#define kbd_n test_kbd_n
+#define ev_out test_ev_out
+#define ev_n test_ev_n
 void input_kbd_push(uint8_t c) { if (kbd_n < 255) kbd_out[kbd_n++] = (char)c; kbd_out[kbd_n] = 0; }
 void input_key_event_push(uint16_t ev) { if (ev_n < 64) ev_out[ev_n++] = ev; }
-static uint8_t reply_out[8]; static int reply_n;
-void kbd_response(uint8_t b) { if (reply_n < 8) reply_out[reply_n++] = b; }
-static void kbd_reset(void) { kbd_n = 0; kbd_out[0] = 0; ev_n = 0; }
+void test_kbd_reset(void) { kbd_n = 0; kbd_out[0] = 0; ev_n = 0; }
+#define kbd_reset test_kbd_reset
 
 /* ---- stand-ins for joy.c (only joy_scale is exercised; the rest touches the DUART) ---- */
 volatile uint32_t ticks;
 void delay_us(uint32_t us) { (void)us; }
 uint16_t irq_disable(void) { return 0; }
 void irq_restore(uint16_t sr) { (void)sr; }
+uint16_t irq_block_link(void) { return 0; }
 
 /* ---- DUART channel A stand-in for fs.c's /dev/ttya ---- */
 char test_serial_out[256]; int test_serial_out_n;
@@ -27,7 +31,20 @@ void serial_putc(int c) { if (test_serial_out_n < 255) test_serial_out[test_seri
 int serial_getc(void) { return serial_in_r < serial_in_w ? serial_in[serial_in_r++] : -1; }
 void test_serial_feed(const char *s) { while (*s && serial_in_w < 256) serial_in[serial_in_w++] = (uint8_t)*s++; }
 void test_serial_reset(void) { test_serial_out_n = 0; test_serial_out[0] = 0; serial_in_r = serial_in_w = 0; }
-static void feed(const uint8_t *b, int n) { while (n--) ps2_feed(*b++); }
+/* Keys as a PS/2 keyboard of scan code set 2 would have sent them (E0 = the second group,
+ * F0 = the key came up), which is how these sequences were first written: taken apart here
+ * and given to keys.c by code. */
+static void feed(const uint8_t *b, int n)
+{
+    uint16_t ext = 0; int up = 0;
+    while (n--) {
+        uint8_t c = *b++;
+        if (c == 0xE0) { ext = KEY_EXTENDED; continue; }
+        if (c == 0xF0) { up = 1; continue; }
+        key_code((uint16_t)(c | ext), !up);
+        ext = 0; up = 0;
+    }
+}
 
 static void test_printf(void)
 {
@@ -95,9 +112,9 @@ static void test_srec(void)
     CHECK(srec_line(&s, "S1130010285F245F2212226A000424290008237C1Ax") == -1); /* trailing junk */
 }
 
-static void test_ps2(void)
+static void test_keys(void)
 {
-    ps2_init(); kbd_reset();
+    keys_init(); kbd_reset();
     static const uint8_t seq1[] = { 0x1C, 0xF0, 0x1C };                /* a */
     feed(seq1, sizeof seq1);
     CHECK_STR(kbd_out, "a");
@@ -128,20 +145,22 @@ static void test_ps2(void)
     feed(seq7, sizeof seq7);                                             /* Del PgUp Home End */
     CHECK_STR(kbd_out, "\033[3~\033[5~\033[H\033[F");
     kbd_reset();
-    static const uint8_t seq8[] = { 0xE1, 0x14, 0x77, 0xE1, 0xF0, 0x14, 0xF0, 0x77, 0x29 }; /* Pause then space */
-    feed(seq8, sizeof seq8);
-    CHECK_STR(kbd_out, " ");
-    kbd_reset();
-    static const uint8_t seq9[] = { 0xFA, 0xAA, 0x12, 0x4E, 0xF0, 0x4E, 0xF0, 0x12, 0x55 };  /* ack, bat, Shift+- , = */
-    reply_n = 0;
+    static const uint8_t seq9[] = { 0x12, 0x4E, 0xF0, 0x4E, 0xF0, 0x12, 0x55 };  /* Shift+- , = */
     feed(seq9, sizeof seq9);
     CHECK_STR(kbd_out, "_=");
-    CHECK(reply_n == 2 && reply_out[0] == 0xFA && reply_out[1] == 0xAA);    /* replies go to kbd.c, not the queue */
-    /* parity is checked here, not in the glue: PS2DATA bit 8 is the frame's parity bit */
-    CHECK(ps2_parity_ok(0x01C) && !ps2_parity_ok(0x11C));       /* 0x1C has three ones */
-    CHECK(ps2_parity_ok(0x1F0) && !ps2_parity_ok(0x0F0));       /* 0xF0 has four */
-    CHECK(ps2_parity_ok(0x100) && !ps2_parity_ok(0x000) && !ps2_parity_ok(0x0FF) && ps2_parity_ok(0x1FF));
-    CHECK(ps2_parity_ok(0xFE1C));                               /* bits above 8 do not count */
+    kbd_reset();
+    static const uint8_t seq10[] = { 0x12, 0x59, 0xF0, 0x12, 0x1C, 0xF0, 0x1C, 0xF0, 0x59, 0x1C };  /* both Shifts, one let go: still shifted */
+    feed(seq10, sizeof seq10);
+    CHECK_STR(kbd_out, "Aa");
+    kbd_reset();
+    static const uint8_t seq11[] = { 0xE0, 0x14, 0x21, 0xF0, 0x21, 0xE0, 0xF0, 0x14, 0x21 };    /* right Ctrl+c, then c */
+    feed(seq11, sizeof seq11);
+    CHECK(kbd_n == 2 && kbd_out[0] == 3 && kbd_out[1] == 'c');
+    /* parity is checked in the BIOS, not in the glue: LINKDATA bit 8 is the frame's parity bit */
+    CHECK(link_parity_ok(0x01C) && !link_parity_ok(0x11C));       /* 0x1C has three ones */
+    CHECK(link_parity_ok(0x1F0) && !link_parity_ok(0x0F0));       /* 0xF0 has four */
+    CHECK(link_parity_ok(0x100) && !link_parity_ok(0x000) && !link_parity_ok(0x0FF) && link_parity_ok(0x1FF));
+    CHECK(link_parity_ok(0xFE1C));                               /* bits above 8 do not count */
 }
 
 /* ---- console ---- */
@@ -401,12 +420,12 @@ int main(int argc, char **argv)
     test_printf();
     test_queue();
     test_srec();
-    test_ps2();
+    test_keys();
     test_console();
     test_hexdump();
     test_sd();
     test_audio();
-    test_mouse();
+    test_link();
     test_elf(argc > 2 ? argv[2] : 0);
     test_clock();
     test_joy();

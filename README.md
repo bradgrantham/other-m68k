@@ -8,19 +8,21 @@ conversion: `docs/rev2-plan.md` ("State of `main`") says which layers are done. 
 was built, rev C3 (12 MHz, RGB332, AD724 encoder), is the tag `rev-c3`; work on it continues on
 the branch `rev-c3-bringup`. The table below is revision 2.
 
-**Decided 2026-12-04 and not yet in the spec, the table or anything below:** revision 2
-gets an RP2350 as an I/O device, for a second picture and sound output over HDMI and a USB
-keyboard and mouse in place of PS/2; composite video, the audio jacks and the rest stay.
-`docs/rp2350-proposal.md` has the design and what is still open.
+**Decided 2026-12-04:** revision 2 has an RP2354B as an I/O device, for a second picture
+and sound output over HDMI and a USB keyboard and mouse in place of PS/2; composite video,
+the audio jacks and the rest stay. The keyboard and mouse path is in the spec, CPLD2, the
+BIOS and the emulator (the RP2354B sends messages through CPLD2's receiver: the spec's
+`link`). The RP2354B's own firmware, the capture of the picture and sound, and its page of
+the schematic are still to come. `docs/rp2350-proposal.md` has the design and what is open.
 
 | | |
 |---|---|
 | CPU | MC68HC000 at 14.318 MHz (a 28.636 MHz oscillator, 8 x the NTSC colour subcarrier, divided in the glue) |
 | RAM | 1 MB: 2x AS6C4008-55PCN 512Kx8 SRAM, word wide, time-sliced with the video fetch |
 | ROM | 1 MB window: 2x SST39SF040 flash, word wide; 256 KB BIOS image (in-system programmable, overlaid at address 0 at reset) plus a 768 KB FAT12 volume the BIOS mounts as drive C: |
-| Video | memory-mapped 320x240 framebuffer of hue/saturation/luminance bytes, two pages, and a 640x240 mode of 16 greys in the same memory; composite video made by the glue and a few resistors, with no encoder chip; NTSC |
+| Video | memory-mapped 320x240 framebuffer of hue/saturation/luminance bytes, two pages, and a 640x240 mode of 16 greys in the same memory; composite video made by the glue and a few resistors, with no encoder chip; NTSC. The same picture over HDMI from the RP2354B (decided, not built) |
 | Glue | two ATF1508AS CPLDs ("MMU" and "I/O + shifter"), two 74AHCT245 bus transceivers |
-| I/O | PS/2 keyboard and PS/2 mouse (two ports on one receiver), Atari joystick/paddle port (DE-9 on the DUART's I/O pins), microSD card on a bit-banged 4-bit SD bus, 68681 DUART serial on two FTDI headers (channel A at 38400 8N1 carries the POST and banner, then belongs to programs as `/dev/ttya`; channel B is free), 8-bit audio out (one sample per video line, played by the CPLD as a pulse of that width) and in (a line-level jack; the same register times a ramp against the input once a line), 2 LEDs, NMI button |
+| I/O | USB keyboard and mouse (two USB-A sockets on an RP2354B, which reports them to the 68000 through a serial receiver in the glue and never answers a bus cycle), Atari joystick/paddle port (DE-9 on the DUART's I/O pins), microSD card on a bit-banged 4-bit SD bus, 68681 DUART serial on two FTDI headers (channel A at 38400 8N1 carries the POST and banner, then belongs to programs as `/dev/ttya`; channel B is free), 8-bit audio out (one sample per video line, played by the CPLD as a pulse of that width) and in (a line-level jack; the same register times a ramp against the input once a line), 2 LEDs, NMI button |
 | Power | USB-C, 5 V |
 
 ## Layout
@@ -29,7 +31,7 @@ keyboard and mouse in place of PS/2; composite video, the audio jacks and the re
 |---|---|
 | `spec/board.json` | **the single source of truth**: memory map, registers, interrupts, video timing, syscalls, ABI |
 | `tools/gen.py` | generates everything in `generated/` from the spec (`make gen`; `make check-gen` in CI) |
-| `generated/` | C/asm headers, linker scripts, Verilog parameters, syscall stubs/dispatcher, emulator tables, the modelled colour of every pixel byte (`palette.h`), `HARDWARE.md` |
+| `generated/` | C/asm headers, linker scripts, Verilog parameters, syscall stubs/dispatcher, emulator tables, the modelled colour of every pixel byte (`palette.h`), the messages between the RP2354B and the BIOS (`link.h`), `HARDWARE.md` |
 | `docs/architecture.md` | the bus-timing contract: slot schedule, decode, alignment, peripherals |
 | `docs/bringup.md` | staged hardware bring-up plan |
 | `docs/programmers-guide.md` | programmer's guide: writing applications with the SDK, and programming the hardware directly |
@@ -41,13 +43,13 @@ keyboard and mouse in place of PS/2; composite video, the audio jacks and the re
 | `docs/pico-2-griffin-jr.md` | an aside, not planned: what the machine would be on a Pico 2 alone, with no 68000 |
 | `docs/tape-in-brief.md` | the brief that asked for an audio input built from a few parts; what became of it (a converter timed by CPLD2) is in the rev 2 plan and the spec's `audio_in` |
 | `hdl/` | Verilog for both CPLDs plus a system testbench with a 68000 bus model |
-| `emu/` | SDL2 emulator (Musashi 68000 core), used to run the firmware and user programs |
-| `fw/` | BIOS/monitor ROM: POST, serial, video console, PS/2 keyboard and mouse, exceptions, monitor (drives C: and D:, scripts, AUTOEXEC.CMD), syscalls, FatFs with long names, flash volume driver, clock, ELF loader |
+| `emu/` | SDL2 emulator (Musashi 68000 core), used to run the firmware and user programs; it models the RP2354B as the 68000 sees it (keys and mouse as messages) |
+| `fw/` | BIOS/monitor ROM: POST, serial, video console, keyboard and mouse (the RP2354B's messages), exceptions, monitor (drives C: and D:, scripts, AUTOEXEC.CMD), syscalls, FatFs with long names, flash volume driver, clock, ELF loader |
 | `sdk/` | user-program crt0, linker script, syscall library, newlib shim, the graphics library (`gfx.h`), examples |
 | `flashfs/` | the files that go into the C: volume besides the SDK examples (AUTOEXEC.CMD, README.TXT) |
 | `kicad/` | generated schematic and PCB |
 | `enclosure/` | printed case generated from the released board (OpenSCAD) |
-| `rp2350/` | bench experiments for the RP2350, not yet part of the machine: `hdmi-audio-test/` is firmware for a Pico 2 that sends HDMI with sound and reads a USB keyboard and mouse, with a host test of its stream |
+| `rp2350/` | bench experiments for the RP2354B, whose firmware for the machine is not written yet: `hdmi-audio-test/` is firmware for a Pico 2 that sends HDMI with sound and reads a USB keyboard and mouse, with a host test of its stream |
 
 ## Building
 

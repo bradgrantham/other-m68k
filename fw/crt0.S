@@ -12,8 +12,8 @@
 #include "hw.inc"
 
 	.equ	STUB_SIZE, 10		/* move.w #imm,-(sp) (4) + jmp abs.l (6) */
-/* GPIO value with the open-drain PS/2 lines released (= IO_GPIO_RESET, which hw.inc lacks). */
-	.equ	GPIO_IDLE, GPIO_PS2CLK_MASK + GPIO_PS2DAT_MASK
+/* GPIO at rest (= IO_GPIO_RESET, which hw.inc lacks): LEDs off, color, 320 wide. */
+	.equ	GPIO_IDLE, 0
 
 /* ------------------------------------------------------------------------- */
 	.section .vectors,"a"
@@ -26,7 +26,7 @@ _vectors:
 	.if	vn == 25
 	.long	irq_vblank		/* level 1 autovector */
 	.elseif	vn == 26
-	.long	irq_ps2			/* level 2 autovector */
+	.long	irq_link		/* level 2 autovector */
 	.elseif	vn == 27
 	.long	irq_duart		/* level 3 autovector */
 	.elseif	vn == 28
@@ -62,7 +62,7 @@ vec_stubs:
 _start:
 	move.w	#0x2700,%sr
 	move.w	#0,IO_INTEN_ADDR		/* no interrupts */
-	move.w	#(GPIO_IDLE + GPIO_LED0_MASK),%d7	/* GPIO shadow: PS/2 lines released, LED0 on */
+	move.w	#(GPIO_IDLE + GPIO_LED0_MASK),%d7	/* GPIO shadow: LED0 on */
 	move.w	%d7,IO_GPIO_ADDR
 	lea	1f,%a6
 	jmp	duart_reset_init		/* 38400 8N1, TX+RX enabled, IMR = 0 */
@@ -253,3 +253,17 @@ irq_disable:
 irq_restore:
 	move.w	6(%sp),%sr
 	rts
+/* uint16_t irq_block_link(void): raise the interrupt mask to level 2, the link's, if it is
+ * lower (never lower it); d0 = the SR as it was, for irq_restore. */
+	.globl	irq_block_link
+irq_block_link:
+	move.w	%sr,%d0
+	move.w	%d0,%d1
+	andi.w	#0x0700,%d1
+	cmpi.w	#0x0200,%d1
+	bcc.s	1f
+	move.w	%d0,%d1
+	andi.w	#0xF8FF,%d1
+	ori.w	#0x0200,%d1
+	move.w	%d1,%sr
+1:	rts

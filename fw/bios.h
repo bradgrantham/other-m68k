@@ -8,6 +8,7 @@
 #include "hw.h"
 #include "duart.h"
 #include "syscalls.h"
+#include "link.h"
 #include "bios_syscalls.h"
 #include "audio.h"
 
@@ -81,32 +82,42 @@ int srec_line(struct srec_state *s, const char *line);
 /* Formats "aaaaaa xx xx .. cccccccc" for n <= 8 bytes into out (>= 40 chars). */
 void hexdump_line(char *out, uint32_t addr, const uint8_t *data, int n);
 
-/* ---- ps2.c: set-2 scan code decoder (pure) ---- */
-void ps2_init(void);
-void ps2_feed(uint8_t b);
-int ps2_parity_ok(uint16_t ps2data);    /* odd parity over PS2DATA bits 8..0 */
-/* Sinks, provided by input.c and kbd.c (or the host test). */
+/* ---- keys.c: key numbers -> key codes -> characters and raw events; the repeat (pure) ---- */
+void keys_init(void);
+void key_usage(uint8_t usage, int down);    /* a key by its USB usage number (a KEY message) */
+void key_code(uint16_t code, int down);     /* a key by the machine's code (set 2 number | KEY_EXTENDED) */
+void keys_service(void);                    /* once a frame, from the VBLANK interrupt: the repeat of a held key */
+void keys_release_all(void);                /* the keyboard went away */
+uint8_t keys_leds(void);                    /* LINK_LED_* as they should be now */
+/* Sinks, provided by input.c (or the host test). */
 void input_kbd_push(uint8_t ascii);
 void input_key_event_push(uint16_t ev);
-void kbd_response(uint8_t b);           /* 0xAA, 0xFA, 0xFE, 0xEE: a reply from the keyboard, not a key */
 
-/* ---- kbd.c: host-to-device bytes (bit-banged), the answer to the keyboard's power-on code ---- */
-int ps2_send(int port, uint8_t b);      /* port 0 = A (keyboard), 1 = B (mouse). 1 = clocked in and acknowledged;
-                                         * masks interrupts for ~1.2 ms, and for 15 ms if nothing is there to clock it */
-int kbd_send(uint8_t b);                /* ps2_send to the keyboard, counting failures */
-void kbd_service(void);                 /* once a frame, from the VBLANK interrupt */
-extern uint32_t kbd_bat_answered, kbd_send_failures;
+/* ---- link.c: the messages from the RP2354B (keyboard and mouse), and the commands to it ---- */
+void link_init(void);
+void link_byte(uint8_t b);                  /* a good byte from LINKDATA (irq_link) */
+void link_rx_error(void);                   /* one with a wrong parity or stop bit */
+int link_parity_ok(uint16_t linkdata);      /* odd parity over LINKDATA bits 8..0 */
+void link_service(void);                    /* once a frame, from the VBLANK interrupt */
+void link_leds(uint8_t leds);               /* set the keyboard's lights (LINK_LED_*) */
+void link_wait_keyboard(void);              /* before the first prompt: let a keyboard be found, for ESC held in the POST */
+int link_answered(void);                    /* the RP2354B has sent a STATUS since start-up */
+int link_version(void);                     /* its firmware's version, from that STATUS */
+int link_keyboard(void);                    /* it has a keyboard */
+extern uint32_t link_errors, link_messages, link_dropped;
+/* Provided by irq.c (or the host test): the two writes the RP2354B hears. */
+void link_send(uint8_t b);                  /* a command byte, written to LINKDATA */
+void link_gpio_again(void);                 /* GPIO written again from its shadow */
 
-/* ---- mouse.c: the mouse on PS/2 port B ---- */
+/* ---- mouse.c: the queue of the mouse's reports ---- */
 void mouse_init(void);
-void mouse_service(void);               /* once a frame, from the VBLANK interrupt: starts a mouse, a step a frame */
-void mouse_byte(uint8_t b);             /* a good byte from port B (irq_ps2) */
-void mouse_rx_error(void);              /* a byte from port B with a bad parity or stop bit */
+void mouse_report(int dx, int dy, int dz, uint8_t buttons);     /* a MOUSE message (link.c) */
+void mouse_attach(int there, int wheel);    /* from a STATUS message */
 void mouse_flush(void);                 /* empty the queue of reports */
 int mouse_take(struct mouse *m, int all);   /* sys_mouse (all) and sys_mouse_next; the count taken or E_NODEV */
-int mouse_present(void);                /* a mouse has been set up and is reporting */
+int mouse_present(void);
 int mouse_has_wheel(void);
-extern uint32_t mouse_reports, mouse_resyncs, mouse_overruns, mouse_send_failures, mouse_starts;
+extern uint32_t mouse_reports, mouse_overruns;
 
 /* ---- console.c: text on a page, 53x24 in a 6x10 font at 320 wide, 80x24 in an 8x10 font at 640 ---- */
 #define CON_FONT_W 6
@@ -154,7 +165,6 @@ int input_getchar(void);                /* blocking */
 int input_key_event(void);              /* -1 if none */
 extern struct queue serial_rx_q;
 extern uint32_t serial_rx_overruns;
-extern uint32_t ps2_errors;
 
 /* ---- irq.c ---- */
 typedef void (*irq_hook_fn)(void);
@@ -168,8 +178,9 @@ void irq_reset_user(void);              /* drop user hooks, default INTEN */
 void irq_update_inten(void);
 uint16_t irq_disable(void);             /* crt0.S */
 void irq_restore(uint16_t sr);
+uint16_t irq_block_link(void);          /* crt0.S: raise the mask to level 2 (the link's); returns the old SR for irq_restore */
 void irq_vblank(void);
-void irq_ps2(void);
+void irq_link(void);
 void irq_duart(void);
 void irq_hsync(void);                   /* irq_hsync.S */
 

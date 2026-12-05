@@ -669,6 +669,30 @@ def gen_syscalls_h(d):
     A("#endif /* SYSCALLS_H */")
     return "\n".join(o) + "\n"
 
+# The messages between the RP2354B and the BIOS (spec link) as C constants, in a header that
+# depends on nothing else: the BIOS, the emulator and the RP2354B's firmware all include it.
+def gen_link_h(d):
+    k = d["link"]
+    import textwrap
+    def para(text, indent):
+        return textwrap.wrap(text, 96, initial_indent=" * " + indent, subsequent_indent=" * " + indent)
+    o = ["/* %s */" % HDR, "/* The link between the RP2354B (USB keyboard and mouse) and the BIOS: spec/board.json, link.",
+         " *"] + para(k["framing"], "") + [" *", " * To the BIOS, through CPLD2's receiver (LINKDATA):"]
+    for m in k["to_bios"]:
+        o.append(" *   %-7s %d bytes  %s" % (m["name"], m["bytes"], m["layout"]))
+        o += para(m["desc"], "      ")
+    o += [" *", " * From the BIOS, one byte written to LINKDATA:"]
+    for m in k["from_bios"]:
+        o.append(" *   %-7s %s" % (m["name"], m["byte"]))
+        o += para(m["desc"], "      ")
+    o += [" */", "#ifndef GENERATED_LINK_H", "#define GENERATED_LINK_H", ""]
+    for kk, vv in k["constants"].items():
+        o.append("#define %-22s %s" % (kk, vv))
+    o += ["#define %-22s %d    /* the RP2354B's clock on the link, Hz: a byte is 11 bits */" % ("LINK_CLOCK_HZ", k["clock_hz"]),
+          "#define %-22s %d    /* mouse messages a second at most (abi.constants MOUSE_RATE) */" % ("LINK_MOUSE_RATE", d["abi"]["constants"]["MOUSE_RATE"]),
+          "", "#endif", ""]
+    return "\n".join(o)
+
 def gen_syscall_stubs(d):
     o = ["/* %s */" % HDR,
          "/* User-side TRAP stubs. m68k-elf gcc passes every argument on the stack, 4 bytes each,",
@@ -878,8 +902,26 @@ def gen_doc(d):
         if not isinstance(vv, list):
             return str(vv)
         return ", ".join("`%s` (%s)" % (x["path"], x["desc"]) if isinstance(x, dict) else str(x) for x in vv)
-    for k in ("serial", "ps2", "sd", "filesystem", "audio", "joystick", "power", "reset"):
+    for k in ("serial", "sd", "filesystem", "audio", "joystick", "power", "reset"):
         A("**%s**: %s" % (k, "; ".join("%s: %s" % (kk, peripheral_value(vv)) for kk, vv in d[k].items()))); A("")
+    k = d["link"]
+    A("## The link to the RP2354B: keyboard and mouse"); A("")
+    A(k["desc"]); A("")
+    A("**The wires.** %s (the RP2354B clocks at %d Hz, so a byte takes %.2f ms)" % (k["wire"][0].upper() + k["wire"][1:], k["clock_hz"], 11000.0 / k["clock_hz"])); A("")
+    A("**Messages.** " + k["framing"]); A("")
+    A("| To the BIOS | Bytes | Layout | Meaning |"); A("|---|---|---|---|")
+    for m in k["to_bios"]:
+        A("| %s | %d | `%s` | %s |" % (m["name"], m["bytes"], m["layout"], m["desc"]))
+    A("")
+    A("| From the BIOS (a write to LINKDATA) | Byte | Meaning |"); A("|---|---|---|")
+    for m in k["from_bios"]:
+        A("| %s | `%s` | %s |" % (m["name"], m["byte"], m["desc"]))
+    A("")
+    A("`generated/link.h` has these as constants for the BIOS, the emulator and the RP2354B's firmware:"); A("")
+    A("| Name | Value |"); A("|---|---|")
+    for kk, vv in k["constants"].items():
+        A("| %s | %s |" % (kk, vv))
+    A("")
     A("## System calls"); A(""); A(d["syscall"]["desc"]); A("")
     A("| # | Name | Prototype | Description |"); A("|---|---|---|---|")
     for s in d["syscalls"]:
@@ -930,6 +972,7 @@ def main():
         "palette.h": gen_palette_h(d),
         "audio_in.h": gen_audio_in_h(d),
         "audio_in.inc": gen_audio_in_inc(d),
+        "link.h": gen_link_h(d),
         "HARDWARE.md": gen_doc(d),
     }
     os.makedirs(a.out, exist_ok=True)

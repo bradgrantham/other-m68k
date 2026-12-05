@@ -3,7 +3,7 @@
 256 KB ROM image (the first 256 KB of the 1 MB window of the two SST39SF040 flash chips; the
 other 768 KB are drive C:): power-on self test, 68681 DUART serial (38400 8N1), a video
 console in two widths (53x24 in color, 80x24 in 16 grays) that keeps to the part of the
-screen the display shows, PS/2 keyboard, exception reporting, a wall clock, machine monitor
+screen the display shows, a USB keyboard and mouse by way of the RP2354B's messages, exception reporting, a wall clock, machine monitor
 with S-record upload, scripts and file commands, two FAT volumes through FatFs R0.15 with
 long names and directories (C:, the FAT12 volume in the flash, and D:, the SD card on the
 native 4-bit bus, bit-banged), an ELF loader (`run`, `sys_exec`, a DOS-like search path), the
@@ -24,17 +24,16 @@ make flash            # (top level, part of `make all`) fw/build/c.img: the C: v
                       # fw/build/rom_even.bin (U4, D15..D8) and rom_odd.bin (U5, D7..D0): its
                       # byte lanes, the two 512 KB chip images for the TL866
 make run              # (top level) the emulator on flash.img, --rom-save flash.img: C: persists
-make -C fw test       # host unit tests (1126 checks): printf, queue, srec, ps2, console (both
-                      # widths, margins), hexdump, the joystick, the mouse, the audio stream, sys_audio_rec and
+make -C fw test       # host unit tests (884 checks): printf, queue, srec, the keys, console (both
+                      # widths, margins), hexdump, the joystick, the link's messages, the key repeat and the
+                      # mouse's queue (test/test_link.c), the audio stream, sys_audio_rec and
                       # the recording into a program's buffer,
                       # the SD driver against the emulator's card model, ELF parser
                       # (+ ../sdk/build/hello.elf), the clock's calendar arithmetic, FatFs + fd
                       # table on both drives: D: a FAT32 image, C: a FAT12 image in a simulated
                       # flash array (images made with mkfs.vfat/mcopy; skipped if those are missing)
 make -C fw test-ctors # static constructors: build/test/rom_ctors.bin (the BIOS + test/ctors.c and
-                      # test/ctors_cxx.cpp) booted in ../emu/build/m68k-emu, 24 checks (one of
-                      # them, "monitor ran `info`", fails as of 2026-11-29: test/ctors.py still
-                      # looks for a line of the old `info` output)
+                      # test/ctors_cxx.cpp) booted in ../emu/build/m68k-emu, 24 checks
 make -C fw clean      # removes fw/build, flash.img and any firmware zip in it included
 ```
 
@@ -42,7 +41,8 @@ The top-level `make check` runs these and the tests that need the whole machine 
 emulator: `tests/console` (the console's two widths, margins, `help`, `info`, the pause),
 `tests/edit`, `tests/sdk-ctors`, `tests/sstv`, `tests/audioin`, `tests/memops` (`memcpy` and
 `memmove`, which the SDK's start-up object takes from `memops.S` here), `tests/mouse` (the
-mouse on PS/2 port B: starting it, `mousetest`, the queue through a program of the test's own)
+keyboard and the mouse as the RP2354B delivers them: what `info` finds, `mousetest`, the queue
+through a program of the test's own, a damaged byte, the key repeat, the Caps Lock light)
 and `tests/paint` (the paint program driven by the mouse, the keys and the joystick, its
 saved files compared with the same pictures drawn on the PC).
 
@@ -105,7 +105,7 @@ that does not fit fails the build with mcopy's "Disk full".
 Run in the emulator:
 
 ```
-make run                                                        # window + PS/2 keyboard, C: kept
+make run                                                        # window + keyboard, C: kept
 emu/build/m68k-emu --rom fw/build/flash.img --headless --frames 500 --type "help\n"
 ```
 
@@ -113,7 +113,7 @@ emu/build/m68k-emu --rom fw/build/flash.img --headless --frames 500 --type "help
 `--rom fw/build/rom.bin` alone boots with C: unformatted (all 0xFF: `C:?> `, `format C:`).
 
 The serial port is the emulator's stdin/stdout (`--serial-log FILE` keeps a copy;
-`--serial-type "text\n"` injects serial input, `--type` types on the PS/2 keyboard). Only
+`--serial-type "text\n"` injects serial input, `--type` types on the keyboard). Only
 the POST and the banner reach serial: after that the console is video only, so headless
 runs read the screen with `--text-dump FILE` (the 53x24 text, or 80x24 in the 640-wide mode,
 decoded from page 0 at exit) and `--screenshot FILE` (the last frame as a picture).
@@ -180,7 +180,7 @@ and the error paths (`run nope.elf`, `run README.TXT`, `dir /x`).
 | both off | monitor idle / running normally |
 | LED0 / LED1 alternating at ~2 Hz forever | RAM test failed (details on serial) |
 
-`_start` masks interrupts, writes INTEN = 0 and the GPIO idle value (PS/2 lines released,
+`_start` masks interrupts, writes INTEN = 0 and the GPIO idle value (0, with
 LED0 on), then programs DUART channel A from registers (`duart_reset_init` in `duart.S`):
 IMR = 0; CRA = reset MR pointer, reset RX, reset TX, reset error status; ACR = 0x00 (baud
 set 1, in which CSR code 0xC is 38.4k); MR1A = 0x13 (8 bits, no parity); MR2A = 0x07 (1 stop bit); CSRA = 0xCC (38400 RX and
@@ -247,45 +247,49 @@ Screen    320 color, 53x24
 Margins   0 0 0 0
 Clock     not set
 Serial A  38400 8N1
-Keyboard  answered at power-on
+Keyboard  USB
 Mouse     with a wheel
 ```
 
-`info hw` prints the registers and counters instead: the ID register (0x6804 on revision 2),
+`info hw` prints the registers and counters instead: the ID register (0x6805 on revision 2),
 the stored checksum word, the user RAM range and the `go` default, the page addresses, the
-tick count, INTSTAT and the INTEN and GPIO shadows, DUART SRA and the receive overruns, PS/2
-errors, how often a keyboard's power-on code was answered and how many bytes to the keyboard
-failed, the mouse's counters (see "Mouse"), and the erase/program cycles of C: since reset.
-The `Mouse` line of `info` is `none`, `no wheel` or `with a wheel`. The version on the first line is
+tick count, INTSTAT and the INTEN and GPIO shadows, DUART SRA and the receive overruns, the
+RP2354B's version (or `no answer`), the link's counters (messages taken, messages dropped,
+damaged bytes; see "Keyboard"), the mouse's (reports and overruns; see "Mouse"), and the
+erase/program cycles of C: since reset.
+The `Keyboard` line of `info` is `USB`, `none`, or `no answer from the RP2354B` (which only a
+reader of the frame buffer will ever see, since nothing can be typed then); the `Mouse` line
+is `none`, `no wheel` or `with a wheel`. The version on the first line is
 `git describe` at build time (`FW_VERSION`). At the first prompt after reset the monitor runs
 `C:/AUTOEXEC.CMD` (see "Scripts") unless an ESC is waiting in the keyboard queue: hold or
-press ESC during the POST to skip it.
+press ESC during the POST to skip it. A USB keyboard may not have been found yet when the
+POST ends, so the monitor waits for one first (`link_wait_keyboard`, see "Keyboard").
 
 ## Memory use
 
 | range | use |
 |---|---|
 | 0x000000-0x0003FF | vector table, copied from ROM after the RAM test (programs may hook vectors) |
-| 0x000400-0x0064B4 | BIOS `.data` + `.bss`: the flash RAM routine (0.9 KB, `.data`), the 8 KB C: erase-sector cache, two FATFS objects (C: and D:, with their 512-byte windows), file table, input rings 512+256+128+64 B, the console's copy of its text (80 x 24, 1920 B), the line editor's history (32 lines, 4 KB), exception record, the script stack, two 512 B block buffers, three 512 B audio buffers |
-| 0x0064B4-0x008000 | supervisor stack (6.8 KB), grows down from `SYS_STACK_TOP` (0x8000) |
+| 0x000400-0x00683C | BIOS `.data` + `.bss`: the flash RAM routine (0.9 KB, `.data`), the 8 KB C: erase-sector cache, two FATFS objects (C: and D:, with their 512-byte windows), file table, input rings 512+256+128+64 B, the mouse's queue (64 entries, 768 B), the console's copy of its text (80 x 24, 1920 B), the line editor's history (32 lines, 4 KB), exception record, the script stack, two 512 B block buffers, three 512 B audio buffers |
+| 0x00683C-0x008000 | supervisor stack (5.9 KB), grows down from `SYS_STACK_TOP` (0x8000) |
 | 0x008000-0x0DA7FF | user program (842 KB); USP starts at 0x0DA7FC |
 | 0x0DA800-0x0ED3FF | framebuffer page 1 (user programs may use it as RAM if they do not double buffer) |
 | 0x0ED400-0x0FFFFF | framebuffer page 0 = the console |
 
-ROM use: about 76 KB of 256 KB (`make` prints the sizes: text 75.3 KB, data 0.9 KB, bss
-23.8 KB; `mkrom` prints the bytes used), of which FatFs with the long-name and code-page
-437 tables is roughly 16 KB. BIOS `.data`+`.bss` is 0x60B4 bytes in SYSDATA (31 KB,
-0x400-0x7FFF; it ends at 0x64B4; the 8 KB erase-sector cache, the history, the console's
+ROM use: about 78 KB of 256 KB (`make` prints the sizes: text 76.8 KB, data 0.9 KB, bss
+24.1 KB; `mkrom` prints the bytes used), of which FatFs with the long-name and code-page
+437 tables is roughly 16 KB. BIOS `.data`+`.bss` is 0x643C bytes in SYSDATA (31 KB,
+0x400-0x7FFF; it ends at 0x683C; the 8 KB erase-sector cache, the history, the console's
 text, the three 512-byte audio buffers, the two FATFS objects, the flash routine, the script
 stack, 8 `FIL` and 4 `DIR` slots and the monitor's block buffers are the largest items),
-leaving 6.8 KB of supervisor stack. That is half of what rev C3 had: the next large static
+leaving 5.9 KB of supervisor stack. That is under half of what rev C3 had: the next large static
 buffer wants a look at the stack first.
 
 ## Vectors and the overlay
 
 The first 1 KB of ROM is the 256-entry vector table. Vector 0 = `SYS_STACK_TOP`, vector 1 =
 `_start` in ROM (0xE0xxxx), so the very first instruction fetch clears the ROM overlay at
-address 0. Autovectors 25-28 (VBLANK, PS2, DUART, HSYNC) and TRAP #15 (47) point at their
+address 0. Autovectors 25-28 (VBLANK, the link, DUART, HSYNC) and TRAP #15 (47) point at their
 handlers; every other vector points at a 10-byte stub that pushes its number and jumps to
 `exception_common`. The table is copied to RAM at 0 once RAM has passed; `go` programs can
 install their own handlers by writing RAM vectors (they run in supervisor mode).
@@ -294,8 +298,8 @@ install their own handlers by writing RAM vectors (they run in supervisor mode).
 
 | level | source | handler |
 |---|---|---|
-| 1 | VBLANK | `ticks++`, the wall clock (`clock_tick`, see "Clock"), the paddles, the answer to a keyboard's power-on code (`kbd_service`, see "Keyboard"), a step of starting a mouse (`mouse_service`, see "Mouse"), user hook (`sys_set_irq_handler(1, fn)`) |
-| 2 | PS/2 byte | the parity check (the glue leaves it to the BIOS: PS2DATA bit 8 is the parity bit; a bad frame is dropped and counted with the framing errors); a byte from the second port (INTSTAT.PS2PORT) goes to the mouse driver (`mouse_byte`; a bad one to `mouse_rx_error`); a keyboard byte: set-2 decode to ASCII / escape sequences, raw event queue; the keyboard's replies (0xAA, 0xFA, 0xFE) go to `kbd.c`; user hook |
+| 1 | VBLANK | `ticks++`, the wall clock (`clock_tick`, see "Clock"), the paddles, the repeat of a held key (`keys_service`, see "Keyboard"), the request for the RP2354B's status until it answers and the mode and lights again after it restarts (`link_service`), user hook (`sys_set_irq_handler(1, fn)`) |
+| 2 | a byte from the RP2354B (`irq_link`) | the parity check (the glue leaves it to the BIOS: LINKDATA bit 8 is the parity bit; a bad byte is dropped with the message it was in and counted with the framing errors); a good byte goes to `link_byte`, which collects a message: a KEY to `key_usage` (USB usage number to key code, then ASCII / escape sequences and the raw event queue), a MOUSE to `mouse_report` (the mouse's queue), a STATUS to the flags `info` shows; user hook |
 | 3 | DUART IRQ pin (RXRDYA unmasked) | drains the RX FIFO into a 512-byte ring (overruns counted, `info hw` shows them), user hook |
 | 4 | HSYNC (15.7 kHz) | `irq_hsync.S`: the audio stream (see Audio); enabled while a buffer is playing or queued or an audio callback or level-4 hook is installed |
 | 7 | NMI button | prints the registers and enters the monitor | With paddles being measured, IMR.IPC is also set and the level-3 handler feeds `joy_ipc`; the VBLANK handler calls `joy_vblank` every frame (a few register writes while paddles are on, nothing otherwise).
@@ -359,7 +363,7 @@ per-sample work outside the interrupt, and there is nothing to encode.
   samples have been stored. The read of `IO_AUDIO` sits 144 clocks after the interrupt is
   taken, past the end of the count, and has to come before the next line's conversion
   begins: **while a recording runs nothing may keep interrupts masked for most of a line**
-  (a flash write does, for 0.13 s; so does a byte sent to the keyboard). For the same reason
+  (a flash write does, for 0.13 s). For the same reason
   `audio_rec_count` multiplies outside its masked part, and `audio_rec_start` first lets
   the handler run two lines into a scratch ring: the first reading has none before it and
   can fall inside a conversion. `../sdk/audioin.c` wraps the two calls and
@@ -583,7 +587,7 @@ repaints the page from it when the width or the margins change. Handles `\n` (CR
 (8 columns); scrolls at the bottom (a scroll is a 74 KB move, about 34 ms). Everything printed
 on the console during the POST and the banner is also sent to the serial port with `\n`
 -> `\r\n`; after the banner the console is video only (see "Serial"). Input is the
-keyboard (ASCII); `sys_key_event` reads raw PS/2 events. `sys_con_info` gives a program the
+keyboard (ASCII); `sys_key_event` reads raw key events (see "Keyboard"). `sys_con_info` gives a program the
 columns and rows in force and `sys_con_layout` where the cells are. When a program ends the
 BIOS puts back the mode the `mode` command last set (`video_mode_shell`).
 
@@ -595,69 +599,77 @@ changes go through `video_show_page` and `video_set_mode`, which do not: the ret
 same way), and the monitor's `page` and `mode` commands. `tests/sstv` checks this with a
 program of its own, through an exit and a fault.
 
-Keyboard: US layout, shift/caps/ctrl. Arrows -> `ESC [ A/B/C/D`, Home/End -> `ESC [ H/F`,
-Ins/Del/PgUp/PgDn -> `ESC [ 2~/3~/5~/6~`, F1-F4 -> `ESC O P..S`, F5-F12 -> `ESC [ 15~ 17~
-18~ 19~ 20~ 21~ 23~ 24~`.
+## Keyboard
 
-The keyboard's power-on code (`kbd.c`). A PS/2 keyboard sends 0xAA when its self-test has
-passed. The keyboard this board was built around sends it again and again, and no keys,
-until the host has sent it something, so the BIOS answers every 0xAA as the Griffin
-firmware does: the set-LEDs command 0xED and its data byte 0x00 (all off), each acknowledged
-by the keyboard with 0xFA. CPLD2 has no transmitter; `ps2_send` (`kbd_send` is that, to port A) drives the clock and data
-lines through GPIO and watches them in INTSTAT (GPIO.PS2INH set throughout, which keeps the
-mouse port quiet and the receiver turned to the keyboard), with interrupts masked for the
-1.2 ms of the frame (a playing sound repeats one byte for about 19 lines). CPLD2's receiver takes the
-frame for a byte from the keyboard, so `ps2_send` ends by reading PS2DATA and clearing
-PS2ERR. The exchange is a small state machine stepped once a frame from the VBLANK
-interrupt: 0xED, wait for 0xFA, 0x00, wait for 0xFA, with three tries; it takes about 50 ms
-and happens whenever a 0xAA arrives, so a keyboard plugged in later is answered too.
-`info hw` shows how often it has happened and how many frames failed. Bytes from the second
-PS/2 port (INTSTAT.PS2PORT set) are not keys: `irq_ps2` gives them to the mouse driver. In
-the emulator the keyboard behaves the same way, so no typed key arrives unless this works.
+The keyboard is a USB one on the RP2354B, which is its host and sends the 68000 messages
+through CPLD2's receiver (spec `link`; `../generated/link.h`; the programmer's guide, 2.9,
+has the wire and the messages in full). Three files:
+
+* **`link.c`** takes the bytes `irq_link` reads from LINKDATA and collects messages. The
+  first byte of a message has bit 7 set, so a byte that is lost or damaged
+  (`link_rx_error`) costs one message; a first byte of an unknown kind is skipped with its
+  tail. KEY goes to `key_usage`, MOUSE to `mouse_report`, STATUS to the flags behind
+  `link_keyboard`, `mouse_present` and `link_version`. The other way is a write to LINKDATA
+  that the RP2354B hears on the bus (`link_send`, in `irq.c`): the keyboard's lights
+  (`link_leds`) and "send your STATUS". Nothing acknowledges a write, so `link_service`
+  (VBLANK) asks for the STATUS once a second until one has come, and when a STATUS says the
+  RP2354B has restarted it writes GPIO again from its shadow (the RP2354B takes the video
+  mode from that register's writes) and sends the lights again. Counters for `info hw`:
+  `link_messages`, `link_dropped`, `link_errors`.
+* **`keys.c`** turns a key's USB usage number into the machine's key code, which is the
+  number PS/2 scan code set 2 had for the key, with `KEY_EXTENDED` where an E0 went before
+  it: the codes `sys_key_event` has always returned. From the code it makes the raw event
+  and the character: US layout, either Shift, Caps Lock, either Ctrl. Arrows -> `ESC [
+  A/B/C/D`, Home/End -> `ESC [ H/F`, Ins/Del/PgUp/PgDn -> `ESC [ 2~/3~/5~/6~`, F1-F4 ->
+  `ESC O P..S`, F5-F12 -> `ESC [ 15~ 17~ 18~ 19~ 20~ 21~ 23~ 24~`. It also makes the repeat
+  (`keys_service`, VBLANK, with the link's interrupt masked by `irq_block_link` while it
+  pushes): the key pressed last, while it is down, again after 30 frames and then every 3.
+  Modifiers and the lock keys do not repeat. Caps Lock is kept here, so its light is sent
+  from here; Num Lock is always lit, since the keypad always types digits. When the
+  keyboard goes away, or the RP2354B says it restarted, every key is let go
+  (`keys_release_all`).
+* **`input.c`** holds the two queues `keys.c` fills: characters (256 bytes) and raw events.
+
+`link_wait_keyboard` runs before the first prompt, so that ESC held during the POST skips
+`AUTOEXEC.CMD` even on a keyboard that is found late: it waits until a keyboard has been
+reported, at most 90 frames if the RP2354B has answered and 15 if it has said nothing, and
+then three frames for the keys held on it. In the emulator the keyboard is found during the
+POST and the wait is those three frames (the prompt is at frame 228; 314 with `--keyboard
+none`, 239 with `--rp off`). The BIOS's request for the STATUS is answered with a KEY
+message for every key that is down, which is how a key held through the reset button
+arrives.
+
+A board whose RP2354B has no firmware boots, shows its picture on composite video and
+cannot be typed at. **Not verified: any of this on hardware.** No board exists, and of the
+RP2354B's firmware only a bench test of HDMI and USB does (`../rp2350/`); the BIOS has met
+the emulator's model of it (`../emu/rp.c`) and the host checks of `test/test_link.c`.
 
 ## Mouse
 
-`mouse.c` is the mouse on PS/2 port B; its header comment has the bytes. In short:
+`mouse.c` is the queue of the mouse's reports and nothing else; the mouse is a USB one on
+the RP2354B, like the keyboard, and each MOUSE message is one report: counts moved (right
+and down positive), the wheel (toward the user positive), the three buttons as they now are.
 
-* **Starting it.** A PS/2 mouse reports nothing until told to. `mouse_service`, stepped once
-  a frame from the VBLANK interrupt as `kbd_service` is, sends a byte a frame with
-  `ps2_send(1, ...)` and reads the answers on the next: reset (0xFF, answered 0xFA and, after
-  the mouse's self-test, 0xAA 0x00), the three sample rates that turn a wheel on (0xF3 200,
-  0xF3 100, 0xF3 80), identify (0xF2: 0x03 with a wheel, 0x00 without), 60 reports a second
-  (0xF3 `MOUSE_RATE`) and enable (0xF4). It begins 30 frames after `mouse_init` and takes
-  0.7 s in the emulator, most of it the self-test. A mouse that says 0xAA 0x00 by itself
-  (one just plugged in) is started from the first 0xF3, without a reset. Two tries, then the
-  socket is taken as empty; with nothing there each try is a `ps2_send` that waits 15 ms for
-  a clock with interrupts masked, inside the VBLANK interrupt, twice in all.
-* **To port B** `ps2_send` sets GPIO.PS2SEL with GPIO.PS2INH: the drive bits and INTSTAT's
-  two line bits are then port B's and port A's clock is held, so the receiver stays turned
-  to port A and takes nothing of the frame (there is no byte to read and drop afterwards,
-  as there is after a byte to the keyboard).
-* **Reports.** `mouse_byte` (level 2) counts the three or four bytes of a report, negates Y
-  so that down the screen is positive, and queues the report. The count is put right by a
-  first byte without bit 3 being refused, by a report whose bytes are three frames apart
-  being begun again, and by dropping everything after a damaged byte (`mouse_rx_error`)
-  until the mouse has been silent for two frames. The last acknowledge of the start-up is
-  taken by `mouse_byte` itself, which turns to reading reports there, because the first
-  report can follow before the next frame.
 * **The queue** is `MOUSE_QUEUE` (64) entries of 12 bytes: counts, wheel, the buttons after
   the report, those it pressed and released, flags and the tick. A report that finds it
   full is added into the newest entry, marked `MOUSE_OVERRUN`. `mouse_take` empties it for
   `sys_mouse` (all of it, summed) and `sys_mouse_next` (the oldest), an entry at a time with
   interrupts masked for one copy. `user_launch` empties it (`mouse_flush`) as a program
   starts. Nothing in the BIOS reads it: the monitor and the editor do not use the mouse.
-* **Counters** (`info hw`): mice started, bytes the mouse did not take, reports, times the
-  count of bytes was put right, and reports added into a full queue.
+* **Present or not** comes from the STATUS message (`mouse_attach`), with whether it has a
+  wheel. A mouse that goes away with a button down first gets a report that lets the button
+  go. With no mouse the two calls return `E_NODEV`.
+* **Counters** (`info hw`): reports received, and reports added into a full queue.
 
-Verified in the emulator (`tests/mouse`, 38 checks) and by host checks of `mouse.c`
-(`fw/test/test_mouse.c`): a mouse with a wheel, one without and an empty socket; `mousetest`;
-each report in order with the button changes in their places; the sum; an empty queue at a
-program's start; 70 reports into 64 entries with the movement whole; a damaged byte; keys
-typed while the mouse reports. A moving mouse took 1.7 % of the processor at 50 four-byte
-reports a second (a counting loop, 52,215 passes in two seconds against 53,135). **Not
-verified: a real mouse.** Revision 2 is not built and rev C3 has one PS/2 port. In
-particular the clock hold after the stop bit (as for keyboards) and the sign of the wheel
-are untried.
+Verified in the emulator (`tests/mouse`, 44 checks) and by host checks
+(`fw/test/test_link.c`): a mouse with a wheel, one without and none; no keyboard, and an
+RP2354B that says nothing; `mousetest`; each report in order with the button changes in
+their places; the sum; an empty queue at a program's start; 70 reports into 64 entries with
+the movement whole; a damaged byte, which costs one message; keys typed while the mouse
+reports; the key repeat and the Caps Lock light. A moving mouse took 1.5 % of the processor
+at 50 reports a second (a counting loop, 52,006 passes in two seconds against 52,773).
+**Not verified: a real mouse**, for the same reason as the keyboard; and the sign of the
+wheel is whatever the RP2354B's firmware, not yet written, makes of the mouse's own.
 
 ## Exceptions
 
@@ -802,9 +814,10 @@ direction and `lseek` on them `E_INVAL`.
 | `main.c` | `bios_main`, the power-on banner, `print_ident` for `info`, `putchar_both` |
 | `console.c`, `font6x10.h`, `font8x10.h`, `mkfont.py` | video console in both widths, the safe rectangle, the copy of the text; the two fonts and the script that makes them from the X11 PCF files |
 | `audio.c`, `audio.h`, `irq_hsync.S` | the audio stream (buffers, hand-off), recording (`audio_rec`, `audio_rec_start`, `audio_in_probe`) and the three level-4 handlers |
-| `serial.c`, `input.c`, `queue.c`, `ps2.c`, `irq.c` | GPIO shadow, polled DUART TX, input rings, PS/2 decoder, ISRs (DUART RX drain) |
-| `kbd.c` | bytes to a PS/2 device, bit-banged through GPIO (`ps2_send`); the answer to the keyboard's power-on code |
-| `mouse.c` | the mouse on PS/2 port B: starting it, its reports, the queue behind `sys_mouse` and `sys_mouse_next` |
+| `serial.c`, `input.c`, `queue.c`, `irq.c` | GPIO shadow, polled DUART TX, input rings, ISRs (the link's bytes, DUART RX drain) |
+| `link.c` | the messages from the RP2354B (keyboard, mouse, status) and the commands to it; the wait for a keyboard before the first prompt |
+| `keys.c` | USB usage number to key code, key code to characters and raw events; the repeat of a held key; Caps Lock and the lights |
+| `mouse.c` | the queue of the mouse's reports behind `sys_mouse` and `sys_mouse_next` |
 | `exception.c`, `syscall.c`, `monitor.c`, `srec.c`, `hexdump.c`, `printf.c` | as named; `syscall.c` holds the user pointer checks, the fs/SD/exec call wrappers, the video mode and what a program's end puts back (`user_cleanup`); `monitor.c` the command table and the pause |
 | `sd.c`, `sd.h`, `sd4.S` | SD driver on the native 4-bit bus (init, CMD17/CMD24, CSD/CID); asm command, idle-clock, read, write and CRC16 paths |
 | `fatfs/` | FatFs R0.15 (`ff.c`, `ff.h`, `ffunicode.c`, `diskio.h`, configured `ffconf.h`, `LICENSE.txt`) |
@@ -817,7 +830,7 @@ direction and `lseek` on them `E_INVAL`.
 | `lineedit.c`, `lineedit.h` | the monitor's line editor: cursor keys, 32-line history, Tab completion through a callback |
 | `fs.c`, `fs.h` | two volumes, fd table, `O_*` to FatFs mode mapping, `FRESULT` to `E_*`, `struct dirent`, unlink/rename/mkdir/chdir/getcwd/copy/mkfs |
 | `elf.c`, `elf.h`, `exec.c`, `exec.h` | ELF32 parsing, `exec_prepare`/`exec_load`, `user_launch` (argv convention) |
-| `test/test_main.c`, `test_sd.c`, `test_elf.c`, `test_fs.c`, `test_audio.c`, `test.h` | host unit tests (`make test`, including `test_clock`); `test/mkimage.sh` builds the FAT32 image (D:), `../tools/mkflashvol.sh` the FAT12 image (C:) that `test_fs.c` loads into a RAM array with a simulated `flash_write_sector` (erase to 0xFF, programming clears bits, cycles counted); `test/data/` their files |
+| `test/test_main.c`, `test_sd.c`, `test_elf.c`, `test_fs.c`, `test_audio.c`, `test_link.c`, `test.h` | host unit tests (`make test`, including `test_clock`); `test/mkimage.sh` builds the FAT32 image (D:), `../tools/mkflashvol.sh` the FAT12 image (C:) that `test_fs.c` loads into a RAM array with a simulated `flash_write_sector` (erase to 0xFF, programming clears bits, cycles counted); `test/data/` their files |
 | `test/ctors.c`, `ctors_cxx.cpp`, `ctors.h`, `ctors.py` | static-constructor test (`make test-ctors`): C and C++ constructors that record their order and what they saw in a 56-byte record in BIOS RAM; the C++ file includes every BIOS header and calls `ksnprintf`, which is the check that the headers work from C++; `ctors.py` boots the ROM in the emulator (cold, then the monitor's `reset`) and reads the record from `--dump-mem` |
 | `rom.ld`, `mkrom.py`, `Makefile` | link (with the `.preinit_array`/`.init_array` tables), checksum, window image and chip split, build |
 | `../tools/mkflashvol.sh`, `../flashfs/` | the C: volume image and the files the top-level `make flash` puts on it besides the programs |

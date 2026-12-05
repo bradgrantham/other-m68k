@@ -1,11 +1,13 @@
 #!/bin/sh
-# run.sh  -- the mouse on PS/2 port B, through the BIOS in the emulator: the BIOS starts a
-# mouse with a wheel, one without, and finds an empty socket empty; `mousetest` follows it;
-# the queue gives a program (mpath.c, built here) every report in order with each button
-# change in its place, the sum of them, nothing from before the program started, and the
-# whole movement when more reports came than it holds; a damaged byte costs one report; the
-# keyboard goes on working on the shared receiver. The emulator's mouse is moved by \<m:..>
-# steps in --type; the screen is read with --text-dump.
+# run.sh  -- the keyboard and the mouse as the RP2354B delivers them, through the BIOS in the
+# emulator: what `info` says of a mouse with a wheel, one without and none, of no keyboard
+# and of an RP2354B with no firmware; `mousetest` follows the mouse; the queue gives a program
+# (mpath.c, built here) every report in order with each button change in its place, the sum
+# of them, nothing from before the program started, and the whole movement when more reports
+# came than it holds; a damaged byte costs one message; keys typed while the mouse moves
+# arrive whole; a held key repeats; Caps Lock sets the keyboard's light. The emulator's mouse
+# is moved by \<m:..> steps in --type and a key is held by \<+KEY>; the screen is read with
+# --text-dump.
 # Prints PASS:/FAIL: lines and ALL TESTS PASSED; exit 1 on any failure.
 cd "$(dirname "$0")"
 TOP=../..
@@ -27,6 +29,8 @@ run() {
 }
 # has TEXT NAME: some line of the screen is exactly TEXT, leading spaces aside
 has() { if sed 's/^ *//' $B/screen.txt | grep -qxF -- "$1"; then pass "$2"; else cat $B/screen.txt; fail "$2"; fi; }
+# like PATTERN NAME: some line of the screen matches the extended regular expression
+like() { if sed 's/^ *//' $B/screen.txt | grep -qE -- "$1"; then pass "$2"; else cat $B/screen.txt; fail "$2"; fi; }
 hasnot() { if sed 's/^ *//' $B/screen.txt | grep -qF -- "$1"; then cat $B/screen.txt; fail "$2"; else pass "$2"; fi; }
 
 # mpath.c is built here as the SDK builds its examples
@@ -38,19 +42,24 @@ XTOOLS=${XTOOLS:-$HOME/x-tools/m68k-unknown-elf/bin}
     > $B/build.log 2>&1 && pass "mpath builds against the SDK" || { cat $B/build.log; fail "mpath builds"; }
 sh $TOP/fw/test/mkimage.sh $B/sd.img 64 $B/MPATH.ELF > /dev/null 2>&1 || fail "sd image (needs mkfs.vfat and mcopy)"
 
-# ---- what the BIOS finds on port B ----
+# ---- what the BIOS hears from the RP2354B ----
 run 'info\ninfo hw\n' 600
-has "Mouse     with a wheel" "a mouse with a wheel is started"
-has "Mouse     started 1, 0 failed sends" "once, and every byte to it was acknowledged"
-has "0 reports, 0 resyncs, 0 overruns" "a mouse at rest sends nothing"
-has "PS/2      0 errors" "no byte from either port arrived damaged"
-has "Keyboard  answered 1, 0 failed sends" "the keyboard was answered as before"
-run 'info\ninfo hw\n' 600 --mouse plain
-has "Mouse     no wheel" "a mouse without a wheel is started as one"
-run 'info\ninfo hw\n' 600 --mouse none
-has "Mouse     none" "an empty socket: no mouse"
-has "Mouse     started 0, 2 failed sends" "the reset was tried twice and no more"
-has "Keyboard  answered 1, 0 failed sends" "and the keyboard is not disturbed"
+has "Keyboard  USB" "a keyboard is found"
+has "Mouse     with a wheel" "and a mouse with a wheel"
+has "RP2354B   version 1" "the RP2354B's version is shown"
+has "Mouse     0 reports, 0 overruns" "a mouse at rest sends nothing"
+like "^Link      [0-9]+ messages, 0 dropped, 0 errors$" "no byte arrived damaged and no message was cut short"
+run 'info\n' 600 --mouse plain
+has "Mouse     no wheel" "a mouse without a wheel"
+run 'info\n' 600 --mouse none
+has "Mouse     none" "no mouse"
+has "Keyboard  USB" "and the keyboard is not disturbed"
+# nothing can be typed in these two, so the screen is read as the BIOS leaves it
+run '' 400 --keyboard none
+has "C:/>" "no keyboard: the prompt comes, after the wait for one"
+run '' 400 --rp off
+has "C:/>" "an RP2354B with no firmware: the machine starts all the same"
+hasnot "Exception" "and nothing faults"
 
 # ---- mousetest, and keys typed while the mouse reports ----
 run 'mousetest\n\p\<m:10,-5>\p\<m:+l>\p\<m:300,2>\p\<m:-l>\p\<m:w-2>\p\<m:+r>\<m:-r>\p\<m:-400,200>\p\px' 900
@@ -64,8 +73,17 @@ has "x 319 y 117  --R  wheel -2  reports 8" "a click of the right button between
 has "x   0 y 239  ---  wheel -2  reports 10" "400 left and 200 down: the other corner"
 run 'echo \<m:3,3>hello\<m:3,3>there\ninfo hw\n' 600
 has "hellothere" "keys typed while the mouse reports arrive whole"
-has "2 reports, 0 resyncs, 0 overruns" "and the reports sent meanwhile were counted"
-has "PS/2      0 errors" "with no damaged byte"
+has "Mouse     2 reports, 0 overruns" "and the reports sent meanwhile were counted"
+like "^Link      [0-9]+ messages, 0 dropped, 0 errors$" "with no damaged byte"
+
+# ---- the keyboard: the BIOS repeats a held key, and keeps Caps Lock and its light ----
+# held for a second: the key itself, the first repeat after half a second, then twenty a second
+run 'echo \<+z>\p\p\<-z>\n' 600
+like "^zzzzzzzzzz+$" "a key held for a second repeats"
+hasnot "zzzzzzzzzzzzzzzz" "at about twenty a second after half a second"
+run 'echo a\<caps>b\<+shift>c\<-shift>\<caps>d\n' 600 --io-trace
+has "aBcd" "Caps Lock is kept by the BIOS, and Shift undoes it"
+if grep -q "keyboard lights: .*caps" $B/last.log; then pass "the Caps Lock light is sent to the keyboard"; else tail -5 $B/last.log; fail "the Caps Lock light"; fi
 
 # ---- the queue ----
 STEPS='\<m:5,0>\<m:+l>\<m:0,7>\<m:6,-2>\<m:-l>\<m:-3,-3>\<m:w1>'
@@ -87,15 +105,20 @@ MANY=
 i=0; while [ $i -lt 66 ]; do MANY="$MANY\\<m:2,1>"; i=$((i + 1)); done
 run "D:\nmpath -c\n\p\p$MANY\<m:+m>\<m:-m>\<m:2,1>\<m:2,1>\px\pinfo hw\n" 1300
 has "count 64: 136 68 p4 r4 last f3" "a full queue: 64 entries, all the movement, the click, the last marked"
-has "70 reports, 0 resyncs, 6 overruns" "six reports were added into the newest entry"
+has "Mouse     70 reports, 6 overruns" "six reports were added into the newest entry"
 
 # ---- a damaged byte ----
-# the mouse's 18th byte is the second of its first report (17 go by in starting it)
-run "D:\nmpath\n\p\p\<m:5,5>\p\<m:9,9>\px\pinfo hw\n" 1100 --mouse-bad-parity 18
-has "1: 9 9 0 b0 p0 r0 f1" "the report with the damaged byte is dropped whole and the next is right"
+# --link-bad-parity counts every byte the RP2354B sends. Before the first mouse message go
+# two STATUS messages (it sends one as it finds the keyboard and one as it finds the mouse,
+# both during the POST, so the BIOS has its answer before it would ask: 6 bytes) and the
+# keys of "D:" Enter "mpath" Enter (two shifted characters at four KEY messages each and
+# seven plain ones at two: 44 bytes), so byte 52 is the second byte of the mouse's first
+# message.
+run "D:\nmpath\n\p\p\<m:5,5>\p\<m:9,9>\px\pinfo hw\n" 1100 --link-bad-parity 52
+has "1: 9 9 0 b0 p0 r0 f1" "the message with the damaged byte is dropped whole and the next is right"
 has "end 0 b0" "and it is the only one"
-has "PS/2      1 errors" "the damaged byte was counted"
-has "1 reports, 1 resyncs, 0 overruns" "and the count of bytes put right once"
+like "^Link      [0-9]+ messages, 1 dropped, 1 errors$" "the damaged byte and the message it cost were counted"
+has "Mouse     1 reports, 0 overruns" "and one report reached the queue"
 hasnot "Exception" "no fault in any of it"
 
 echo

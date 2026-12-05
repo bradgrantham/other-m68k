@@ -8,6 +8,7 @@
 
 Only package pins (1..84) are kept; JTAG pins and buried nodes are dropped.  Bus bits are
 named as yosys splits them: a[23:1] -> A_0..A_22 (A_n = A(n+1)), ma[16:0] -> ma_0..ma_16.
+CPLD2's pixhi[3:0] is bits 7..4 of the pixel, so pixhi_0..pixhi_3 are the board's PIX4..PIX7.
 """
 import json, re, sys
 JTAG = {"TDI", "TMS", "TCK", "TDO"}
@@ -36,6 +37,7 @@ def schematic_name(net, variant):
         if base.lower() == "d": return "D%d" % idx
         if base == "ma": return "MA%d" % idx
         if base == "luma": return "LUMA%d" % idx
+        if base == "pixhi": return "PIX%d" % (idx + 4)     # pixhi[3:0] is pix[7:4]
         if base == "chroma": return "CHROMA%d" % idx
         if base == "ipl_n": return "IPL%d" % idx
         if base == "uio": return "UIO%d" % idx

@@ -114,8 +114,8 @@ int bios_video_info(struct video_info *info)
     return 0;
 }
 
-/* The video mode lives here and nowhere else: GPIO is write-only and holds the LEDs and the
- * PS/2 lines too, so programs change HIRES and MONO through this. The pages are not
+/* The video mode lives here and nowhere else: GPIO is write-only and holds the LEDs
+ * too, so programs change HIRES and MONO through this. The pages are not
  * converted; the console repaints its own.
  *
  * video_set_mode and video_show_page are what the BIOS itself uses (the monitor's `mode` and

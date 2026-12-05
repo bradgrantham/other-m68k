@@ -20,35 +20,38 @@ chapter it has given you the address of every part of the machine.
 | Card storage | Drive D:, a microSD card |
 | Picture | 320 pixels across and 240 down, each pixel any of 144 colors. Or 640 across and 240 down in 16 grays |
 | Text | 53 characters across and 24 lines down in color, or 80 across in black and white |
-| Video output | Composite video, for an NTSC television or monitor |
-| Sound | One channel, 8-bit samples, 15,700 samples a second |
+| Video output | Composite video, for an NTSC television or monitor, and HDMI, for a modern display |
+| Sound | One channel, 8-bit samples, 15,700 samples a second, from the audio socket and through HDMI |
 | Sound input | A socket for recording, at the same 8 bits and up to the same rate |
-| Keyboard | PS/2 |
-| Mouse | PS/2. You can do without one |
+| Keyboard | USB |
+| Mouse | USB. You can do without one |
 | Controllers | One Atari-style port for a joystick or a pair of paddles |
 | Serial | Two ports, A and B |
 | Power | 5 volts through a USB-C socket |
 
-## What you need {ix="keyboard; television; power supply; SD card!choosing"}
+## What you need {ix="keyboard; television; HDMI; power supply; SD card!choosing"}
 
 - **The Griffin Jr.** itself, as a bare board or in its case.
 - **A USB-C power supply and cable.** The board needs 5 volts and up to 1 amp, which a
   phone charger or a computer's USB port can supply.
-- **A PS/2 keyboard.** This is the kind with a round six-pin plug, often colored purple.
-- **A television or monitor** with a composite video input (the yellow socket). It must
-  accept NTSC, the color system used in North America.
-- **A video cable** with an RCA plug at each end.
+- **A USB keyboard.** A plain one with a wire is the kind to choose. A keyboard with extra
+  USB sockets of its own, or a wireless one with a small receiver, may not be recognized.
+- **A screen**, which can be either of two kinds. One is a television or monitor with a
+  composite video input (the yellow socket), which must accept NTSC, the color system used
+  in North America, and a video cable with an RCA plug at each end. The other is a
+  television or monitor with an HDMI input, and an HDMI cable. Chapter 10 says how the two
+  differ, and you can connect both at once.
 
 You can start without the things below, but you will want them before long:
 
 - **Speakers or headphones** with a 3.5 mm plug, or a cable from the audio socket to the
-  television's audio input.
+  television's audio input. An HDMI screen with speakers plays the sound by itself.
 - **A cable with a 3.5 mm plug at each end**, to record sound from a phone or a radio
   through the audio input.
 - **A microSD card** for your own files. It must be formatted as FAT32, which is how cards
   of 32 GB and smaller are sold. A larger card can be reformatted on another computer.
 - **An Atari-style joystick or paddles** with a nine-pin plug.
-- **A PS/2 mouse.** It has the same round plug as the keyboard, often colored green.
+- **A USB mouse**, again a plain one with a wire.
 - **A USB serial cable** of the "FTDI" kind with a six-pin socket, to connect the Griffin
   Jr. to another computer.
 
@@ -61,25 +64,26 @@ the front, and the edge with the power socket is the back.
 
 The drawing is of the first Griffin Jr. board, revision C3. The machine this guide
 describes is revision 2, whose board has not been drawn yet, so the places of things may
-change. The notes below say where the two are known to differ. Revision 2 also has two
+change. The notes below say where the two are known to differ. Revision 2 also has
 sockets that are not in the drawing: an audio input, a 3.5 mm socket like the audio
-socket, for recording sound, and a second PS/2 socket, for a mouse.
+socket, for recording sound; an HDMI socket on the back edge; and two USB sockets on the
+front edge, for the keyboard and the mouse, where the drawing has one round socket.
 
 ### The back edge {ix="sockets"}
 
 | | | |
 |--|------|------------------------|
-| 1 | Power | USB-C socket. It carries power only, not data |
+| 1 | Power | USB-C socket. It powers the board |
 | 2 | Serial A | Six pins for a USB serial cable. The start-up report is sent here |
 | 3 | Serial B | A second serial port, wired the same way. Nothing built in uses it |
 | 4 | Video | Composite video. Use this for most televisions |
-| 5 | S-video | On the first board only. Revision 2 has the one video socket |
+| 5 | S-video | On the first board only. Revision 2 has an HDMI socket on this edge |
 
 ### The front edge {ix="sockets"}
 
 | | | |
 |--|------|------------------------|
-| 6 | Keyboard | PS/2 socket |
+| 6 | Keyboard | A round socket on the first board. Revision 2 has two USB sockets here, and the keyboard and the mouse go in either |
 | 7 | Audio | 3.5 mm socket. Both ears get the same sound |
 | 8 | SD card | microSD socket. The card is drive D: |
 | 9 | Joystick | Nine-pin Atari-style port |
@@ -115,12 +119,21 @@ computer when you ask.
 is arranged by loading a design into it, and between them these two do the work of several
 dozen smaller chips. CPLD 1 decides which chip answers when the processor asks for an
 address, and it keeps the picture in step with the television. CPLD 2 looks after the
-keyboard, the SD card, the lights, the sound and the pixels of the picture. Between them
+SD card, the lights, the sound and the pixels of the picture, and it takes in the keys you
+press. Between them
 they also make the video signal itself, with the help of nothing more than a few
 resistors and one transistor.
 
 []{.ix t="68681"}**The 68681** is the tall chip on the left. It runs the two serial ports, and its spare
 pins are put to work reading the joystick.
+
+[]{.ix t="RP2354B; USB; HDMI"}**The RP2354B** is on revision 2 only, so it is not in the drawing. It is a
+microcontroller, a small computer in one chip, and it has two jobs at the edge of the
+machine. It runs the two USB sockets and tells CPLD 2 about each key you press and each
+move of the mouse. It also watches the picture and the sound that the rest of the board
+makes and sends a copy of them out of the HDMI socket. It takes no part in the computing:
+the 68000 never asks it for anything, and the programs in this guide cannot tell that it
+is there.
 
 []{.ix t="video encoder"}**The video encoder** (15) is on the first board only. It is a chip that turns red, green
 and blue signals into a signal a television understands. Revision 2 has no such chip,
@@ -153,11 +166,12 @@ are marked EVEN and ODD on the board.
 The Griffin Jr. has no power switch: it starts the moment you plug in the power cable. So
 connect everything else first and leave the power until last.
 
-1. Plug the keyboard into the keyboard socket.
-2. If you have a mouse, plug it into the mouse socket. The two sockets take the same plug,
-   but each works only for its own device.
-3. Connect the video socket to the television's yellow video input.
-4. Connect the audio socket to speakers, headphones or the television's audio input.
+1. Plug the keyboard into one of the two USB sockets. It does not matter which.
+2. If you have a mouse, plug it into the other.
+3. Connect the screen: the video socket to a television's yellow video input, or the HDMI
+   socket to an HDMI input.
+4. Connect the audio socket to speakers, headphones or the television's audio input. A
+   screen on the HDMI socket gets the sound through the same cable.
 5. If you have a microSD card, push it into the card socket until it clicks.
 6. Switch the television on and choose the input you used.
 7. Plug in the power cable.
@@ -170,8 +184,8 @@ program is in the middle of writing a file.
 cannot tell when a card is removed, so if you pull the card out while the power is on,
 files that were being written can be damaged.
 
-Plug the keyboard and the mouse in before the power too, because PS/2 sockets were not
-designed for plugging and unplugging with the power on.
+The keyboard and the mouse are not so particular. Either can be plugged in or pulled out
+with the power on, and the Griffin Jr. finds it again within a second or so.
 :::
 
 ::: careful

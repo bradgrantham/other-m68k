@@ -4,7 +4,7 @@
 peripherals: 1 MB RAM, the 1 MB ROM window (two SST39SF040 flash chips, in-system
 programmable) with the reset overlay, the CPLD2 registers, the soft
 switches, the framebuffer in an SDL2 window (320x240 hue/saturation/luminance bytes, or 640x240 in 16 greys; see "Video" below), the 68681 DUART (channel A is the
-host's stdin/stdout: the BIOS's POST and banner, then whatever a program sends to `/dev/ttya`), the PS/2 keyboard, an SDHC card on the native 4-bit SD bus (spec rev 7), the audio pulse (the AUDIO register, board revision 2)
+host's stdin/stdout: the BIOS's POST and banner, then whatever a program sends to `/dev/ttya`), the USB keyboard and mouse as the RP2354B reports them (board revision 2 from spec revision 14; the window stands for the display on its HDMI output), an SDHC card on the native 4-bit SD bus (spec rev 7), the audio pulse (the AUDIO register, board revision 2)
 and the NMI/reset buttons.
 Addresses, bits and timing constants come from `generated/hw.h` / `generated/emu_map.h`, and the
 colour of every pixel byte from `generated/palette.h`; nothing is hard-coded that the spec defines.
@@ -28,19 +28,24 @@ m68k-emu --rom fw/build/flash.img [options]      # or --rom fw/build/rom.bin: BI
   --frames N          exit after N frames                            --trace          disassemble each instruction to stderr
   --trace-from ADDR   start tracing when PC first reaches ADDR       --break ADDR     dump registers and exit when PC reaches ADDR
   --serial-log FILE   copy of the serial (DUART channel A) output     --duart-b-log FILE  DUART channel B output (dropped otherwise)
-  --type STR          type STR on the PS/2 keyboard: \n Enter, \e Esc, \t Tab, \b Backspace,
+  --type STR          type STR on the keyboard: \n Enter, \e Esc, \t Tab, \b Backspace,
                       \^s Ctrl-S, \<up> \<S-right> \<C-home> \<C-S-end> \<pgdn> \<del> \<f3> named
                       keys (C- and S- hold Ctrl and Shift), \p waits half a second     --type-delay N   ... starting after N frames (default 120)
+                      \<+KEY> presses a key and leaves it down, \<-KEY> lets it go: \<+a>\p\p\<-a> holds A for a
+                      second.  KEY is a character (the key that types it) or a name: those above and esc,
+                      enter, space, tab, bksp, shift, ctrl, alt, caps
                       the mouse, in its place among the keys: \<m:DX,DY> moves it by counts (right and
                       down positive), \<m:+l> \<m:-l> press and let go of a button (l, r or m),
                       \<m:wN> turns the wheel N notches (toward the user positive); 20 ms each
-  --mouse KIND        the mouse on PS/2 port B: wheel (the default), plain (no wheel) or none (an empty socket)
+  --mouse KIND        the USB mouse: wheel (the default), plain (no wheel) or none (not plugged in)
+  --keyboard KIND     the USB keyboard: usb (the default) or none (not plugged in)
+  --rp on|off         off: the RP2354B has no firmware, so it sends nothing and hears nothing (no keyboard, no mouse)
   --serial-type STR   feed STR into the serial port (\n = CR)         --serial-type-delay N  ... after N frames (default 120)
   --joy LIST          hold joystick switches: up,down,left,right,fire       --paddle A,B|pad  paddles at A,B (0..1023) or from a game controller's triggers
   --sd-trace          log SD commands to stderr                      --exit-on-berr   exit with status 2 on the first bus error
   --sd-sdsc           emulate a byte-addressed SDSC card (CSD v1)
   --io-trace          log CPLD2 and DUART register accesses, soft switches and serial RX arrivals with cycle stamps
-  --ps2-bad-parity N  the Nth byte the keyboard sends has a wrong parity bit      --mouse-bad-parity N  the same for the mouse
+  --link-bad-parity N the Nth byte the RP2354B sends (keys, mouse and status alike) has a wrong parity bit
   --dump-regs-on-exit                                                --dump-mem ADDR LEN   hex dump at exit (repeatable)
   --text-dump FILE    the console text decoded from page 0 at exit (- = stdout; 53x24, 80x24 in the 640-wide mode, or the page's cells on the console's grid when a margin is set); the BIOS console is video only after the POST
   --screenshot FILE   the last frame as a PPM picture at exit, 640x240 (the window shows it at twice that height)
@@ -60,9 +65,9 @@ dumps, the end-of-run summary) goes to stderr.
 
 Keys in the window: **F11** = reset button (CPU and glue, overlay re-armed), **F12** or
 **Pause** = NMI button (INTSTAT.NMIBTN while held, level 7 edge), every other key goes to the
-PS/2 keyboard as scan code set 2 (letters, digits, punctuation, space, Enter, Backspace, Tab,
-Escape, Shift/Ctrl/Alt/GUI, Caps Lock, arrows, F1-F10, Home/End/PgUp/PgDn/Insert/Delete, keypad).
-F11/F12 never reach the keyboard. Window title shows the standard and LED0/LED1.
+board's keyboard as a KEY message with its USB usage number, which is what SDL calls a scancode
+(so every key of a USB keyboard gets through; what the BIOS makes of each is its business). The
+host's key repeat is dropped: the BIOS makes its own. F11/F12 never reach the keyboard. Window title shows the standard and LED0/LED1.
 
 Serial RX comes from stdin (and from `--serial-type`): when stdin is a tty it is switched to a
 raw-ish mode (no echo, no line editing, Ctrl-C still works) for the duration and restored at
@@ -107,7 +112,7 @@ always 640 wide (a 320 pixel is two columns) and the window shows it at twice it
 * The soft switches (PAGE0/1) are latched at the start of line 0 of the next frame, as CPLD1
   reloads VA. There is one timing table (NTSC).
 * Interrupt priority is recomputed after every flag or enable change: the highest level among
-  pending-and-enabled sources (VBLANK 1, PS2 2, DUART 3, HSYNC 4), 7 while the NMI button is
+  pending-and-enabled sources (VBLANK 1, LINK 2, DUART 3, HSYNC 4), 7 while the NMI button is
   held. The DUART source is level sensitive: level 3 is requested while the DUART's IRQ output
   ((ISR & IMR) != 0) is asserted and INTEN.DUART is set. All vectors are autovectors (CPLD1 asserts VPA on IACK). Musashi samples IPL only at
   the start of a slice and on SR writes, so a memory handler that changes the level ends the
@@ -199,40 +204,56 @@ function code comes from the zero-cost `M68K_SET_FC_CALLBACK` macro in `m68kconf
   mode, `--serial-type` injection) and channel B's log file; no timing of its own. The BIOS
   mirrors only the POST and banner there, so `--text-dump` (video.c) decodes the 53x24
   console text from page 0 by matching 6x10 cells against the BIOS font.
-* **PS/2** (`ps2.c`): make/break sequences queued and delivered one byte per 1 ms of emulated
-  time, only while PS2RDY is clear (CPLD2 holds the keyboard's clock until the byte is read).
-  The keyboard is modelled on the one the board was built around: it sends 0xAA half a second
-  after power-on and again every second, **and sends no keys, until the host has sent it a
-  byte**; keys typed before that wait. It takes bytes the host clocks out through
-  GPIO.PS2CLK/PS2DAT (a request is the clock held low 100 us and then data low with the clock
-  released; it clocks at 12.5 kHz and acknowledges), and answers the usual commands: 0xED and
-  0xF3 with their data byte, 0xF2, 0xF4, 0xF5, 0xEE, 0xFF (reset, then 0xAA again), anything
-  else with 0xFE. INTSTAT.PS2CLK/PS2DAT show the lines as the host, CPLD2 and the keyboard
-  together drive them. Every byte reaches PS2DATA with its parity bit in bit 8, which the BIOS
-  checks. CPLD2's view of a host frame is delivered as on the board: a
-  meaningless byte with PS2RDY and PS2ERR at the eleventh clock. `--io-trace` prints each
-  byte in either direction. The reset button (F11) does not power the keyboard down. The
-  keyboard is on PS/2 port A. GPIO.PS2SEL and PS2INH and INTSTAT.PS2PORT behave as in CPLD2.
-* **The mouse** (`ps2.c`) is on PS/2 port B: a standard PS/2 mouse with three buttons and,
-  unless `--mouse plain`, a wheel, which it turns on when the host sets the sample rate to
-  200, 100 and 80 in a row (it then answers 0xF2 with 0x03 and sends four bytes a report).
-  It sends 0xAA 0x00 half a second after power-on and after a reset command, takes bytes
-  from the host exactly as the keyboard does, and understands 0xFF, 0xF2, 0xF3 and 0xE8
-  with their data byte, 0xF4, 0xF5, 0xF6, 0xE6, 0xE7, 0xEA, 0xE9 and 0xEB. Once enabled it
-  reports at its sample rate, and only when something has changed. A count too large for a
-  report (255 either way, 7 notches) is carried into the next one, where a real mouse sets
-  its overflow bit and loses the rest. With a window, click in it to give the host's mouse
-  to the board (SDL's relative mode: the host's pointer disappears) and press Ctrl+Alt+G
-  to take it back; the click that takes it is not passed on. One count is one unit of the
-  host's mouse movement. Without a window, or for a test, the `\<m:..>` steps of `--type`
-  move it. `--mouse none` leaves the socket empty: nothing clocks the host's bytes in.
-* **Two devices, one receiver.** A byte from either port is handed to CPLD2 whole, not
-  edge by edge, when its device may send: its clock is not held, no byte is waiting to be
-  read (which holds both ports), and a millisecond has passed since the last byte on
-  either port. On the board two devices that start together both run their clocks and the
-  loser sends again; here the second waits, which comes to the same for the host. CPLD2's
-  receiver hears a frame the host sends to port A always, and one to port B only if the
-  host is not holding port A's clock (the BIOS holds it, so nothing is heard).
+* **The RP2354B: keyboard and mouse** (`rp.c`). On the board an RP2354B is the USB host for
+  a keyboard and a mouse and tells the 68000 what they do in the messages of the spec's
+  `link` section (`generated/link.h`): KEY, MOUSE and STATUS, a first byte with bit 7 set
+  and one to three more with it clear. The model clocks them into CPLD2's receiver as
+  eleven-bit frames at `LINK_CLOCK_HZ`, so a byte arrives 0.55 ms after it starts (the
+  emulator looks once a video line, so 0.55 to 0.64 ms), with its parity bit in bit 8 of
+  LINKDATA, which the BIOS checks. No frame starts while INTSTAT.LINKRDY is set (CPLD2
+  holds the clock until LINKDATA is read), and a message goes out whole before the next
+  begins. A write to LINKDATA is a command the RP2354B hears on the bus (the low byte; a
+  byte write to the even address is not one): `LINK_CMD_STATUS` is answered with a STATUS
+  message, `LINK_CMD_LEDS` sets the keyboard's lights, anything else is ignored.
+  `--io-trace` prints each byte in either direction and the lights when they are set.
+  * **Start-up.** Time is counted from the emulator's start. The RP2354B runs from the
+    first instant and answers commands at once; it finds the keyboard at 0.5 s and the
+    mouse at 0.7 s and sends a STATUS at each. The first STATUS that gets through has
+    `LINK_STATUS_RESTART` set, and the version byte is 1. The reset button (F11) does not
+    restart it: what it was sending and what waited is dropped, as CPLD2's receiver forgets
+    its frame, and it sends nothing by itself afterwards, so a BIOS asks with
+    `LINK_CMD_STATUS` when it starts. The keys that are down are not forgotten.
+  * **Keys.** Each change is sent once, as the usage number. Keys already down when the
+    keyboard is found are sent as presses then, so a key held from power-on is seen. The
+    same presses follow every STATUS the BIOS asks for with `LINK_CMD_STATUS`, so a BIOS
+    that asks as it starts learns of a key held through the reset button (Esc, to skip
+    AUTOEXEC.CMD). A key the BIOS already knows is down comes again then, which it reads
+    as it reads its own repeats.
+  * **The mouse.** Movement, wheel and buttons gather and go out at most `LINK_MOUSE_RATE`
+    times a second, and not at all while nothing has changed. Movement beyond nine bits
+    (-256 to 255) or a wheel beyond five (-16 to 15) is carried to the next message. Every
+    change of the buttons has a message of its own, in order, and movement stays on the
+    side of the change it happened on, so a press and a release between two messages are
+    still two messages. `--mouse plain` has no wheel and says so in STATUS; `--mouse none`
+    and `--keyboard none` are sockets with nothing in them. With a window, click in it to
+    give the host's mouse to the board (SDL's relative mode: the host's pointer disappears)
+    and press Ctrl+Alt+G to take it back; the click that takes it is not passed on. One
+    count is one unit of the host's mouse movement.
+  * **`--type`** is taken in order once the keyboard has been found: a key event every
+    1.5 ms (so a character takes 3 ms, as it did on the PS/2 keyboard), and never before
+    the bytes of the one before have been read, so typing goes no faster than the BIOS
+    takes it. `\p` waits half a second and a `\<m:..>` step of the mouse takes 20 ms, which
+    makes each a message of its own. With `--keyboard none` the keys are dropped and the
+    pauses and mouse steps still happen. `\<+KEY>` and `\<-KEY>` are one key event each,
+    a press without its release and the release, for holding a key while other steps
+    happen (the BIOS's key repeat, a key held with the mouse). A key that is already down
+    is not pressed again, so typing a held key's character lets it go. The reset button
+    drops the steps that were left, and a key they were holding stays down.
+  * **`--rp off`** is the board with the RP2354B's firmware missing: no byte is ever sent
+    and commands are lost. The 68000 side still boots; it cannot be typed at.
+  * Not modelled: the picture and sound the RP2354B sends over HDMI (the window and the
+    audio output are those), its hearing of GPIO, AUDCTL and AUDIO, a frame cut short on
+    the wire, and USB itself (hubs, devices that come and go while running).
 * **SD card** (`sdcard.c`): a card on the native SD bus (not SPI), clocked by the host's
   writes to SDIO.CLK: it samples CMD and DAT0..3 on the rising edge and changes its own outputs
   after the falling edge, so a host that lowers CLK, reads SDIO, then raises CLK sees the card's
@@ -305,7 +326,7 @@ function code comes from the zero-cost `M68K_SET_FC_CALLBACK` macro in `m68kconf
 `make -C emu test` assembles `test/test.S` (vectors with SSP = SYS_STACK_TOP and PC in ROM),
 runs it with `--headless --fast --frames 120 --serial-type ABCDEF --serial-type-delay 1
 --serial-log ... --dump-mem 0x800 96` plus an SD image whose block 0 carries a signature, and
-`test/check.sh` verifies (57 checks of the ROM run, plus `test/sdtest`, a host-side unit test of the card model: CRC7 and CRC16, 1-bit and 4-bit reads and writes, the CRC status token and busy, bad-CRC and illegal commands, out-of-range and CMD18/CMD12; 50 checks): RAM pattern, ID register, the gradient fill runs, the
+`test/check.sh` verifies (60 checks of the ROM run, plus `test/sdtest`, a host-side unit test of the card model: CRC7 and CRC16, 1-bit and 4-bit reads and writes, the CRC status token and busy, bad-CRC and illegal commands, out-of-range and CMD18/CMD12; 50 checks; plus `test/rptest`, a host-side unit test of the RP2354B model: what it sends and when at start-up, for keys, for the mouse with large moves and clicks between two messages, for commands, for `--type` and its held keys, for a status request while keys are down, with a slow reader, after a reset with a key held through it, and with `--keyboard none`, `--rp off` and `--link-bad-parity`; 58 checks in six runs): RAM pattern, ID register, the gradient fill runs, the
 DUART init sequence from the spec (IVR 0x0F at reset, MR1A/MR2A read back through the pointer,
 SRA = TXRDY+TXEMT after enable), "HELLO\n" sent by polling TXRDY appears on stdout and in the
 serial log (and SRA reads 0 while a byte shifts with another in the holding register), a word
@@ -338,7 +359,7 @@ makes one after another some wait for a count to end; the `--audio-wav` file has
 | `video.c/h` | video timing, live pins, the pixel byte -> ARGB8888 in the three modes (colours from `generated/palette.h`), SDL window, `--screenshot` |
 | `duart.c/h` | MC68681 model: channels, FIFOs, ISR/IMR, counter/timer, bit timing |
 | `serial.c/h` | DUART channel A host side: stdout, logs, stdin raw mode, `--serial-type` |
-| `ps2.c/h` | the two PS/2 devices: the scan code set 2 keyboard and the mouse; `--type` |
+| `rp.c/h` | the RP2354B as the 68000 sees it: the USB keyboard and mouse as KEY, MOUSE and STATUS messages on the link, commands from LINKDATA; `--type` |
 | `sdcard.c/h` | native-bus SD card (1- and 4-bit data, CRC7/CRC16, state machine) |
 | `audio.c/h` | audio pin renderer: edges -> 48 kHz, SDL queue, `--audio-wav`, `--audio-edge-log` |
 | `audioin.c/h` | the audio input: the `--audio-in` file through the input filter, and one conversion (ramp, comparator, count) a line while AUDCTL.REC is set |

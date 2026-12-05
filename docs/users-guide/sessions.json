@@ -310,7 +310,7 @@
   "start": "C:/> md"
  },
  "regs9": {
-  "keys": "md f0000e 2\nmw f00006 b\nmw f00006 1b\nmw f00006 3\n",
+  "keys": "md f0000e 2\nmw f00006 8\nmw f00006 18\nmw f00006 0\n",
   "start": "C:/> md"
  },
  "ed_open": {
