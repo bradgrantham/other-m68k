@@ -59,6 +59,7 @@ uint32_t bios_audio_rec_count(void);
 int bios_video_page_mode(int page);
 int bios_mouse(struct mouse * m);
 int bios_mouse_next(struct mouse * m);
+int bios_key_repeat(int delay, int every);
 
 #ifdef __cplusplus
 }

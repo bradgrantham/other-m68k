@@ -386,3 +386,4 @@
 	.equ SYS_video_page_mode, 49
 	.equ SYS_mouse, 50
 	.equ SYS_mouse_next, 51
+	.equ SYS_key_repeat, 52

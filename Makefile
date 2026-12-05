@@ -29,7 +29,7 @@ hdl:
 # programs, except the constructor demo `ctors`), and the two chip images for the TL866. `make run` boots it and keeps what the
 # machine writes to C: in fw/build/flash.img across runs (--rom-save).
 # Optional programs (CARD_PROGRAMS below) are not on C:; `make card` packages them for D:.
-FLASHFS_PROGRAMS = hello plasma demo paint bmpview tune abench sdplay record term joytest mousetest edit
+FLASHFS_PROGRAMS = hello plasma demo paint bmpview tune abench sdplay record term joytest mousetest keyrate edit
 FLASHFS_FILES = flashfs/AUTOEXEC.CMD flashfs/README.TXT $(foreach p,$(FLASHFS_PROGRAMS),fw/build/cfiles/$(shell echo $(p) | tr a-z A-Z).ELF)
 
 # BASIC is built in its own tree (make griffinjr there); it goes on C: when it has been built.

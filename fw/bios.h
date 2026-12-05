@@ -89,6 +89,7 @@ void key_code(uint16_t code, int down);     /* a key by the machine's code (set 
 void keys_service(void);                    /* once a frame, from the VBLANK interrupt: the repeat of a held key */
 void keys_release_all(void);                /* the keyboard went away */
 uint8_t keys_leds(void);                    /* LINK_LED_* as they should be now */
+int keys_repeat(int delay, int every);      /* sys_key_repeat */
 /* Sinks, provided by input.c (or the host test). */
 void input_kbd_push(uint8_t ascii);
 void input_key_event_push(uint16_t ev);

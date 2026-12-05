@@ -5,7 +5,7 @@
 # (mpath.c, built here) every report in order with each button change in its place, the sum
 # of them, nothing from before the program started, and the whole movement when more reports
 # came than it holds; a damaged byte costs one message; keys typed while the mouse moves
-# arrive whole; a held key repeats; Caps Lock sets the keyboard's light. The emulator's mouse
+# arrive whole; a held key repeats, as `keyrate` set it; Caps Lock sets the keyboard's light. The emulator's mouse
 # is moved by \<m:..> steps in --type and a key is held by \<+KEY>; the screen is read with
 # --text-dump.
 # Prints PASS:/FAIL: lines and ALL TESTS PASSED; exit 1 on any failure.
@@ -84,6 +84,25 @@ hasnot "zzzzzzzzzzzzzzzz" "at about twenty a second after half a second"
 run 'echo a\<caps>b\<+shift>c\<-shift>\<caps>d\n' 600 --io-trace
 has "aBcd" "Caps Lock is kept by the BIOS, and Shift undoes it"
 if grep -q "keyboard lights: .*caps" $B/last.log; then pass "the Caps Lock light is sent to the keyboard"; else tail -5 $B/last.log; fail "the Caps Lock light"; fi
+
+# ---- keyrate: the two times of the repeat, set by a program and kept after it has ended ----
+# (the pauses let the program end before the key goes down: a key waits in the RP2354B while
+# the 68000 is busy, and would be held for less than the second)
+run 'keyrate\nkeyrate 250 30\n\p\pecho \<+z>\p\p\<-z>\n' 900
+has "Keys repeat after 0.50 s, then 20 times a second." "keyrate shows the setting the machine starts with"
+has "Keys repeat after 0.25 s, then 30 times a second." "and sets another"
+like "^z{22,26}$" "which the monitor's next line has: a quarter of a second, then thirty a second"
+run 'keyrate off\n\p\pecho \<+q>\p\p\<-q>\n\pkeyrate default\nkeyrate 1000 7\nkeyrate 4250 1\n' 1200
+has "Keys do not repeat." "keyrate off"
+has "q" "and a held key is one key"
+has "Keys repeat after 0.50 s, then 20 times a second." "keyrate default puts the first setting back"
+has "Keys repeat after 1.00 s, then 6.7 times a second." "a rate that is not a whole number of frames is shown as it will be"
+has "Keys repeat after 4.25 s, then once a second." "the slowest setting"
+run 'keyrate 5 20\nkeyrate 500 99\nkeyrate fast\nkeyrate\n' 900
+has "keyrate: the delay is 17 to 4250" "a delay out of range is refused"
+has "keyrate: the rate is 1 to 60" "and a rate"
+like "^usage: keyrate" "and words it does not know"
+has "Keys repeat after 0.50 s, then 20 times a second." "with the setting left as it was"
 
 # ---- the queue ----
 STEPS='\<m:5,0>\<m:+l>\<m:0,7>\<m:6,-2>\<m:-l>\<m:-3,-3>\<m:w1>'

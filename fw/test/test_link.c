@@ -174,6 +174,49 @@ void test_link(void)
     tap(0x04);
     CHECK_STR(test_kbd_out, "a");
 
+    /* sys_key_repeat: read, set, a negative value leaves one alone, what is refused */
+    CHECK_EQ(keys_repeat(-1, -1), (KEY_REPEAT_DELAY << 8) | KEY_REPEAT_EVERY);
+    CHECK_EQ(keys_repeat(10, 2), (KEY_REPEAT_DELAY << 8) | KEY_REPEAT_EVERY);
+    CHECK_EQ(keys_repeat(-1, -1), (10 << 8) | 2);
+    test_kbd_reset();
+    key(0x04, 1); frames(9);
+    CHECK_STR(test_kbd_out, "a");
+    frame();
+    CHECK_STR(test_kbd_out, "aa");
+    frames(4);
+    CHECK_STR(test_kbd_out, "aaaa");
+    CHECK_EQ(keys_repeat(-1, 6), (10 << 8) | 2);        /* while it repeats: the interval after the next one */
+    frames(2);
+    CHECK_STR(test_kbd_out, "aaaaa");
+    frames(5);
+    CHECK_STR(test_kbd_out, "aaaaa");
+    frame();
+    CHECK_STR(test_kbd_out, "aaaaaa");
+    CHECK_EQ(keys_repeat(0, -1), (10 << 8) | 6);        /* off: the key repeating now stops */
+    frames(300);
+    CHECK_STR(test_kbd_out, "aaaaaa");
+    key(0x04, 0);
+    CHECK_EQ(test_ev_out[test_ev_n - 1], 0x1C | KEY_RELEASE);
+    test_kbd_reset();
+    key(0x05, 1); frames(300); key(0x05, 0);
+    CHECK_STR(test_kbd_out, "b");
+    CHECK_EQ(keys_repeat(KEY_REPEAT_MAX, KEY_REPEAT_MAX), 6);
+    test_kbd_reset();
+    key(0x04, 1); frames(254);
+    CHECK_STR(test_kbd_out, "a");
+    frame();
+    CHECK_STR(test_kbd_out, "aa");
+    frames(255);
+    CHECK_STR(test_kbd_out, "aaa");
+    key(0x04, 0);
+    CHECK_EQ(keys_repeat(KEY_REPEAT_MAX + 1, 3), E_INVAL);
+    CHECK_EQ(keys_repeat(30, KEY_REPEAT_MAX + 1), E_INVAL);
+    CHECK_EQ(keys_repeat(30, 0), E_INVAL);
+    CHECK_EQ(keys_repeat(-1, -1), (KEY_REPEAT_MAX << 8) | KEY_REPEAT_MAX);
+    keys_init();                                        /* a reset puts the two times back */
+    CHECK_EQ(keys_repeat(-1, -1), (KEY_REPEAT_DELAY << 8) | KEY_REPEAT_EVERY);
+    status(LINK_STATUS_KBD | LINK_STATUS_MOUSE | LINK_STATUS_WHEEL, 7);
+
     /* the mouse: a report a message, signs, nine bits, the wheel's five */
     mouse_flush();
     CHECK_EQ(mouse_take(&m, 1), 0);

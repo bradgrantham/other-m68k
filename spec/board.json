@@ -1445,7 +1445,7 @@
       "name": "key_event",
       "ret": "int",
       "args": [],
-      "desc": "Next raw keyboard event: bit 8 = release, bits 7..0 = the key's code, bit 9 set for the keys of the second group (the arrows and the block above them, the right Ctrl and Alt, the keypad's Enter and /); -1 if none. The codes are those of PS/2 scan code set 2 (0x1C is A, 0x5A Enter, 0x275 the up arrow), which is what the machine's first keyboards sent; the BIOS now makes them from the USB keyboard's key numbers, so programs written for them need no change. A key held down comes again as presses, after half a second and then twenty times a second, with one release at the end."
+      "desc": "Next raw keyboard event: bit 8 = release, bits 7..0 = the key's code, bit 9 set for the keys of the second group (the arrows and the block above them, the right Ctrl and Alt, the keypad's Enter and /); -1 if none. The codes are those of PS/2 scan code set 2 (0x1C is A, 0x5A Enter, 0x275 the up arrow), which is what the machine's first keyboards sent; the BIOS now makes them from the USB keyboard's key numbers, so programs written for them need no change. A key held down comes again as presses, after half a second and then twenty times a second unless key_repeat has set it otherwise, with one release at the end."
     },
     {
       "num": 28,
@@ -1743,6 +1743,22 @@
         ]
       ],
       "desc": "The oldest report still in the mouse's queue, by itself, in the same structure as sys_mouse: dx, dy and wheel of that report, buttons as they were after it, pressed and released the buttons it changed, tick the sys_ticks value when it arrived. Returns 1 with the report, 0 if none is waiting (the structure then holds zeros and the present buttons), E_NODEV and E_FAULT as sys_mouse. Call it until it returns 0 and act on each report in turn: a drawing program gets a line through every point the mouse reported, with each press and release at its own place, even when one pass of its loop took several frames. The queue holds MOUSE_QUEUE reports, about a second of steady movement. When it is full the BIOS adds each new report into the newest entry and marks that entry MOUSE_OVERRUN in flags: the total movement and the button changes are still right and only the detail of the path within that entry is lost. sys_mouse and sys_mouse_next take from the same queue and may be mixed."
+    },
+    {
+      "num": 52,
+      "name": "key_repeat",
+      "ret": "int",
+      "args": [
+        [
+          "int",
+          "delay"
+        ],
+        [
+          "int",
+          "every"
+        ]
+      ],
+      "desc": "Set how a held key repeats, and read how it did. delay is the number of frames (sixtieths of a second) a key is held before it first repeats, 1 to KEY_REPEAT_MAX, or 0 for no repeat at all; every is the number of frames from one repeat to the next, 1 to KEY_REPEAT_MAX. A negative value leaves that one as it is, so sys_key_repeat(-1, -1) only reads. Returns the setting from before the call as delay * 256 + every, or E_INVAL, with nothing changed, if either value is above KEY_REPEAT_MAX or every is 0. The setting is the BIOS's and is for the whole machine: it stays when the program ends, for the monitor and every program after, until the reset button or the power switch puts back KEY_REPEAT_DELAY and KEY_REPEAT_EVERY (half a second, then twenty a second). A key that is repeating when the call is made takes the new interval after its next repeat. A program that changes the setting for its own use (a game that wants no repeat) puts the old one back before it ends; the `keyrate` program is the way to change it from the keyboard or from AUTOEXEC.CMD."
     }
   ],
   "abi": {
@@ -1953,6 +1969,9 @@
       "E_NOSYS": -38,
       "KEY_RELEASE": 256,
       "KEY_EXTENDED": 512,
+      "KEY_REPEAT_DELAY": 30,
+      "KEY_REPEAT_EVERY": 3,
+      "KEY_REPEAT_MAX": 255,
       "AUDIO_BUF_MAX": 512,
       "AUDIO_NBUF": 3,
       "JOY_UP": 1,

@@ -398,6 +398,7 @@ int bios_con_info(struct con_info *info)
 }
 
 int bios_key_event(void) { return input_key_event(); }
+int bios_key_repeat(int delay, int every) { return keys_repeat(delay, every); }
 
 void bios_sleep_ms(uint32_t ms)
 {

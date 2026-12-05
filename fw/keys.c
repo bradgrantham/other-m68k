@@ -18,23 +18,24 @@
  *
  * REPEAT. A USB keyboard says once that a key is down, so the repeat is made here
  * (keys_service, once a frame from the VBLANK interrupt): the key pressed last, while it is
- * still down, comes again as a press after KEY_REPEAT_DELAY frames and then every
- * KEY_REPEAT_EVERY, as a character and as a raw event both, which is what a PS/2 keyboard
- * did by itself. Shift, Ctrl, Alt, the GUI keys and the three lock keys do not repeat and
- * do not stop the repeat of another key.
+ * still down, comes again as a press after rep_delay frames and then every rep_every, as a
+ * character and as a raw event both, which is what a PS/2 keyboard did by itself. Shift,
+ * Ctrl, Alt, the GUI keys and the three lock keys do not repeat and do not stop the repeat
+ * of another key. The two times are KEY_REPEAT_DELAY and KEY_REPEAT_EVERY (the spec's, half
+ * a second and twenty a second) from a reset until sys_key_repeat sets others (keys_repeat),
+ * which stay when the program that set them ends. A delay of 0 is no repeat.
  *
  * LIGHTS. Caps Lock is kept here, so its light is too: link_leds says which are lit. Num
  * Lock is always lit, because the keypad always types digits. */
 #include "bios.h"
-
-#define KEY_REPEAT_DELAY 30     /* frames before a held key first repeats: half a second */
-#define KEY_REPEAT_EVERY 3      /* frames between repeats after that: twenty a second */
 
 static struct {
     uint8_t shift, ctrl, alt;   /* bit 0 the left key, bit 1 the right */
     uint8_t caps;
     uint16_t rep_code;          /* the key that repeats, 0 = none */
     uint8_t rep_wait;           /* frames until it next does */
+    uint8_t rep_delay;          /* frames a key is held before it first repeats, 0 = no repeat */
+    uint8_t rep_every;          /* frames from one repeat to the next */
 } st;
 
 /* USB keyboard usage number -> key code. 0 = no code (the key is ignored). X = KEY_EXTENDED. */
@@ -118,6 +119,8 @@ static void push_str(const char *s)
 void keys_init(void)
 {
     memset(&st, 0, sizeof st);
+    st.rep_delay = KEY_REPEAT_DELAY;
+    st.rep_every = KEY_REPEAT_EVERY;
 }
 
 static uint8_t leds(void) { return (uint8_t)(LINK_LED_NUM | (st.caps ? LINK_LED_CAPS : 0)); }
@@ -223,7 +226,7 @@ void key_usage(uint8_t usage, int down)
                   : (usage >= USAGE_FIRST && usage <= USAGE_LAST) ? usage_code[usage - USAGE_FIRST] : 0;
     if (!code) return;
     if (down) {
-        if (repeats(code)) { st.rep_code = code; st.rep_wait = KEY_REPEAT_DELAY; }
+        if (st.rep_delay && repeats(code)) { st.rep_code = code; st.rep_wait = st.rep_delay; }
     } else if (code == st.rep_code) {
         st.rep_code = 0;
     }
@@ -237,6 +240,21 @@ void keys_release_all(void)
     st.rep_code = 0;
 }
 
+/* sys_key_repeat: set the two times, a negative one staying as it is, and return what they
+ * were as delay * 256 + every. A key repeating now goes on at the new interval after its
+ * next repeat, and stops if the repeat was turned off. */
+int keys_repeat(int delay, int every)
+{
+    int old = (st.rep_delay << 8) | st.rep_every;
+    if (delay > KEY_REPEAT_MAX || every > KEY_REPEAT_MAX || every == 0) return E_INVAL;
+    if (every > 0) st.rep_every = (uint8_t)every;
+    if (delay >= 0) {
+        st.rep_delay = (uint8_t)delay;
+        if (!delay) st.rep_code = 0;
+    }
+    return old;
+}
+
 /* Once a frame, from the VBLANK interrupt. The link's interrupt is kept out while the
  * repeat is made, because key_usage fills the same queues from there; a byte that arrives
  * meanwhile waits in CPLD2, which holds the link's clock until it is read. */
@@ -246,7 +264,7 @@ void keys_service(void)
     if (!st.rep_code) return;
     sr = irq_block_link();
     if (st.rep_code && --st.rep_wait == 0) {
-        st.rep_wait = KEY_REPEAT_EVERY;
+        st.rep_wait = st.rep_every;
         key_code(st.rep_code, 1);
     }
     irq_restore(sr);

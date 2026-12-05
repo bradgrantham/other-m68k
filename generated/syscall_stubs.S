@@ -438,3 +438,14 @@ sys_mouse_next:
 	moveq #51,%d0
 	trap #15
 	rts
+
+	.globl sys_key_repeat
+	.type sys_key_repeat, @function
+sys_key_repeat:
+	movem.l %d2,-(%sp)
+	move.l 8(%sp),%d1
+	move.l 12(%sp),%d2
+	moveq #52,%d0
+	trap #15
+	movem.l (%sp)+,%d2
+	rts

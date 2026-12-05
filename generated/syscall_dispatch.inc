@@ -55,5 +55,6 @@ case SYS_audio_rec_count: ret = (uint32_t)bios_audio_rec_count(); break;
 case SYS_video_page_mode: ret = (uint32_t)bios_video_page_mode((int)f->d1); break;
 case SYS_mouse: ret = (uint32_t)bios_mouse((struct mouse *)f->a0); break;
 case SYS_mouse_next: ret = (uint32_t)bios_mouse_next((struct mouse *)f->a0); break;
+case SYS_key_repeat: ret = (uint32_t)bios_key_repeat((int)f->d1, (int)f->d2); break;
 default: ret = (uint32_t)E_NOSYS; break;
 }

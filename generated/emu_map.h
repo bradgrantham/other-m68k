@@ -104,6 +104,7 @@ static const char *const emu_syscall_names[] = {
     "video_page_mode",
     "mouse",
     "mouse_next",
+    "key_repeat",
 };
 
 #endif
