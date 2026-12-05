@@ -32,14 +32,34 @@ picture on composite, and cannot be typed at (accepted, 2026-11-30).
 
 **The parts.**
 
-* An RP2350B (80 pins, 48 usable) with its flash, a 12 MHz crystal of its own, and the
-  inductor of its core regulator; the A4 stepping if it can be had.
+* An RP2354B: the 80-pin RP2350B (48 pins for use) with 2 MB of flash inside the package,
+  so the board carries no flash chip (Brad, 2026-12-04: "Pico 2 with flash onboard", read
+  as this part, since a Pico 2 module has 26 pins for use and the design needs 41). A
+  12 MHz crystal of its own and the inductor of its core regulator. The A4 stepping, which
+  is the one now made (Brad, 2026-12-04: "I can ensure I request the stepping that is 5v
+  tolerant").
+* **Four 74LVC541 buffers on 3.3 V** between the board's 5 V logic and the RP2354B's 25
+  inputs (the pixel byte, HSYNC, VSYNC, CPUCLK, MD0 to MD7, A1 to A3, IOCS, R/W and the
+  reset line), placed at the bus so that the taps are short (Brad, 2026-12-04: "I think
+  I'd better acquiesce on the buffers!"). The two wires to CPLD2's receiver need none:
+  CPLD2 only pulls its clock wire low and reads both at TTL levels, so their pull-ups go
+  to 3.3 V. "Still open", 1, has the reason.
 * An HDMI socket on GPIO 12 to 19 through series resistors (220 ohms was used on the bench;
   270 is the usual figure), 5 V to its pin 18, protection on its lines.
 * Two USB-A sockets on pairs of pins, each with 5 V through a current-limited switch, and
   **a resistor of 8.2 k or less from each data wire to ground**, whatever the stepping
   (the A2's erratum E9).
 * A 16-pin USB-C receptacle in place of the power-only one.
+
+**Where the sockets go (Brad, 2026-12-04):** "HDMI on the back edge, two single USBs on
+the front edge." The back edge has the power socket, the serial headers and the composite
+jack; the front edge is where the PS/2 socket was.
+
+**Key repeat is the BIOS's (Brad, 2026-12-04):** "I think key repeat in the bios. There is
+precedent for app space key repeat in Rocinante but I think that is awkward and puts a
+burden on app developers." A USB keyboard does not repeat a held key, so the RP2354B
+sends key down and key up and the BIOS, which has the frame's tick and already keeps which
+keys are held, makes the repeats. The emulator then needs no repeat of its own.
 
 **What the RP2350 does.**
 
@@ -65,12 +85,28 @@ picture on composite, and cannot be typed at (accepted, 2026-11-30).
 
 **Still open, for the redesign.** In the order they could change the board:
 
-1. **The pins that meet 5 V logic.** About 28 of them (the pixel byte, the timing nets,
-   the bus, the reset line, the two wires to CPLD2). From memory, eight of the RP2350B's
-   pins can be analogue inputs and do not stand 5 V, and all of them are damaged by 5 V
-   while the chip's 3.3 V supply is down. The data sheet's pad table and the order the
-   rails rise in decide whether buffers are needed. Not looked at since 2026-12-01.
-2. **CPLD2's fit** with one receiver port and four more pixel pins. Not run.
+1. **The pins that meet 5 V logic: settled by buffers (2026-12-04).** Raspberry Pi's
+   note on the A4 stepping (read 2026-12-04, in the sources below) says the chip "is now
+   officially 5V tolerant", that Erratum 9 is fixed, and: "Just make sure to keep IOVDD
+   powered when 5V is applied to any GPIO pad, otherwise the pad will be damaged." On this
+   board 3.3 V is made from 5 V, so the 5 V parts are powered first every time. The gap is
+   probably short (the regulator follows the 5 V rail up; not measured, and the data
+   sheet's own wording of the condition has not been read), and the eight pins that can
+   be analog inputs (GPIO 40 to 47) are said by secondary sources not to be tolerant at
+   all. With buffers none of it matters: an LVC input stands 5 V with its own supply off
+   (from memory of the family's data sheets; to read for the part chosen), and the 13 taps
+   on the bus become short ones. Still to do when the pins are given out: I think a PIO
+   block reaches 32 pins in a row (0 to 31 or 16 to 47; from memory), and if so the
+   capture and the listener, 24 pins, want GPIO 0 to 11 and 20 to 31, with the rest on 32
+   to 47.
+2. **CPLD2's fit: a trial fits (2026-12-04).** A copy of `hdl/cpld2_io.v` with port B, the
+   port flag, the four GPIO bits that drive PS/2 lines and INTSTAT's three PS/2 line and
+   port bits taken out, the receiver's data pin an input, the clock held low only while a
+   byte waits, and `pix[7:4]` on four pins: the Atmel fitter places it with the pin block
+   kept, every pin of today where it is and the four new ones on 75, 76, 79 and 81 (the
+   two spare and port B's two). 124 of 128 macrocells against 125 today, 80 flip-flops
+   against 86, 9 foldbacks against 27, on the second pass as today. Fitted only: the copy
+   was not simulated and is not in the repository, and `hdl/` is unchanged.
 3. **Everything between CPLD2 and the RP2350 is untried**: sampling the pixel byte,
    hearing the bus, the wires into CPLD2's receiver, the frame store across two clocks,
    the sound's rate conversion, and the load of all of it at once. The rev C3 board has an
@@ -787,6 +823,7 @@ The RP2350 and its software:
 * DVI audio in CircuitPython 11: <https://learn.adafruit.com/using-dvi-video-in-circuitpython/dvi-audio>
 * hsdaoh-rp2350 (HDMI data islands through HSTX): <https://www.hackster.io/news/steve-markgraf-releases-a-new-hsdaoh-to-give-the-raspberry-pi-pico-2-rp2350-high-speed-data-472d5ad3e3dc>
 * PicoDVI-N64 (a console's digital video captured and sent as DVI by an RP2040): <https://github.com/kbeckmann/PicoDVI-N64>
+* Read 2026-12-04: the A4 stepping, 5 V tolerance and its condition, and the RP2354 (2 MB of flash in the package, pin-compatible, $1.40 against $1.20 for the RP2350B; no date of availability given): <https://www.raspberrypi.com/news/rp2350-a4-rp2354-and-a-new-hacking-challenge/>
 
 Parts of 1983:
 
