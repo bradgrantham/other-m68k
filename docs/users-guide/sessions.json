@@ -173,6 +173,21 @@
   "start": "C:/> mousetest",
   "expect": "wheel 2  reports 5"
  },
+ "keyrate": {
+  "keys": "keyrate\n",
+  "start": "C:/> keyrate",
+  "expect": "Keys repeat after 0.50 s, then 20 times a second."
+ },
+ "keyrate2": {
+  "keys": "keyrate 250 30\nkeyrate 300 25\n",
+  "start": "C:/> keyrate",
+  "expect": "Keys repeat after 0.30 s, then 30 times a second."
+ },
+ "keyrate3": {
+  "keys": "keyrate off\nkeyrate default\n",
+  "start": "C:/> keyrate",
+  "expect": "Keys do not repeat."
+ },
  "mousedraw": {
   "note": "The mouse is moved by the \\<m:..> steps of the emulator's --type: a zigzag with the left button held, two notches of the wheel for another color, a ring, and the arrow moved clear.",
   "keys": "mousetest -p\n\\p\\<m:-110,-40>\\<m:+l>\\<m:20,30>\\<m:20,-30>\\<m:20,30>\\<m:20,-30>\\<m:20,30>\\<m:20,-30>\\<m:-l>\\<m:w2>\\<m:80,50>\\<m:+l>\\<m:-1,9>\\<m:-5,9>\\<m:-6,7>\\<m:-9,6>\\<m:-10,4>\\<m:-11,1>\\<m:-11,-1>\\<m:-10,-4>\\<m:-9,-6>\\<m:-6,-7>\\<m:-5,-9>\\<m:-1,-9>\\<m:1,-9>\\<m:5,-9>\\<m:6,-7>\\<m:9,-6>\\<m:10,-4>\\<m:11,-1>\\<m:11,1>\\<m:10,4>\\<m:9,6>\\<m:6,7>\\<m:5,9>\\<m:1,9>\\<m:-l>\\<m:-70,45>",

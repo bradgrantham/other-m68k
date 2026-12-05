@@ -40,7 +40,9 @@ What revision 2 changes for a program written for rev C3:
   the PS/2 sockets are gone. It also listens to the pixels and the sound and sends them
   over HDMI, beside composite video, which needs nothing from a program. Programs see no
   difference: the calls, the characters and the key codes of `sys_key_event` are as they
-  were. Of the RP2354B's own firmware only a bench test exists (`rp2350/`,
+  were. The repeat of a held key, which a PS/2 keyboard made by itself, is now made by the
+  BIOS and can be set (`sys_key_repeat`, call 52, and the program `keyrate`;
+  [1.4](#the-repeat-of-a-held-key)). Of the RP2354B's own firmware only a bench test exists (`rp2350/`,
   `docs/rp2350-proposal.md`); everything about it here has been run against the emulator's
   model of it and nothing else.
 
@@ -454,8 +456,10 @@ of their own for a program that reads `/dev/ttya` or calls `sys_serial_getc`.
 * The keyboard is decoded with a US layout, Shift, Caps Lock and Ctrl. Enter gives `'\r'`,
   Backspace 0x08, Tab, Esc 0x1B, Ctrl+letter 0x01-0x1A. The keypad types digits whatever
   Num Lock says.
-* A key held down repeats: again after half a second, then twenty times a second. The BIOS
-  does this, not the keyboard ([2.9](#the-bios-decoder)).
+* A key held down repeats: again after half a second, then twenty times a second, unless
+  the two times have been changed (`keyrate` at the prompt, or `sys_key_repeat`,
+  [below](#the-repeat-of-a-held-key)). The BIOS does this, not the keyboard
+  ([2.9](#the-bios-decoder)).
 * Cursor and function keys arrive as VT100/xterm escape sequences: arrows `ESC [ A/B/C/D`
   (up, down, right, left), Home/End `ESC [ H` / `ESC [ F`, Insert/Delete/PgUp/PgDn
   `ESC [ 2~` `3~` `5~` `6~`, F1-F4 `ESC O P`..`S`, F5-F12 `ESC [ 15~ 17~ 18~ 19~ 20~ 21~ 23~ 24~`.
@@ -471,7 +475,8 @@ second group had an `E0` byte before it: the machine's first keyboards sent them
 BIOS now makes the same codes from the USB keyboard's key numbers, so a program written for
 them needs no change ([2.9](#the-bios-decoder) has how, and `fw/keys.c` the whole table).
 Holding a key down repeats its press event without releases, after 30 frames and then every
-3; Shift, Ctrl, Alt, the GUI keys and the three lock keys do not repeat. Pause has no code.
+3 unless the setting has been changed ([below](#the-repeat-of-a-held-key)); Shift, Ctrl,
+Alt, the GUI keys and the three lock keys do not repeat. Pause has no code.
 
 | key | event | key | event |
 |---|---|---|---|
@@ -513,11 +518,67 @@ int main(void)
 
 Typed `a`, the up arrow, and Z held for a second, it prints `down    1c`, `up      1c`,
 `down E0 75`, `up   E0 75`, then `down    1a` twelve times (the press and eleven repeats)
-and `up      1a` (*measured*, with `\<+z>\p\p\<-z>` in the emulator's `--type`).
+and `up      1a` (*measured*, with `\<+z>\p\p\<-z>` in the emulator's `--type` and the
+repeat as the machine starts with it).
 
 For "is this key held" in a game loop, keep a table: `held[ev & 0x2FF] = !(ev & KEY_RELEASE)`
 for every event read (masking with 0x2FF drops the release bit and keeps the `E0` bit), with
 `held` sized 0x300.
+
+### The repeat of a held key
+
+The repeat has two times, both in frames (sixtieths of a second): how long a key is held
+before it first repeats, and how long from one repeat to the next. They are
+`KEY_REPEAT_DELAY` (30) and `KEY_REPEAT_EVERY` (3) after a reset, and one call reads and
+sets them:
+
+| call | what it does |
+|---|---|
+| `sys_key_repeat(delay, every)` | set both: `delay` 1 to `KEY_REPEAT_MAX` (255), or 0 for no repeat at all; `every` 1 to 255. Returns the setting from before as `delay * 256 + every` |
+| `sys_key_repeat(-1, -1)` | only read it: a negative value leaves that one as it is |
+
+A value above 255, or an `every` of 0, gives `E_INVAL` and changes nothing. A key that is
+repeating when the call is made takes a new interval after its next repeat, and stops if
+the repeat was turned off.
+
+The setting is the machine's, not the program's: it is not put back when the program ends,
+and the monitor and every program after it have it until the reset button or the power
+switch. That is what the program `keyrate` (`sdk/examples/keyrate.c`, on C:) relies on:
+`keyrate 250 30` at the prompt, or as a line of `AUTOEXEC.CMD`, sets a quarter of a second
+and thirty a second, `keyrate off` no repeat, `keyrate default` the reset values, and
+`keyrate` alone prints the setting. It takes thousandths of a second and repeats a second,
+rounds each to whole frames and prints what the machine will do. A program should
+therefore not assume half a second and twenty a second, and one that changes the setting
+for its own use puts the old one back before it ends:
+
+```c
+/* norepeat.c: count key presses with the repeat off, and put the setting back. */
+#include <stdio.h>
+#include "syscalls.h"
+
+int main(void)
+{
+    int old = sys_key_repeat(0, -1);            /* no repeat; the interval stays */
+    int n = 0;
+    printf("hold a key down, Esc quits\n");
+    while (sys_key_event() >= 0) ;              /* drop stale events */
+    for (;;) {
+        int ev = sys_key_event();
+        if (ev < 0) continue;
+        if (ev == (KEY_RELEASE | 0x76)) break;  /* Esc released */
+        if (!(ev & KEY_RELEASE)) printf("press %d\n", ++n);
+    }
+    if (old >= 0) sys_key_repeat(old >> 8, old & 0xFF);     /* as it was */
+    while (sys_pollchar() >= 0) ;
+    return 0;
+}
+```
+
+Run after `keyrate 250 30`, with Z and then X each held for a second and then Esc, it
+prints `press 1`, `press 2` and `press 3` (the third is Esc), and `keyrate` afterwards
+says `Keys repeat after 0.25 s, then 30 times a second.` (*measured*). The test of `old`
+is for a BIOS from before the call, which answers `E_NOSYS`. A program that leaves by a
+fault or by the NMI button does not get to put the setting back; `keyrate default` does.
 
 ### Joystick and paddles
 
@@ -1834,7 +1895,9 @@ above, avoids the problem.
   audio callback, restores its
   interrupt enables, turns off the LEDs, selects page 0, puts back the video mode the
   monitor's `mode` command last set, prints
-  `[exit n]` if n is not 0 and returns to the monitor prompt.
+  `[exit n]` if n is not 0 and returns to the monitor prompt. It leaves the repeat of a
+  held key as the program set it (`sys_key_repeat`), with the margins and the clock: those
+  are the machine's settings.
 * `sys_exec(path, args)` loads another ELF in place of the running program and starts it with
   `argv[0]` = `path` and `args` split on blanks, double quotes grouping a word (at most 32
   words with `argv[0]`, 511 bytes; `NULL` for none; no wildcard expansion).
@@ -1909,7 +1972,7 @@ so a file of samples can stream straight into it (`sdk/examples/sdplay.c` does t
 | 24 | `int sys_con_clear(void)` | Clear the console (page 0); 0. |
 | 25 | `int sys_con_info(struct con_info *info)` | Columns, rows, cursor position: 53 x 24 after reset, 80 x 24 in the 640-wide mode, fewer with a margin set. 0, or `E_FAULT` (structure not in user RAM). |
 | 26 | `int sys_exec(const char *path, const char *args)` | Replace the program with another ELF (see 1.10). `path` as for `sys_open`, with no search path. Returns only on failure: `E_NOENT`, `E_NOEXEC`, `E_NOMEM`, `E_NAMETOOLONG`, `E_NODEV`, `E_IO`, `E_FAULT`, `E_INVAL`. |
-| 27 | `int sys_key_event(void)` | Next raw key event (bits 7..0 the key's code, which is its PS/2 set-2 scan code; `KEY_RELEASE` bit 8; `KEY_EXTENDED` bit 9), or -1. A held key comes again as presses. |
+| 27 | `int sys_key_event(void)` | Next raw key event (bits 7..0 the key's code, which is its PS/2 set-2 scan code; `KEY_RELEASE` bit 8; `KEY_EXTENDED` bit 9), or -1. A held key comes again as presses, as `sys_key_repeat` has set. |
 | 28 | `void sys_sleep_ms(uint32_t ms)` | Busy-wait `ms` milliseconds: `ms * 60 / 1000` whole frames, then a calibrated loop for the rest. |
 | 29 | `int sys_set_audio_cb(void *cb)` | Install `void cb(void)` to be called once per video line (15.7 kHz) from the HSYNC interrupt, in supervisor mode at level 4. The callback owns `IO_AUDIO` (it should write one sample per call, as its first act: a write that arrives while the hardware counts out a pulse waits up to 128 clocks, and the callback is entered between two counts); the audio stream is not played while it is installed, and `sys_audio_start` fails. `NULL` removes it. Returns 0. |
 | 30 | `uint8_t *sys_audio_start(unsigned bufsize)` | Open the audio stream: unsigned 8-bit samples (128 = silence) played one per video line (15,700 Hz) from the BIOS's `AUDIO_NBUF` = 3 buffers of `AUDIO_BUF_MAX` = 512 bytes, of which the program fills `bufsize` (1..512) each. Drops anything queued, turns recording off if it was on, sets the output to the idle level 0x80 and returns the first buffer to fill; nothing plays until it is handed in. Non-blocking. NULL if `bufsize` is out of range or an audio callback is installed. The buffer is BIOS RAM below `USER_BASE`; `sys_read` may still fill it while the stream is open. |
@@ -1934,6 +1997,7 @@ so a file of samples can stream straight into it (`sdk/examples/sdplay.c` does t
 | 49 | `int sys_video_page_mode(int page)` | The video mode (`VIDEO_MODE_*`) the picture on a page was made for. Page 0, the console's: the mode in use. Page 1: the mode in use when a program last had it on show (noted by `sys_video_set_page(1)`, and by `sys_video_mode` while page 1 is on show; not by the BIOS's return to the monitor when a program ends or faults, nor by the monitor's `page` and `mode`); `VIDEO_MODE_320` until then. `E_INVAL` for another page |
 | 50 | `int sys_mouse(struct mouse *m)` | Everything the mouse has done since the last call, added up: `dx`, `dy` (counts, right and down positive), `wheel` (notches, toward the user positive), `buttons` now, `pressed` and `released` among what was taken, `tick`, `flags` (`MOUSE_WHEEL`, `MOUSE_OVERRUN`). Returns the number of reports in the sum (0: nothing new), `E_NODEV` if there is no mouse, `E_FAULT`. ([The mouse](#the-mouse)) |
 | 51 | `int sys_mouse_next(struct mouse *m)` | The oldest report in the mouse's queue, by itself, in the same structure. 1, or 0 if none is waiting; `E_NODEV`, `E_FAULT`. The queue holds `MOUSE_QUEUE` (64); a full one adds new reports into its newest entry and marks it `MOUSE_OVERRUN`. |
+| 52 | `int sys_key_repeat(int delay, int every)` | Set the repeat of a held key, in frames: `delay` before the first repeat (1 to `KEY_REPEAT_MAX` = 255; 0 = no repeat), `every` from one repeat to the next (1 to 255); a negative value leaves that one alone. Returns the setting from before as `delay * 256 + every` (`KEY_REPEAT_DELAY` = 30 and `KEY_REPEAT_EVERY` = 3 after a reset), or `E_INVAL` with nothing changed. The setting stays when the program ends. ([The repeat of a held key](#the-repeat-of-a-held-key)) |
 
 Any other number returns `E_NOSYS`. The constants and structures (`O_*`, `SEEK_*`, `ATTR_*`,
 `VIDEO_STD_NTSC`, `VIDEO_MODE_*`, `KEY_*`, `AUDIO_BUF_MAX`, `AUDIO_NBUF`, `JOY_*`, `PADDLE_FULL`, `PADDLE_A_VALID`,
@@ -3040,8 +3104,12 @@ but not used.
 
 **The repeat.** A USB keyboard says once that a key is down, so the BIOS makes the repeat,
 from the VBLANK interrupt: the key pressed last, while it stays down, comes again as a press
-after 30 frames (half a second) and then every 3 (twenty a second), as a character and as a
-raw event both. Shift, Ctrl, Alt, the GUI keys and the three lock keys do not repeat, and
+after a delay and then at an interval, as a character and as a raw event both. The two
+times are bytes of the BIOS's, counted in frames: `KEY_REPEAT_DELAY` (30, half a second)
+and `KEY_REPEAT_EVERY` (3, twenty a second) from the spec after a reset, and whatever
+`sys_key_repeat` last set after that, up to `KEY_REPEAT_MAX` (255) each, with a delay of 0
+for no repeat ([1.4](#the-repeat-of-a-held-key)). Nothing puts them back when a program
+ends. Shift, Ctrl, Alt, the GUI keys and the three lock keys do not repeat, and
 pressing one does not stop the repeat of another key. The level-2 interrupt is masked while
 a repeat is made, because both fill the same queues.
 

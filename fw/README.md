@@ -24,9 +24,9 @@ make flash            # (top level, part of `make all`) fw/build/c.img: the C: v
                       # fw/build/rom_even.bin (U4, D15..D8) and rom_odd.bin (U5, D7..D0): its
                       # byte lanes, the two 512 KB chip images for the TL866
 make run              # (top level) the emulator on flash.img, --rom-save flash.img: C: persists
-make -C fw test       # host unit tests (884 checks): printf, queue, srec, the keys, console (both
-                      # widths, margins), hexdump, the joystick, the link's messages, the key repeat and the
-                      # mouse's queue (test/test_link.c), the audio stream, sys_audio_rec and
+make -C fw test       # host unit tests (907 checks): printf, queue, srec, the keys, console (both
+                      # widths, margins), hexdump, the joystick, the link's messages, the key repeat and
+                      # its setting, and the mouse's queue (test/test_link.c), the audio stream, sys_audio_rec and
                       # the recording into a program's buffer,
                       # the SD driver against the emulator's card model, ELF parser
                       # (+ ../sdk/build/hello.elf), the clock's calendar arithmetic, FatFs + fd
@@ -42,7 +42,8 @@ emulator: `tests/console` (the console's two widths, margins, `help`, `info`, th
 `tests/edit`, `tests/sdk-ctors`, `tests/sstv`, `tests/audioin`, `tests/memops` (`memcpy` and
 `memmove`, which the SDK's start-up object takes from `memops.S` here), `tests/mouse` (the
 keyboard and the mouse as the RP2354B delivers them: what `info` finds, `mousetest`, the queue
-through a program of the test's own, a damaged byte, the key repeat, the Caps Lock light)
+through a program of the test's own, a damaged byte, the key repeat and `keyrate`'s
+setting of it, the Caps Lock light)
 and `tests/paint` (the paint program driven by the mouse, the keys and the joystick, its
 saved files compared with the same pictures drawn on the PC).
 
@@ -69,7 +70,8 @@ on it, each stripped with `m68k-unknown-elf-strip` into `fw/build/cfiles/NAME.EL
 each, `demo` 50 KB and `paint` 80 KB: the SDK links them with the integer-only printf and without page padding, see
 `../sdk/README.md`). When `../polybasic` has been built (`make griffinjr` there;
 `POLYBASIC=` names another place) its `BASIC.ELF` goes on too, 162 KB. Together they
-take 526 KB of the 768 KB (the editor, `edit`, is one of them). The optional programs in `CARD_PROGRAMS` (`sstv`, `fstest`, and `ls` and `cat`, which
+take 542 KB of the 768 KB (the editor, `edit`, is one of them, and `keyrate`, which sets
+the key repeat). The optional programs in `CARD_PROGRAMS` (`sstv`, `fstest`, and `ls` and `cat`, which
 duplicate monitor commands)
 are not on C:; `make card` puts them, the user's guide's BASIC listings and `cardfs/README.TXT`
 into `build/card/` and `build/griffin-jr-card.zip`, to be copied onto an SD card. A volume
@@ -238,10 +240,10 @@ values that fits the narrow console:
 
 ```
 C:/> info
-Griffin Jr. BIOS rev2-dev-9-g8d63096
+Griffin Jr. BIOS rev2-dev-41-gd8c4886
 ROM       256K, checksum ok
 RAM       1024K, 842K for programs
-Drive C:  768K, 372K free
+Drive C:  768K, 192K free
 Drive D:  no card read yet
 Screen    320 color, 53x24
 Margins   0 0 0 0
@@ -623,8 +625,16 @@ has the wire and the messages in full). Three files:
   A/B/C/D`, Home/End -> `ESC [ H/F`, Ins/Del/PgUp/PgDn -> `ESC [ 2~/3~/5~/6~`, F1-F4 ->
   `ESC O P..S`, F5-F12 -> `ESC [ 15~ 17~ 18~ 19~ 20~ 21~ 23~ 24~`. It also makes the repeat
   (`keys_service`, VBLANK, with the link's interrupt masked by `irq_block_link` while it
-  pushes): the key pressed last, while it is down, again after 30 frames and then every 3.
-  Modifiers and the lock keys do not repeat. Caps Lock is kept here, so its light is sent
+  pushes): the key pressed last, while it is down, again after `rep_delay` frames and then
+  every `rep_every`. The two are `KEY_REPEAT_DELAY` (30) and `KEY_REPEAT_EVERY` (3), the
+  spec's, from `keys_init` at a reset until `sys_key_repeat` (call 52, `keys_repeat`) sets
+  others: 1 to `KEY_REPEAT_MAX` (255) frames each, a delay of 0 for no repeat, a negative
+  value to leave one alone, the old setting returned as delay * 256 + every. Nothing puts
+  them back when a program ends (`user_cleanup` leaves them), which is how the program
+  `keyrate` on C: sets the repeat for the monitor and everything after it; a line of
+  `AUTOEXEC.CMD` such as `keyrate 250 30` keeps a setting across resets. A key repeating
+  when the call is made takes the new interval after its next repeat and stops if the
+  repeat was turned off. Modifiers and the lock keys do not repeat. Caps Lock is kept here, so its light is sent
   from here; Num Lock is always lit, since the keypad always types digits. When the
   keyboard goes away, or the RP2354B says it restarted, every key is let go
   (`keys_release_all`).
@@ -661,12 +671,14 @@ and down positive), the wheel (toward the user positive), the three buttons as t
   go. With no mouse the two calls return `E_NODEV`.
 * **Counters** (`info hw`): reports received, and reports added into a full queue.
 
-Verified in the emulator (`tests/mouse`, 44 checks) and by host checks
+Verified in the emulator (`tests/mouse`, 56 checks) and by host checks
 (`fw/test/test_link.c`): a mouse with a wheel, one without and none; no keyboard, and an
 RP2354B that says nothing; `mousetest`; each report in order with the button changes in
 their places; the sum; an empty queue at a program's start; 70 reports into 64 entries with
 the movement whole; a damaged byte, which costs one message; keys typed while the mouse
-reports; the key repeat and the Caps Lock light. A moving mouse took 1.5 % of the processor
+reports; the key repeat, at the reset setting and as `keyrate` set it (24 presses from a
+key held for a second at `keyrate 250 30`, one at `keyrate off`), and the Caps Lock light.
+A moving mouse took 1.5 % of the processor
 at 50 reports a second (a counting loop, 52,006 passes in two seconds against 52,773).
 **Not verified: a real mouse**, for the same reason as the keyboard; and the sign of the
 wheel is whatever the RP2354B's firmware, not yet written, makes of the mouse's own.
@@ -729,7 +741,7 @@ more; every line fits 50 columns.
 | `margin [L T R B]` | how many pixels the display hides at the left, top, right and bottom; the console then keeps inside them (`sys_set_video_safe`); alone it shows the setting. Put it in `AUTOEXEC.CMD` to keep it |
 | `cls` | clear the console |
 | **Machine** | |
-| `info [hw]` | the list shown under "Boot sequence": version, ROM and its checksum, RAM, both drives with their free space, screen mode, margins, clock, serial port, keyboard, mouse. `info hw`: ID register, stored checksum word, user RAM range and `go` default, page addresses, tick count, INTSTAT, INTEN and GPIO shadows, DUART SRA, RX overruns, PS/2 errors, how many times a keyboard's power-on code was answered and how many bytes to the keyboard failed, the mouse (started, failed sends, reports, resyncs, overruns), C: erase/program cycles since boot (and whether the cache is dirty), and what the audio input reads over 32 lines (128 is silence; `(no answer)` when the comparator never trips) |
+| `info [hw]` | the list shown under "Boot sequence": version, ROM and its checksum, RAM, both drives with their free space, screen mode, margins, clock, serial port, keyboard, mouse. `info hw`: ID register, stored checksum word, user RAM range and `go` default, page addresses, tick count, INTSTAT, INTEN and GPIO shadows, DUART SRA, RX overruns, the RP2354B's version or `no answer`, the link (messages, dropped, errors), the mouse (reports, overruns), C: erase/program cycles since boot (and whether the cache is dirty), and what the audio input reads over 32 lines (128 is silence; `(no answer)` when the comparator never trips) |
 | `date [YYYY-MM-DD [HH:MM[:SS]]]` | set the clock; no argument: show it and prompt for a new value (Enter keeps it) |
 | `beep` | 1 kHz for 200 ms (0xFF and 0x00 alternately to `IO_AUDIO`) |
 | `flash file`, `reboot` | see "Programming the ROM" |

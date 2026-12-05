@@ -95,7 +95,7 @@ side of the keyboard and the mouse.
 | `hdl/` | CPLD2 as point 2 below describes, simulated and fitted; the testbench has a model of the RP2354B's sender |
 | `fw/` | `link.c` (the messages), `keys.c` (usage number to the key codes programs have always read, characters, the repeat of a held key, Caps Lock and its light), `mouse.c` (the queue behind `sys_mouse` and `sys_mouse_next`, unchanged from the calls up); the BIOS asks for the STATUS until it has one, writes GPIO and the lights again when the RP2354B says it restarted, and waits for a keyboard before the first prompt so that ESC held during the POST counts |
 | `emu/` | `rp.c`: the RP2354B as the 68000 sees it, in place of the PS/2 keyboard and mouse; `--keyboard none`, `--rp off`, `--link-bad-parity` |
-| tests | 884 host checks of the BIOS, `tests/mouse` (44), the emulator's own with a host test of the model, the glue logic's simulations |
+| tests | 907 host checks of the BIOS, `tests/mouse` (56; both counts include `keyrate` and its call, added the same day), the emulator's own with a host test of the model, the glue logic's simulations |
 | `kicad/board.py` | the PS/2 sockets are out and the link's two wires end at their pull-ups to 3.3 V; nothing of the RP2354B is drawn |
 
 What that leaves of this file's design, none of it started: **the RP2354B's firmware**

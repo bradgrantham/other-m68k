@@ -120,7 +120,8 @@ like before then.
 | [ESC]{.key} | Stop a long listing or a file copy. At a pause in a listing, any other key goes on |
 
 []{.ix t="keys!repeating; Caps Lock key"}A key you hold down repeats, here and everywhere else on the machine: after half a second
-it starts again and goes on twenty times a second until you let go. [Caps Lock]{.key}
+it starts again and goes on twenty times a second until you let go. If you would like it
+sooner or faster, the `keyrate` program in chapter 4 changes both. [Caps Lock]{.key}
 works as it does on any keyboard, and the keyboard's own light shows when it is on.
 
 The monitor remembers the last 32 lines you typed. Press [↑]{.key} to step back through
@@ -397,6 +398,8 @@ Here are some things you might put in your own:
 - `D:`, so that you start on the SD card.
 - A `margin` line with the numbers that suit your television, or `mode 640` if you prefer
   the wide screen, so that the screen is set up the same way every time.
+- A `keyrate` line such as `keyrate 250 30`, if you have found a key repeat that suits you
+  better than the one the machine starts with (chapter 4).
 - The name of a program, so that it runs at once. A Griffin Jr. that starts straight into
   a game or a slide show is one line away.
 

@@ -13,7 +13,7 @@ run in the emulator and have run on no board. (Rev C3, the board that was built,
 tag `rev-c3`.) `docs/programmers-guide.md` is the full account; this file is the map.
 
 ```
-make -C sdk      # build/libsys.a, build/crt0.o, build/{hello,plasma,demo,ls,cat,fstest,bmpview,tune,abench,sdplay,term,joytest,mousetest,sstv,ctors,edit,record,gfxbench,gfxtest,paint}.elf + .srec
+make -C sdk      # build/libsys.a, build/crt0.o, build/{hello,plasma,demo,ls,cat,fstest,bmpview,tune,abench,sdplay,term,joytest,mousetest,keyrate,sstv,ctors,edit,record,gfxbench,gfxtest,paint}.elf + .srec
 make -C sdk test # the graphics library and the paint program's tools checked on the PC (test/gfx_test.c, test/paint_test.c)
 ```
 
@@ -63,6 +63,7 @@ serial upload path.
 | `examples/sdplay.c` | streams a sound file from a drive: `sdplay FILE.WAV` plays a WAV of 8-bit mono samples at 15,700 or 7,850 a second, as its header says (what `record` writes); `sdplay FILE.PCM` plays unsigned 8-bit PCM with no header at the line rate (15,700 Hz), read straight into the BIOS's buffers; `sdplay -half FILE.PCM` plays 8-bit PCM at half the line rate (7,850 Hz), each sample for two lines (`-pcm` is accepted and does nothing); reports the elapsed time against the ideal and the share of time spent blocked in `sys_audio_next` (the CPU left over): 80 % at the full rate from the card, 76 % at half, in the emulator |
 | `examples/joytest.c` | shows the Atari port live: the joystick mask every frame and, unless started with `-j`, the two paddle positions and their valid bits (`sys_joystick`, `sys_paddles`); any key quits; `joytest` at the prompt (in the emulator: `--joy up,fire --paddle 300,700`) |
 | `examples/mousetest.c` | shows the mouse: `mousetest` prints a line whenever something changes (where a pointer kept by the program would be, the buttons, the wheel, the reports so far), from the sum `sys_mouse` gives once a frame; `mousetest -p` puts a pointer on the screen (a sprite of the graphics library) and takes the reports one at a time with `sys_mouse_next`: the left button draws along the path the mouse took, the right one wipes the screen, the wheel or the middle button changes the color; any key quits (in the emulator: click in the window, or `--type '\<m:10,-5>\<m:+l>'`); `tests/mouse` runs it |
+| `examples/keyrate.c` | sets the repeat of a held key with `sys_key_repeat`: `keyrate` prints the setting, `keyrate DELAY RATE` takes thousandths of a second before the first repeat (17 to 4250) and repeats a second after it (1 to 60), rounds each to whole frames and prints what the machine will do (`keyrate 300 25` gives 0.30 s and 30 a second), `keyrate off` is no repeat and `keyrate default` the reset values; the setting is the BIOS's and stays after the program, until a reset; on C:, so a line of `AUTOEXEC.CMD` can make it; `tests/mouse` runs it |
 | `examples/bmpview.c` | BMP viewer on the page the console is not using (the pipeline is `bmp.c`), fitted into the part of the screen that shows; also shows raw screen files (76,800 bytes, a page as it lies in memory); `make host-bmpview` builds it for the host (see below) |
 | `examples/term.c` | a small terminal on serial port A: opens `/dev/ttya`, copies keys to the port and bytes from the port to the screen until ESC; `term` at the prompt |
 | `examples/edit.c` | the file editor on top of `edit.h`: `edit FILE` (Ctrl-S saves, Ctrl-Q quits, Ctrl-Z undoes, Shift with the cursor keys selects, Ctrl-X/C/V, Ctrl-F and F3 find, Ctrl-G goes to a line) |
@@ -127,6 +128,12 @@ into `examples/` and adding `foo` to `EXAMPLES`.
   where on it each button changed. `E_NODEV` while there is no mouse. The BIOS queues 64
   reports, at most 60 a second, and holds no pointer: the program keeps a position and draws
   its own (`gfx_pointer` in `gfx.h` does both; `examples/mousetest.c` does it by hand).
+* The repeat of a held key is made by the BIOS and is a setting of the machine:
+  `sys_key_repeat(delay, every)` sets the frames before the first repeat (0 = none) and
+  from one repeat to the next, a negative value leaving that one alone, and returns the old
+  setting as delay * 256 + every. It is not put back when the program ends, so a program
+  that changes it for itself restores it (`examples/keyrate.c` is the program that sets it
+  for good).
   Programmer's guide, "The mouse".
 * Joystick and paddles: `sys_joystick()` returns the `JOY_UP`,
   `JOY_DOWN`, `JOY_LEFT`, `JOY_RIGHT`, `JOY_FIRE` bits of the Atari port, read straight from the

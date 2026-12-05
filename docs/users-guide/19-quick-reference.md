@@ -129,10 +129,10 @@
     [`record FILE`], [Record sound to a file on D:. Add `--time 30`, `--rate 15700`],
     [`joytest [-j]`], [Paddles. `-j`: joystick],
     [`mousetest [-p]`], [The mouse. `-p` draws],
+    [`keyrate [MS RATE]`], [Key repeat, or `off`],
     [`term [-echo]`], [A terminal on serial port A. #k[ESC] leaves],
-    [`plasma`  `demo`], [Moving color; a tour],
-    [`tune`  `hello`], [Music; facts],
-    [`sstv [FILE]`], [On the card. Send a picture as sound. `--mode r36`, `r72` or `m1`, `--loop`],
+    [`plasma`  `demo` \ `tune`  `hello`], [Moving color; a tour \ Music; facts],
+    [`sstv [FILE]`], [On the card. A picture as sound. `--mode r36`, `r72` or `m1`; `--loop`],
   )
   #qr-group("BASIC: working on a program", w: 44%,
     [`RUN`  `LIST`  `NEW`], [Run, show, throw away],

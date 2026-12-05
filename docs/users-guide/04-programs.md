@@ -22,6 +22,7 @@ and the last section of this chapter describes that package.
 | `record` | Records sound from the audio input to a file on the SD card |
 | `joytest` | Shows what the joystick and paddles are doing |
 | `mousetest` | Shows what the mouse is doing, and draws with it |
+| `keyrate` | Sets how soon and how fast a held key repeats |
 | `term` | Turns the Griffin Jr. into a terminal on serial port A |
 | `abench` | Measures what sound costs the processor |
 | `sstv` | Sends a picture as sound, to a phone or a radio. On the card |
@@ -343,6 +344,41 @@ While the Griffin Jr. is timing paddles, a joystick pushed up or down would conf
 and so a program has to choose one or the other. `-j` chooses the joystick. Chapter 10 goes
 through the port pin by pin.
 :::
+
+## keyrate {ix="`keyrate`; keys!repeating; repeat of a held key"}
+
+A key you hold down repeats, and `keyrate` sets how soon and how fast. Typed by itself, it
+tells you the setting:
+
+```{.screen session=keyrate}
+```
+
+A key begins to repeat when you have held it for half a second, and then it comes twenty
+times a second for as long as you hold it. If that feels slow when you are moving through
+a long file in the editor, or too quick for your fingers, give `keyrate` two numbers. The
+first is the wait before the repeat begins, in thousandths of a second, so that 500 is
+half a second. The second is how many times a second the key repeats after that.
+
+```{.screen session=keyrate2}
+```
+
+The Griffin Jr. looks after the keys sixty times a second, once for each picture it sends
+to the screen, so it cannot keep every time you might ask for. It takes the nearest one it
+can keep and tells you what that is, which is why asking for 25 a second gave 30. The wait
+can be anything from 17 to 4250, and the rate from 1 to 60.
+
+Two words can stand in place of the numbers. `keyrate off` stops keys repeating
+altogether, and `keyrate default` puts back the setting the machine starts with.
+
+```{.screen session=keyrate3}
+```
+
+The setting holds for the monitor and for every program you run after it, the editor and
+BASIC among them, until you press the reset button or switch off. To have your own setting
+made each time the machine starts, put the `keyrate` line in `AUTOEXEC.CMD`, which chapter
+3 describes. It prints its answer there as it does here, so the opening screen will show
+the setting. [Shift]{.key}, [Ctrl]{.key}, [Alt]{.key} and [Caps Lock]{.key} do not repeat,
+whatever the setting.
 
 ## sstv {ix="`sstv`; slow-scan television"}
 
