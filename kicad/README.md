@@ -7,18 +7,19 @@ PCB with `gen_pcb.py` (KiCad's `pcbnew` Python module), placed from `placement.j
 autorouted with freerouting and checked with DRC. Everything is Python 3 standard library
 plus `pcbnew`.
 
-**State (2026-12-05): the schematic is board revision 2 without its RP2354B, the board is still rev C3.**
+**State (2026-12-05): the schematic is board revision 2 with its RP2354B, the board is still rev C3.**
 `board.py` describes revision 2's circuit as far as it is decided: the 28.636 MHz oscillator
 and the 68HC000, composite video from eight CPLD2 pins and a resistor network (no AD724, no
 S-video jack), the audio output's divider, and the audio input (jack
 J14, nine passive parts and the comparator U15, a TLV3201). It takes every value of the video network, the
 audio output's filter and the audio input from `spec/board.json`. `make sch-board` builds
-it: 9 pages, ERC clean, the netlist equal to the description (206 nets). **The RP2354B
-decided on 2026-12-04 is not drawn**: the PS/2 sockets J3 and J13 are out, CPLD2's two link
-pins end at their pull-ups to 3.3 V, its four new pixel pins (PIX4..7 on 75, 76, 79, 81) are
-open, and the chip, its four buffers, the HDMI socket, the two USB-A sockets, their power
-switches and the 16-pin USB-C socket are still to come (`docs/rp2350-proposal.md`, "What is
-to be built"). Nothing after the schematic
+it: 11 pages, ERC clean, the netlist equal to the description (285 nets, 237 parts). **The
+RP2354B decided on 2026-12-04 is drawn (2026-12-05)**, on two sheets: the chip with its
+crystal, core regulator, four 74LVC541 buffers, BOOTSEL button and debug header, and the
+HDMI socket, the two USB-A sockets and their power switches; the USB-C socket is the 16-pin
+one, with its data pair to the chip. Which GPIO is which signal is the spec's table
+(`rp.pins`), which `board.py` reads; "The RP2354B's sheets" below has what was chosen
+here. The PS/2 sockets J3 and J13 are out. Nothing after the schematic
 has been done for revision 2. `placement.json`, `release/`, `ORDER.md` and
 `parts-to-gather.csv` are rev C3's, and so are the sections below from "Assembly package"
 on, except where they say otherwise; `make board` and `make route` would place and route
@@ -26,10 +27,12 @@ revision 2's parts on rev C3's plan, which is not a board anyone should order. C
 that `docs/rev2-plan.md` leaves open (the JTAG header J7, the analyzer header J9, the
 serial headers J2 and J11) are drawn as rev C3 had them, and the footprint faults of its
 section 1 (J5's pads) are not fixed here (J3, the PS/2 socket, is gone). The part numbers added for
-revision 2 are marked `verify` in `parts.json`: none has been checked against a distributor.
+revision 2 are marked `verify` in `parts.json` unless they were read from the maker's data
+sheet: none has been checked against a distributor's stock, and the RP2354B's parts have
+no LCSC numbers yet.
 
 ```
-make sch-board # schematic (8 sheets), ERC, netlist check, PDF: all that is revision 2 so far
+make sch-board # schematic (10 sheets), ERC, netlist check, PDF: all that is revision 2 so far
 make board    # the same, then the PCB from placement.json, DRC, DSN
 make route    # freerouting (ROUTE_PASSES=40) under route_watch.py, SES import, DRC, unrouted count
 make fab      # Gerbers (+zip), drill files, BOM, JLCPCB/PCBWay assembly files into build/fab/ (routed board if present)
@@ -48,7 +51,7 @@ Outputs land in `build/other-m68k/`:
 | file | what |
 |---|---|
 | `other-m68k.kicad_pro`, `other-m68k.kicad_sch`, `other-m68k-<sheet>.kicad_sch` | the project; open `other-m68k.kicad_pro` in KiCad |
-| `other-m68k.pdf` | the schematic, 9 pages (root + 8 sheets) |
+| `other-m68k.pdf` | the schematic, 11 pages (root + 10 sheets) |
 | `other-m68k.kicad_pcb` | placed board with GND/VCC fanout vias, signals unrouted (DRC 0, 4 layers, GND/VCC planes filled) |
 | `other-m68k-placement.svg` | top view of the placement |
 | `other-m68k.dsn`, `other-m68k.ses`, `other-m68k-routed.kicad_pcb`, `other-m68k-routed.svg` | routing |
@@ -59,7 +62,7 @@ Outputs land in `build/other-m68k/`:
 
 The generator draws each part once with a short wire stub and a **global label** on every
 connected pin; nets are joined by name, not by drawn wires, so read it like a netlist with
-pictures. Page 1 is the root with the eight sheet symbols; the power-net anchors
+pictures. Page 1 is the root with the ten sheet symbols; the power-net anchors
 (power symbol + PWR_FLAG per rail) are at the top of the first sheet with parts (cpu). A
 part whose pins point up and down is given room for its labels, so a column of resistors on
 one node reads without its labels running together.
@@ -69,11 +72,13 @@ one node reads without its labels running together.
 | 2 | cpu | U1 MC68HC000P16, DTACK/BR/BGACK/RESET/HALT pull-ups, the two reset diodes, decoupling, J9 analyzer header and its resistor arrays |
 | 3 | memory | U2/U3 SRAM (hi/lo byte), U4/U5 SST39SF040 flash (even/odd), U8/U9 74AHCT245 (hi/lo) |
 | 4 | cpld1 | U6 ATF1508AS "MMU" with every pin labelled from `hdl/pins_cpld1_mmu.json`, X1 28.636 MHz oscillator, J7 JTAG, JTAG pull-ups, 8+1 decoupling capacitors |
-| 5 | cpld2 | U7 ATF1508AS "I/O", the two pull-ups of the link from the RP2354B (which is not drawn yet), J4 microSD with its six 10 k pull-ups (native 4-bit SD bus, CPLD2 open-drain), SW2 NMI, D3/D4 LEDs, decoupling |
+| 5 | cpld2 | U7 ATF1508AS "I/O", the two pull-ups of the link from the RP2354B, J4 microSD with its six 10 k pull-ups (native 4-bit SD bus, CPLD2 open-drain), SW2 NMI, D3/D4 LEDs, decoupling |
 | 6 | video | the eight resistors from CPLD2's video pins into `VID_NODE`, its two bias resistors, Q2 BC847C follower, 75 ohm, 220 uF, J5 RCA |
 | 7 | audio | out: the 1 k / 33 nF filter, the 10 k : 4.7 k divider, 10 uF, J6. In: J14, the series capacitor, the two filter stages, the bias divider, the ramp's resistor and capacitor and the 100 ohm to CPLD2's pin, U15 TLV3201, test pads TP5..TP7 |
 | 8 | io | U10 MC68681 DUART, Y1 3.6864 MHz, J2 FTDI (channel A), J11 FTDI (channel B), U13 MCP130 + SW1 reset, DUART pull-ups, J12 Atari joystick/paddle port with U14 74HC14, Q1 dual NPN, D6/D7, F2 |
-| 9 | power | J1 USB-C, F1 polyfuse, CC pull-downs, bulk capacitors, D5 power LED, U12 AP2112K-3.3, H1..H4, test pads |
+| 9 | power | J1 USB-C (16 pins: power, and the data pair to the RP2354B), F1 polyfuse, CC pull-downs, bulk capacitors, D5 power LED, U12 AP2112K-3.3, H1..H4, test pads |
+| 10 | rp | U16 RP2354B with its decoupling, L1 and the core regulator's capacitors, Y3 12 MHz, SW3 BOOTSEL, the 27 ohm resistors of its own USB port, J18 debug header, D9, and U17..U20, the four 74LVC541 buffers between 5 V logic and its inputs |
+| 11 | sockets | J15 HDMI with RN7/RN8 (4 x 270 ohms), U24/U25 protection and U23, the switch for its 5 V; J16 and J17 USB-A, each with a TPS2051C power switch (U21, U22), 220 uF, series and pull-down resistors and a USBLC6-2SC6 (U26, U27) |
 
 Net names follow the spec (`A1..A23`, `D0..D15` CPU data bus, `MD0..MD15` SRAM-side bus,
 `MA0..MA16` SRAM address, `AS`, `UDS`, `LDS`, `RW`, `DTACK`, `BERR`, `VPA`, `ROMOE`, `ROMWE`,
@@ -131,9 +136,59 @@ polarity is in `spec/board.json`. Rails: `VCC` (+5 V), `GND`, `+3V3` (SD card on
 * **The link from the RP2354B** (revision 2, 2026-12-05; spec `link`): `LINK_CLK` (CPLD2
   pin 37) and `LINK_DAT` (pin 80), each with a 4.7 k pull-up to +3V3 beside U7. CPLD2 only
   pulls the clock low and reads both at TTL levels, so nothing on the two wires is at 5 V
-  and the RP2354B's pins need no buffer there. Until the RP2354B is drawn the nets end at
-  the pull-ups. The PS/2 sockets J3 and J13 (the second one was added for revision 2 on
+  and the RP2354B's pins (GPIO 24 and 25) need no buffer there. The PS/2 sockets J3 and J13 (the second one was added for revision 2 on
   2026-11-29 and never built) and their pull-ups to 5 V are gone.
+* **The RP2354B's sheets** (revision 2, 2026-12-05; spec `rp`, `docs/rp2350-proposal.md`).
+  What the documents fix: the part, four 74LVC541 buffers for the 25 inputs from 5 V logic,
+  HDMI on GPIO 12 to 19, two USB-A sockets with switched power, the 16-pin USB-C socket, a
+  BOOTSEL button. What was chosen here:
+  * *The pins* (the spec's table). A PIO block sees 32 pins in a row, GPIO 0 to 31 or 16 to
+    47 (data sheet, the PIO `GPIOBASE` register). The pixel byte is GPIO 0 to 7; CPUCLK,
+    HSYNC, VSYNC and the reset line are 20 to 23, which both windows include; the thirteen
+    bus signals (MD0..7, A1..3, IOCS, R/W) are 32 to 44 in a row; the two USB host ports
+    are 8 to 11, below 32 where the PIO USB library was tried. CPUCLK is on GPIO 20, which
+    can also be a clock input of the chip. GPIO 40 to 44 are pads that can be analog inputs
+    and are not the 5 V tolerant kind, which does not matter behind a buffer.
+  * *The buffers.* U17 the pixel byte (LUMA0..3 and PIX4..7), U18 MD0..7, U19 A1..A3, IOCS,
+    R/W and SYSRESET, U20 CPUCLK, HSYNC and VSYNC. Twenty-five signals do not go into three
+    packages; the fourth stands at CPLD1, where the clock and the syncs are made, and the
+    other three at CPLD2, so that each of the board's nets gains a short stub and one
+    input. Seven channels are spare (inputs to ground). TSSOP-20, drawn with the library's
+    74LS541 symbol. Data sheet TI SCAS298: inputs to 5.5 V at any supply and no current
+    into them with the supply at 0 V, so the order the two rails rise in does not matter.
+  * *Supplies and crystal* are Raspberry Pi's circuit ("Hardware design with RP2350",
+    release 3; data sheet Figure 22): 100 nF a supply pin, the core regulator with a 3.3 uH
+    inductor that must be the Abracon part with its dot the right way round, 4.7 uF in,
+    out and on the analog supply behind 33 ohms; the Abracon ABM8-272-T3 with 15 pF each
+    side and 1 k in series with XOUT. 0402 parts, to be placed as their layout shows. The
+    3.3 V comes from U12, which until now fed only the SD card.
+  * *No button on RUN.* The 68000's reset does not restart the RP2354B (it keeps its USB
+    devices and tells the BIOS which keys are down); RUN is on the debug header. BOOTSEL
+    (SW3) held while the power comes on makes the chip a USB drive on the USB-C socket; a
+    chip with nothing in its flash does that by itself, so the first firmware needs no
+    button.
+  * *J18*, six pins, not fitted: SWCLK, GND, SWDIO, RUN, and UART0's TX and RX (GPIO 28 and
+    29) for the firmware's own messages.
+  * *HDMI.* The pairs in the order the bench test used, 270 ohms in each wire (two 4 x 0603
+    arrays), a TPD4E05U06 on each four wires at the socket. Its 5 V through an AP2331SA,
+    which limits at 0.4 A and blocks current coming back from a display with the board off;
+    drawn with the MCP1700 symbol, whose three pins are the same. DDC, CEC, the utility pin
+    and hot plug detect are not connected, as on the bench, where six displays of six
+    showed the picture so: the firmware sends one mode and asks the display nothing.
+    HDMI wants pull-ups to 5 V on DDC from a source; there are none. If a display turns up
+    that insists, that is two resistors.
+  * *USB-A.* A TPS2051C for each socket (rated 0.5 A; it limits at 0.85 A typical), with
+    an enable pin and a fault pin of its own on the RP2354B (GPIO 26, 27 and 30, 31), 10 k
+    from enable to ground so that a socket has no power until the firmware gives it, and
+    220 uF behind the switch (USB asks at least 120 uF of a host port; from memory of the
+    USB 2.0 specification). 27 ohms in series with each data wire, which the bench
+    test did not have (the wires went straight to the pins there; a driver wants about that
+    much in series, and the chip's own USB port is told to have it). 8.2 k from each data
+    wire to ground, as recorded on 2026-12-04; USB's own figure for a host is 15 k, and the
+    A4 stepping's pull-downs work, so 15 k is the value to go to if 8.2 k is ever doubted.
+    A USBLC6-2SC6 at each socket.
+  * *The protection parts* (U24 to U27) hang on their wires and may be left off the board
+    without another change.
 * **68681 unused inputs** IP0..IP5: 10 k to VCC each (data sheet: "operation is enhanced if
   unused inputs are tied to an appropriate logic level"). OP0..OP7 open. IACK: 4.7 k to
   VCC. Crystal per section 2.2/2.3: 15 pF from X1/CLK to GND, 0-5 pF from X2 to GND as a
@@ -193,6 +248,16 @@ All symbols and footprints are KiCad 9 system libraries except:
 | MCP130 (U13) | `Power_Supervisor:MCP130-xxxxTT` | `Package_TO_SOT_SMD:SOT-23` | MCP130T-450I/TT |
 | ATF1508AS (U6/U7) | `CPLD_Microchip:ATF1508ASx-xxJx84` | `Package_LCC:PLCC-84_THT-Socket` | all I/O pins are named "I/O", so they are wired by number from `hdl/pins_*.json` |
 | PS/2 (J3; rev C3 only, not in revision 2's schematic since 2026-12-05) | `other-m68k:Mini-DIN-6_Shield` (project library `lib/other-m68k.kicad_sym`: the system Mini-DIN-6 plus a shield pin) | `other-m68k:MiniDIN-6_CUI_MD-60SM_Horizontal` (project library `lib/other-m68k.pretty`) | no mini-DIN footprint in the system libraries; dimensions from the CUI/Same Sky MD-60SM drawing ("date codes prior to 03/03/2022" layout) |
+| RP2354B (U16) | `MCU_RaspberryPi:RP2354B` | `Package_DFN_QFN:QFN-80-1EP_10x10mm_P0.4mm_EP3.4x3.4mm` | every pin number of the symbol agrees with the data sheet's Table 1674 (release 9); `board.py` checks each GPIO's pin name as it wires it |
+| 74LVC541A (U17..U20) | `74xx:74LS541` | `Package_SO:TSSOP-20_4.4x6.5mm_P0.65mm` | no LVC symbol, pins identical (TI SCAS298: 1 and 19 enables, 2..9 in, 18..11 out) |
+| TPS2051C (U21, U22) | `Power_Management:TPS2051CDBV` | `Package_TO_SOT_SMD:SOT-23-5` | TI SLVSAU6: 1 OUT, 2 GND, 3 FLT, 4 EN, 5 IN |
+| AP2331SA (U23) | `Regulator_Linear:MCP1700x-330xxTT` | `Package_TO_SOT_SMD:SOT-23` | no symbol for it; the MCP1700's three pins are the same (Diodes AP2331: 1 GND, 2 OUT, 3 IN) |
+| TPD4E05U06 (U24, U25) | `Power_Protection:TPD4E05U06DQA` | `Package_SON:USON-10_2.5x1.0mm_P0.5mm` | TI SLVSBO7: 1, 2, 4, 5 the four channels, 3 and 8 ground |
+| USBLC6-2SC6 (U26, U27) | `Power_Protection:USBLC6-2SC6` | `Package_TO_SOT_SMD:SOT-23-6` | ST: 1 and 6 one wire, 3 and 4 the other, 2 ground, 5 VBUS |
+| HDMI (J15) | `Connector:HDMI_A` | `Connector_Video:HDMI_A_Amphenol_10029449-x01xLF_Horizontal` | type A: 1/3 data 2, 4/6 data 1, 7/9 data 0, 10/12 clock, 18 +5 V |
+| USB-A (J16, J17) | `Connector:USB_A` | `Connector_USB:USB_A_Molex_67643_Horizontal` | single, through hole |
+| USB-C (J1) | `Connector:USB_C_Receptacle_USB2.0_16P` | `Connector_USB:USB_C_Receptacle_GCT_USB4105-xx-A_16P_TopMnt_Horizontal` | A6/B6 and A7/B7 joined |
+| crystal (Y3), inductor (L1) | `Device:Crystal_GND24`, `Device:L` | `Crystal:Crystal_SMD_Abracon_ABM8G-4Pin_3.2x2.5mm`, `Inductor_SMD:L_Murata_DFE201610P` | the inductor's footprint is a 2016 land pattern standing in for Abracon's own, to be checked when the board is laid out |
 | RCA (J5) | `Connector:Conn_Coaxial` | `other-m68k:RCA_CUI_RCJ-041_Horizontal` | no RCA footprint in the system libraries; dimensions from the RCJ-04x drawing |
 | analyzer header (J9) | `Connector_Generic:Conn_02x15_Odd_Even` | `Connector_PinHeader_2.54mm:PinHeader_2x15_P2.54mm_Vertical` | gusmanb LogicAnalyzer channel pinout, 100 ohm arrays `Device:R_Pack04` / `Resistor_SMD:R_Array_Convex_4x0603` in series |
 

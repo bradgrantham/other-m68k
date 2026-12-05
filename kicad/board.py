@@ -3,10 +3,11 @@
 
     python3 board.py [outdir]      writes outdir/other-m68k*.kicad_sch, .kicad_pro, lib tables
 
-This is board revision 2 as far as its circuit is decided (2026-11-29): the clock, the CPU
-part, video from resistors, the audio pulse's divider and the audio input.  The RP2354B
-decided on 2026-12-04 (HDMI, two USB-A sockets, its buffers) is not drawn yet: the PS/2
-sockets are gone and the two wires of its link end at their pull-ups.  It makes a schematic that passes ERC and the netlist check.  It does not make a board:
+This is board revision 2 as far as its circuit is decided (2026-12-05): the clock, the CPU
+part, video from resistors, the audio pulse's divider, the audio input, and the RP2354B
+decided on 2026-12-04 with its four buffers, the HDMI socket, two USB-A sockets and the
+USB-C socket's data pair (sheets "rp" and "sockets"; the PS/2 sockets are gone).  It makes
+a schematic that passes ERC and the netlist check.  It does not make a board:
 placement.json, the routed board in release/ and the order files are still rev C3's, and the
 connectors that docs/rev2-plan.md leaves open (JTAG J7, the analyzer header J9, the serial
 headers J2 and J11) are drawn as rev C3 had them.
@@ -19,11 +20,19 @@ Sources of truth (read these before changing anything here):
   docs/architecture.md                          buses, DTACK sharing, reset (section 6)
   docs/rev2-plan.md                             the video output stage, the audio input
   hdl/pins_cpld1_mmu.json, hdl/pins_cpld2_io.json  CPLD signal -> PLCC84 pin (loaded below)
+  spec/board.json "rp"                          which RP2354B GPIO is which signal (read below)
+  docs/rp2350-proposal.md                       why the RP2354B is there and what it does
   data sheets                                   every pin number below was checked against
                                                 MC68000UM (DIP-64), MC68681 Table 2-1,
                                                 ATF1508AS pinout tables, SN74AHCT245,
                                                 TLV3201 (TI SBOS561C, DBV package) and
-                                                MCP6561 (Microchip DS20002139E, SOT-23-5)
+                                                MCP6561 (Microchip DS20002139E, SOT-23-5);
+                                                for the RP2354B's sheets: RP2350 data sheet
+                                                release 9 (Table 1674, Figure 22), "Hardware
+                                                design with RP2350" release 3, SN74LVC541A
+                                                (TI SCAS298), TPS2051C (TI SLVSAU6, DBV),
+                                                AP2331 (Diodes), TPD4E05U06 (TI SLVSBO7, DQA),
+                                                USBLC6-2 (ST, SOT23-6L)
 
 Net naming: active-low signals keep the plain spec name (AS, DTACK, ROMOE, SYSRESET ...);
 the polarity is documented in the spec.  D0..D15 is the CPU data bus, MD0..MD15 the SRAM-side
@@ -48,6 +57,13 @@ Decisions taken here that the documents leave open (also listed in kicad/README.
     2 GND, 3 IN+, 4 IN-, 5 VCC, each checked against its data sheet), so either can be fitted.
     Push-pull output: no pull-up on AIN_CMP.  Test pads TP5..TP7 on AIN_SIG, AIN_RAMP, AIN_CMP.
   * The link from the RP2354B: LINK_CLK and LINK_DAT into CPLD2 with 4.7 k pull-ups to 3.3 V.
+  * The RP2354B's sheets (2026-12-05; the choices are listed in kicad/README.md): which
+    signals share a buffer and where each buffer stands; TSSOP-20 for the buffers; 0402
+    parts at the chip, as Raspberry Pi's layout has them; no reset button for the chip (RUN
+    is on the debug header); a debug header that is not fitted; per-socket power switches
+    with an enable and a fault pin each; 27 ohms in series with the PIO USB data wires and
+    8.2 k to ground; protection parts at the HDMI and USB-A sockets; a switch with reverse
+    blocking for the HDMI socket's 5 V; DDC, CEC and hot plug detect left unconnected.
   * 68681 inputs IP0..IP5: 10 k to VCC each; IP0..IP4 carry the joystick port switches (rev C3), IP5 is spare.
     Crystal: 15 pF on X1 to GND, 0-5 pF on X2 marked DNP (data sheet section 2.2/2.3).
   * ATF1508 dedicated inputs OE1 (84) and OE2/GCLK2 (2): signal inputs where the pin map
@@ -67,7 +83,9 @@ sys.path.insert(0, HERE)
 from gen_sch import Board  # noqa: E402
 
 R0603 = "Resistor_SMD:R_0603_1608Metric"
+R0402 = "Resistor_SMD:R_0402_1005Metric"
 C0603 = "Capacitor_SMD:C_0603_1608Metric"
+C0402 = "Capacitor_SMD:C_0402_1005Metric"
 C0805 = "Capacitor_SMD:C_0805_2012Metric"
 CP_RADIAL = "Capacitor_THT:CP_Radial_D6.3mm_P2.50mm"
 LED0805 = "LED_SMD:LED_0805_2012Metric"
@@ -112,13 +130,14 @@ def build():
     for name, title in (("cpu", "68000 CPU"), ("memory", "SRAM, flash, bus transceivers"),
                         ("cpld1", "CPLD1 MMU, clock, JTAG"), ("cpld2", "CPLD2 I/O, link, SD, LEDs"),
                         ("video", "Composite video from resistors"), ("audio", "Audio out and in"),
-                        ("io", "DUART, serial, headers, reset"), ("power", "USB-C power, 3.3 V LDO")):
+                        ("io", "DUART, serial, headers, reset"), ("power", "USB-C power, 3.3 V LDO"),
+                        ("rp", "RP2354B, its buffers and supplies"), ("sockets", "HDMI and USB sockets")):
         b.sheet(name, title)
 
     newR, newC, newD = Counter("R"), Counter("C"), Counter("D")
 
-    def R(value, sheet, near=None):
-        return b.part(newR(), "Device", "R", R0603, value, sheet=sheet, **({"PcbNear": near} if near else {}))
+    def R(value, sheet, near=None, fp=R0603):
+        return b.part(newR(), "Device", "R", fp, value, sheet=sheet, **({"PcbNear": near} if near else {}))
 
     def C(value, sheet, near=None, fp=C0603, symbol="C", dnp=False):
         return b.part(newC(), "Device", symbol, fp, value, sheet=sheet, dnp=dnp,
@@ -156,8 +175,10 @@ def build():
     u13 = b.part("U13", "Power_Supervisor", "MCP130-xxxxTT", "Package_TO_SOT_SMD:SOT-23", "MCP130T-450I/TT", sheet="io")
     x1 = b.part("X1", "Oscillator", "CXO_DIP8", "Oscillator:Oscillator_DIP-8", "%.5gMHz" % (sp["board"]["osc_hz"] / 1e6), sheet="cpld1")
     y1 = b.part("Y1", "Device", "Crystal", "Crystal:Crystal_HC49-U_Vertical", "3.6864MHz", sheet="io")
-    j1 = b.part("J1", "Connector", "USB_C_Receptacle_PowerOnly_6P",
-                "Connector_USB:USB_C_Receptacle_GCT_USB4125-xx-x_6P_TopMnt_Horizontal", "USB-C power", sheet="power")
+    # J1: the 16-pin socket (revision 2 with the RP2354B; rev C3's had power only): power as
+    # before, and its data pair to the RP2354B's own USB port, for loading that chip's firmware
+    j1 = b.part("J1", "Connector", "USB_C_Receptacle_USB2.0_16P",
+                "Connector_USB:USB_C_Receptacle_GCT_USB4105-xx-A_16P_TopMnt_Horizontal", "USB-C power and data", sheet="power")
     # J2, J11: right-angle headers, pins out of the back edge, so that an FTDI breakout with a
     # right-angle socket goes in through the case wall; each has 25.4 mm of the edge to itself
     # (the breakouts are 17.9 mm wide). Pin 1's end and the pins' reach are to be checked with a
@@ -310,15 +331,15 @@ def build():
     # ------------------------------------------------------------------ CPLD2 peripherals
     # The link from the RP2354B (spec "link"): clock and data into CPLD2's receiver, each with
     # a pull-up to 3.3 V (CPLD2 only pulls the clock low, and reads both at TTL levels, so
-    # nothing on these two wires is at 5 V). The RP2354B itself, its buffers, the HDMI socket
-    # and the two USB-A sockets are not drawn yet (docs/rp2350-proposal.md, "What is to be
-    # built"): until they are, the two wires end at their pull-ups, and PIX4..PIX7 (CPLD2
-    # pins 75, 76, 79, 81: the upper half of the pixel byte for the RP2354B to capture) are
-    # left open with CPLD2's other unused pins. The two PS/2 sockets J3 and J13 are gone.
+    # nothing on these two wires is at 5 V). The RP2354B's end of them, and PIX4..PIX7 (CPLD2
+    # pins 75, 76, 79, 81: the upper half of the pixel byte), are in the RP2354B's section
+    # below. The two PS/2 sockets J3 and J13 are gone.
     for name in ("LINK_DAT", "LINK_CLK"):
         r = R("4.7k", "cpld2", near="U7")
         b.net(name, u7.pin(p2[name]), r.pin(2))
         b.power("+3V3", r.pin(1))
+    for i in range(4, 8):
+        b.net(f"PIX{i}", u7.pin(p2[f"PIX{i}"]))
     # NMI button: active high, 10k pull-down, 100 nF debounce
     r = R("10k", "cpld2", near="SW2")
     c = C("100nF", "cpld2", near="SW2")
@@ -493,9 +514,10 @@ def build():
     decouple(u13, ["2"], "io")
 
     # ------------------------------------------------------------------ power
-    b.power("VBUS", j1.pins("VBUS"), f1.pin(1))                    # A9 + hidden B9
+    b.power("VBUS", j1.pins("VBUS"), f1.pin(1))                    # A4, A9, B4, B9
     b.power("VCC", f1.pin(2))
-    b.power("GND", j1.pins("GND"), j1.pin("SHIELD"))               # A12 + hidden B12, S1
+    b.power("GND", j1.pins("GND"), j1.pin("SHIELD"))               # A1, A12, B1, B12, S1
+    j1.nc("SBU1", "SBU2")
     for cc in ("CC1", "CC2"):
         r = R("5.1k", "power", near="J1")
         b.net(cc, j1.pin(cc), r.pin(1))
@@ -519,6 +541,193 @@ def build():
         b.power("GND", c.pin(2))
     for h in holes:
         b.power("GND", h.pin(1))
+
+
+    # ------------------------------------------------------------------ the RP2354B (spec "rp"; docs/rp2350-proposal.md)
+    # An I/O device: it listens to the pixel byte and to writes to CPLD2's registers, sends
+    # the picture and the sound over HDMI, and is the USB host for the keyboard and the mouse,
+    # which it reports to the 68000 through CPLD2's receiver.  It drives nothing on the bus.
+    # Which GPIO is which signal is the spec's table (rp.pins); QFN80 below is the data sheet's
+    # Table 1674 (GPIO number -> package pin), and each is checked against the library symbol's
+    # pin name, so a slip in either shows here.
+    u16 = b.part("U16", "MCU_RaspberryPi", "RP2354B", "Package_DFN_QFN:QFN-80-1EP_10x10mm_P0.4mm_EP3.4x3.4mm",
+                 "RP2354B", sheet="rp")
+    QFN80 = [77, 78, 79, 80, 1, 2, 3, 4, 6, 7, 8, 9, 11, 12, 13, 14, 16, 17, 18, 19, 20, 21, 22, 23, 25, 26, 27, 28,
+             36, 37, 38, 39, 40, 42, 43, 44, 45, 46, 47, 48, 49, 52, 53, 54, 55, 56, 57, 58]
+    gp = {}                                   # signal name -> the chip's pin
+    for e in sp["rp"]["pins"]:
+        for i, name in enumerate(e["signals"]):
+            g = e["gpio"] + i
+            pin = u16.pin(str(QFN80[g]))
+            want = f"GPIO{g}"
+            if pin.pin.name != want and not pin.pin.name.startswith(want + "/"):
+                raise SystemExit(f"U16: pin {QFN80[g]} is {pin.pin.name} in the library, not {want}")
+            gp[name] = pin
+    if len(gp) != 48:
+        raise SystemExit("spec rp.pins does not give each of the 48 GPIOs once")
+
+    def cap(value, sheet, near, net, fp=C0603):
+        c = C(value, sheet, near=near, fp=fp)
+        b.power(net, c.pin(1))
+        b.power("GND", c.pin(2))
+        return c
+
+    # -- supplies, as Raspberry Pi's "Hardware design with RP2350" (release 3) and the data
+    # sheet's Figure 22 (one 3.3 V supply for the regulator's input and its analog supply).
+    # IOVDD x8, USB_OTP_VDD, QSPI_IOVDD and ADC_AVDD on +3V3; the core regulator makes DVDD
+    # (+1V1) with a 3.3 uH inductor: VREG_VIN with 4.7 uF, VREG_LX -> L1 -> +1V1 with 4.7 uF,
+    # VREG_FB on +1V1, VREG_AVDD from +3V3 through 33 ohms with 4.7 uF.  0402 parts, placed
+    # and routed as that document's layout: the regulator's corner first, and L1 the way
+    # round its dot says.
+    b.power("+3V3", u16.pins("IOVDD"), u16.pin("USB_OTP_VDD"), u16.pin("QSPI_IOVDD"), u16.pin("ADC_AVDD"),
+            u16.pin("VREG_VIN"))
+    b.power("GND", u16.pin("GND"), u16.pin("VREG_PGND"))
+    for _ in range(8):                                             # one a pin: 5, 15, 24, 29, 41, 50, 60, 76
+        cap("100nF", "rp", "U16", "+3V3", fp=C0402)
+    cap("100nF", "rp", "U16", "+3V3", fp=C0402)                    # USB_OTP_VDD and QSPI_IOVDD (68, 69) share one
+    cap("100nF", "rp", "U16", "+3V3", fp=C0402)                    # ADC_AVDD (59)
+    cap("4.7uF", "rp", "U16", "+3V3", fp=C0402)                    # VREG_VIN (64)
+    l1 = b.part("L1", "Device", "L", "Inductor_SMD:L_Murata_DFE201610P", "3.3uH", sheet="rp", PcbNear="U16")
+    b.net("RP_LX", u16.pin("VREG_LX"), l1.pin(1))
+    b.power("+1V1", l1.pin(2), u16.pin("VREG_FB"), u16.pins("DVDD"))
+    cap("4.7uF", "rp", "U16", "+1V1", fp=C0402)                    # the regulator's output
+    for _ in range(3):                                             # DVDD 10, 32, 51
+        cap("100nF", "rp", "U16", "+1V1", fp=C0402)
+    r_avdd, c_avdd = R("33", "rp", near="U16", fp=R0402), C("4.7uF", "rp", near="U16", fp=C0402)
+    b.power("+3V3", r_avdd.pin(1))
+    b.power("RP_AVDD", r_avdd.pin(2), c_avdd.pin(1), u16.pin("VREG_AVDD"))
+    b.power("GND", c_avdd.pin(2))
+    # -- crystal: 12 MHz ABM8-272-T3, 15 pF each side, 1 k between XOUT and the crystal
+    y3 = b.part("Y3", "Device", "Crystal_GND24", "Crystal:Crystal_SMD_Abracon_ABM8G-4Pin_3.2x2.5mm", "12MHz", sheet="rp", PcbNear="U16")
+    c_xi, c_xo = C("15pF", "rp", near="Y3", fp=C0402), C("15pF", "rp", near="Y3", fp=C0402)
+    r_xo = R("1k", "rp", near="Y3", fp=R0402)
+    b.net("RP_XIN", u16.pin("XIN"), y3.pin("1"), c_xi.pin(1))
+    b.net("RP_XOUT", u16.pin("XOUT"), r_xo.pin(1))
+    b.net("RP_XTAL", r_xo.pin(2), y3.pin("3"), c_xo.pin(1))
+    b.power("GND", c_xi.pin(2), c_xo.pin(2), y3.pins("G"))
+    # -- BOOTSEL: QSPI_SS through 1 k to a button to ground.  The flash is inside the package,
+    # so the other QSPI pins go nowhere.
+    sw3 = b.part("SW3", "Switch", "SW_Push", "Button_Switch_THT:SW_PUSH_6mm", "BOOTSEL", sheet="rp", PcbNear="U16")
+    r_boot = R("1k", "rp", near="U16", fp=R0402)
+    b.net("RP_QSPI_SS", u16.pin("75"), r_boot.pin(1))
+    b.net("RP_BOOTSEL", r_boot.pin(2), sw3.pin(1))
+    b.power("GND", sw3.pin(2))
+    u16.nc("QSPI_SD0", "QSPI_SD1", "QSPI_SD2", "QSPI_SD3", "QSPI_SCLK")
+    # -- its own USB port: the USB-C socket's data pair (both rows joined), 27 ohms each
+    r_dp, r_dm = R("27", "rp", near="U16", fp=R0402), R("27", "rp", near="U16", fp=R0402)
+    b.net("USBC_DP", j1.pin("A6"), j1.pin("B6"), r_dp.pin(1))
+    b.net("USBC_DM", j1.pin("A7"), j1.pin("B7"), r_dm.pin(1))
+    b.net("RP_USB_DP", r_dp.pin(2), u16.pin("USB_DP"))
+    b.net("RP_USB_DM", r_dm.pin(2), u16.pin("USB_DM"))
+    # -- debug header J18 (not fitted by the assembler): SWD, RUN and the firmware's UART.
+    # 1 SWCLK, 2 GND, 3 SWDIO, 4 RUN (low = reset; the chip pulls it up), 5 UART TX, 6 UART RX
+    j18 = b.part("J18", "Connector_Generic", "Conn_01x06", "Connector_PinHeader_2.54mm:PinHeader_1x06_P2.54mm_Vertical",
+                 "RP debug (SWCLK GND SWDIO RUN TX RX)", sheet="rp", PcbNear="U16")
+    b.net("RP_SWCLK", u16.pin("SWCLK"), j18.pin(1))
+    b.net("RP_SWDIO", u16.pin("SWDIO"), j18.pin(3))
+    b.net("RP_RUN", u16.pin("RUN"), j18.pin(4))
+    b.net("RP_UART_TX", gp["UART_TX"], j18.pin(5))
+    b.net("RP_UART_RX", gp["UART_RX"], j18.pin(6))
+    b.power("GND", j18.pin(2))
+    # -- its light
+    r_led = R("1k", "rp", near="U16")
+    d9 = b.part("D9", "Device", "LED", LED0805, "LED green", sheet="rp", PcbNear="U16")
+    b.net("RP_LED", gp["LED"], r_led.pin(1))
+    b.net("RP_LED_A", r_led.pin(2), d9.pin("A"))
+    b.power("GND", d9.pin("K"))
+    b.nc(gp["SPARE46"], gp["SPARE47"])
+    # -- the link (the pull-ups are with CPLD2 above)
+    b.net("LINK_CLK", gp["LINK_CLK"])
+    b.net("LINK_DAT", gp["LINK_DAT"])
+
+    # -- the 25 inputs from 5 V logic: four 74LVC541 on 3.3 V (TI SCAS298: inputs to 5.5 V
+    # whatever the supply, and no current into them with the supply off, so the order the two
+    # rails rise in does not matter).  Drawn with the library's 74LS541 symbol, whose pins are
+    # the same (1 and 19 the two enables, 2..9 in, 18..11 out).  Each stands where its inputs
+    # are, so that what hangs on the board's nets is a short stub: U17 and U18 at CPLD2 (the
+    # pixel pins and the SRAM-side data bus), U19 beside them (address, select, R/W, reset),
+    # U20 at CPLD1, which makes the clock and the syncs.  Unused inputs to ground.
+    def buffer(ref, near, signals):
+        u = b.part(ref, "74xx", "74LS541", "Package_SO:TSSOP-20_4.4x6.5mm_P0.65mm", "74LVC541A", sheet="rp", PcbNear=near)
+        b.power("+3V3", u.pin("VCC"))
+        b.power("GND", u.pin("GND"), u.pin("G1"), u.pin("G2"))
+        cap("100nF", "rp", ref, "+3V3")
+        for i in range(8):
+            if i < len(signals):
+                net, sig = signals[i]
+                b.net(net, u.pin(f"A{i}"))
+                b.net(f"RP_{sig}", u.pin(f"Y{i}"), gp[sig])
+            else:
+                b.power("GND", u.pin(f"A{i}"))
+                u.nc(f"Y{i}")
+        return u
+    buffer("U17", "U7", [(f"LUMA{i}", f"PIX{i}") for i in range(4)] + [(f"PIX{i}", f"PIX{i}") for i in range(4, 8)])
+    buffer("U18", "U7", [(f"MD{i}", f"MD{i}") for i in range(8)])
+    buffer("U19", "U7", [("A1", "A1"), ("A2", "A2"), ("A3", "A3"), ("IOCS", "IOCS"), ("RW", "RW"), ("SYSRESET", "RESET")])
+    buffer("U20", "U6", [("CPUCLK", "CPUCLK"), ("HSYNC", "HSYNC"), ("VSYNC", "VSYNC")])
+
+    # ------------------------------------------------------------------ HDMI (J15, back edge)
+    # HSTX's eight pins, each through 270 ohms (two 4 x 0603 arrays, a pair in neighboring
+    # elements), to a type A socket: data 0 on pins 7 and 9, the clock on 10 and 12, data 2 on
+    # 1 and 3, data 1 on 4 and 6, as rp2350/hdmi-audio-test was wired.  A TPD4E05U06 at the
+    # socket on each four wires.  The socket's 5 V (pin 18) comes through an AP2331SA, a 0.2 A
+    # switch that limits at 0.4 A and blocks current coming back from a display; it is drawn
+    # with the library's MCP1700 symbol, which has the same three pins (1 GND, 2 out, 3 in).
+    # CEC, DDC (SCL, SDA), the utility pin and hot plug detect are not connected: the firmware
+    # sends the one mode every display accepts and does not ask the display what it is.
+    j15 = b.part("J15", "Connector", "HDMI_A", "Connector_Video:HDMI_A_Amphenol_10029449-x01xLF_Horizontal", "HDMI", sheet="sockets")
+    rn_h = [b.part(f"RN{i}", "Device", "R_Pack04", "Resistor_SMD:R_Array_Convex_4x0603", "4x270", sheet="sockets", PcbNear="U16")
+            for i in (7, 8)]
+    esd_h = [b.part(ref, "Power_Protection", "TPD4E05U06DQA", "Package_SON:USON-10_2.5x1.0mm_P0.5mm", "TPD4E05U06", sheet="sockets", PcbNear="J15")
+             for ref in ("U24", "U25")]
+    hdmi = [("HDMI_D0P", "D0+"), ("HDMI_D0N", "D0-"), ("HDMI_CKP", "CK+"), ("HDMI_CKN", "CK-"),
+            ("HDMI_D2P", "D2+"), ("HDMI_D2N", "D2-"), ("HDMI_D1P", "D1+"), ("HDMI_D1N", "D1-")]
+    for k, (sig, jpin) in enumerate(hdmi):
+        pack, elem = rn_h[k // 4], k % 4 + 1
+        b.net(f"RP_{sig}", gp[sig], pack.pin(str(elem)))                    # R1.1 = pin 1 .. R4.1 = pin 4
+        b.net(sig, pack.pin(str(9 - elem)), j15.pin(jpin), esd_h[k // 4].pin(("1", "2", "4", "5")[k % 4]))
+    for u in esd_h:
+        b.power("GND", u.pin("3"), u.pin("8"))
+        u.nc("6", "7", "9", "10")
+    u23 = b.part("U23", "Regulator_Linear", "MCP1700x-330xxTT", "Package_TO_SOT_SMD:SOT-23", "AP2331SA", sheet="sockets", PcbNear="J15")
+    b.power("VCC", u23.pin("3"))
+    b.power("GND", u23.pin("1"))
+    c_h5 = C("100nF", "sockets", near="U23")
+    b.net("HDMI_5V", u23.pin("2"), j15.pin("+5V"), c_h5.pin(1))
+    b.power("GND", c_h5.pin(2), j15.pin("D2S"), j15.pin("D1S"), j15.pin("D0S"), j15.pin("CKS"), j15.pin("GND"), j15.pin("SH"))
+    cap("100nF", "sockets", "U23", "VCC")
+    j15.nc("CEC", "UTILITY", "SCL", "SDA", "HPD")
+
+    # ------------------------------------------------------------------ USB-A (J16, J17, front edge)
+    # Two host ports made with PIO on pairs of pins.  Each socket: 5 V through a TPS2051C
+    # (rated 0.5 A, limits at 0.85 A typical; enable high, a fault output that pulls low),
+    # 220 uF and 100 nF behind it; 27
+    # ohms in series with each data wire; 8.2 k from each data wire to ground (a host holds
+    # both low to see an empty socket; the bench test had 4.7 k to 8.2 k there); a
+    # USBLC6-2SC6 at the socket.  EN has 10 k to ground beside the chip's own pull-down, so
+    # the sockets are off until the firmware turns them on; FLT has 10 k to 3.3 V.
+    for port, jref, uref, eref in (("A", "J16", "U21", "U26"), ("B", "J17", "U22", "U27")):
+        j = b.part(jref, "Connector", "USB_A", "Connector_USB:USB_A_Molex_67643_Horizontal", f"USB-A {port}", sheet="sockets")
+        sw = b.part(uref, "Power_Management", "TPS2051CDBV", "Package_TO_SOT_SMD:SOT-23-5", "TPS2051C", sheet="sockets", PcbNear=jref)
+        esd = b.part(eref, "Power_Protection", "USBLC6-2SC6", "Package_TO_SOT_SMD:SOT-23-6", "USBLC6-2SC6", sheet="sockets", PcbNear=jref)
+        vbus = f"USB_{port}_VBUS"
+        b.power("VCC", sw.pin("IN"))
+        b.power("GND", sw.pin("GND"), j.pin("GND"), j.pin("Shield"), esd.pin("2"))
+        cap("100nF", "sockets", uref, "VCC")
+        c_bulk_p = C("220uF", "sockets", near=jref, fp=CP_RADIAL, symbol="C_Polarized")
+        c_hf = C("100nF", "sockets", near=jref)
+        b.net(vbus, sw.pin("OUT"), j.pin("VBUS"), c_bulk_p.pin(1), c_hf.pin(1), esd.pin("5"))
+        b.power("GND", c_bulk_p.pin(2), c_hf.pin(2))
+        r_en, r_flt = R("10k", "sockets", near=uref), R("10k", "sockets", near=uref)
+        b.net(f"USB_{port}_EN", gp[f"USB_{port}_EN"], sw.pin("EN"), r_en.pin(1))
+        b.power("GND", r_en.pin(2))
+        b.net(f"USB_{port}_FLT", gp[f"USB_{port}_FLT"], sw.pin("3"), r_flt.pin(2))
+        b.power("+3V3", r_flt.pin(1))
+        for wire, jpin, e1, e2 in (("DP", "D+", "1", "6"), ("DM", "D-", "3", "4")):
+            r_s, r_pd = R("27", "sockets", near="U16"), R("8.2k", "sockets", near=jref)
+            b.net(f"RP_USB_{port}_{wire}", gp[f"USB_{port}_{wire}"], r_s.pin(1))
+            b.net(f"USB_{port}_{wire}", r_s.pin(2), j.pin(jpin), r_pd.pin(1), esd.pin(e1), esd.pin(e2))
+            b.power("GND", r_pd.pin(2))
 
     # ------------------------------------------------------------------ test access
     # J9: 2x15 header with the pinout of gusmanb's LogicAnalyzer channel header (pin 1 = CH0,

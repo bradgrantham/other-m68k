@@ -147,13 +147,6 @@
       "desc": "red LED 0805, 2.0 V",
       "assembly": "pcba"
     },
-    "USB-C power|*": {
-      "mfr": "GCT",
-      "mpn": "USB4125-GF-A-0190",
-      "desc": "USB-C receptacle, 6 pin, power only, right angle",
-      "assembly": "pcba",
-      "note": "DigiKey/Farnell/Future list it; stock varies"
-    },
     "FTDI (GND CTS VCC TXD RXD RTS)|*": {
       "mfr": "Sullins",
       "mpn": "PRPC006SBAN-M71RC",
@@ -161,12 +154,6 @@
       "assembly": "pcba",
       "verify": true,
       "note": "rev 2: right angle (rev C3: PRPC006SAAN-RC, straight, in the BOM; right-angle parts were fitted); part number from memory, to be checked against the drawing and the footprint's 1.5 mm from the holes to the body"
-    },
-    "PS/2|*": {
-      "mfr": "CUI Devices",
-      "mpn": "MD-60SM",
-      "desc": "mini-DIN 6 jack, right angle",
-      "assembly": "pcba"
     },
     "microSD DM3AT-SF-PEJM5|*": {
       "mfr": "Hirose",
@@ -433,12 +420,6 @@
       "desc": "3.5 mm stereo jack, right angle (audio input; tip used, ring open)",
       "assembly": "pcba"
     },
-    "PS/2 B|*": {
-      "mfr": "CUI Devices",
-      "mpn": "MD-60SM",
-      "desc": "mini-DIN 6 jack, right angle (second PS/2 port)",
-      "assembly": "pcba"
-    },
     "28.636MHz|*": {
       "mfr": "ECS",
       "mpn": "ECS-2200B-286",
@@ -446,6 +427,175 @@
       "assembly": "pcba",
       "verify": true,
       "note": "Part number formed by analogy with the ECS-2200B-240 of rev C3 and not checked against a distributor. Pin 1 is tied to VCC, so any part with pin 1 NC or an active-high enable fits"
+    },
+    "USB-C power and data|*": {
+      "mfr": "GCT",
+      "mpn": "USB4105-GF-A",
+      "desc": "USB-C receptacle, 16 pin, USB 2.0, right angle, top mount",
+      "assembly": "pcba",
+      "verify": true,
+      "note": "rev 2 with the RP2354B: the data pair goes to that chip. Replaces the power-only USB4125. Part number from memory of GCT's list; the footprint is KiCad's for the USB4105 drawing"
+    },
+    "RP2354B|*": {
+      "mfr": "Raspberry Pi",
+      "mpn": "RP2354B",
+      "desc": "RP2350B microcontroller with 2 MB flash in the package, QFN-80 10 x 10 mm, 0.4 mm pitch, A4 stepping",
+      "assembly": "pcba",
+      "verify": true,
+      "note": "The A4 stepping is the one made since the A2 was withdrawn (Raspberry Pi, read 2026-12-04). The ordering code on a reel is to be read from a distributor's listing. Pins: RP2350 data sheet release 9, Table 1674"
+    },
+    "74LVC541A|*": {
+      "mfr": "Texas Instruments",
+      "mpn": "SN74LVC541APWR",
+      "desc": "octal buffer, 3.3 V supply, inputs to 5.5 V, TSSOP-20 (5 V logic to the RP2354B)",
+      "assembly": "pcba",
+      "verify": true,
+      "note": "Data sheet TI SCAS298: VI to 5.5 V at any supply, Ioff with the supply at 0 V. Any maker's 74LVC541A in TSSOP-20 has the same pins (Nexperia 74LVC541APW)"
+    },
+    "3.3uH|*": {
+      "mfr": "Abracon",
+      "mpn": "AOTA-B201610S3R3-101-T",
+      "desc": "3.3 uH inductor 2.0 x 1.6 x 1.0 mm with a polarity dot (RP2354B core regulator)",
+      "assembly": "pcba",
+      "verify": true,
+      "note": "The part Raspberry Pi names in \"Hardware design with RP2350\": it must be this one, placed with its dot as their layout shows. The footprint is a 2016 land pattern from the library, to be checked against Abracon's drawing when the board is laid out"
+    },
+    "12MHz|*": {
+      "mfr": "Abracon",
+      "mpn": "ABM8-272-T3",
+      "desc": "12 MHz crystal, 10 pF load, 50 ohm ESR max, 3.2 x 2.5 mm (RP2354B)",
+      "assembly": "pcba",
+      "note": "The crystal Raspberry Pi names for the RP2350, with 15 pF each side and 1 k in series with XOUT"
+    },
+    "BOOTSEL|*": {
+      "mfr": "Omron",
+      "mpn": "B3F-1000",
+      "desc": "tactile switch 6 mm THT",
+      "assembly": "pcba"
+    },
+    "RP debug (SWCLK GND SWDIO RUN TX RX)|*": {
+      "mfr": "Sullins",
+      "mpn": "PRPC006SAAN-RC",
+      "desc": "pin header 1x6 2.54 mm, straight",
+      "assembly": "dnp",
+      "note": "not fitted by the assembler: for the RP2354B's firmware development, soldered in by hand when wanted"
+    },
+    "HDMI|*": {
+      "mfr": "Amphenol",
+      "mpn": "10029449-001RLF",
+      "desc": "HDMI type A receptacle, right angle, surface mount with through-hole shell legs",
+      "assembly": "pcba",
+      "verify": true,
+      "note": "the footprint is KiCad's for this drawing; -001RLF is the reel, -001TLF the tray"
+    },
+    "4x270|Resistor_SMD:R_Array_Convex_4x0603": {
+      "mfr": "Yageo",
+      "mpn": "YC164-JR-07270RL",
+      "desc": "4 x 270 ohm resistor array, 4x0603 convex (1206 size)",
+      "assembly": "pcba",
+      "verify": true,
+      "note": "270 ohms in each HDMI wire: the usual figure for an RP2350's HSTX pins; the bench test ran on 220"
+    },
+    "TPD4E05U06|*": {
+      "mfr": "Texas Instruments",
+      "mpn": "TPD4E05U06DQAR",
+      "desc": "4-channel ESD protection, 0.5 pF, USON-10 2.5 x 1.0 mm (HDMI pairs)",
+      "assembly": "pcba",
+      "note": "Data sheet TI SLVSBO7: 1 D1+, 2 D1-, 3 GND, 4 D2+, 5 D2-, 8 GND, the rest not connected. May be left off: nothing depends on it"
+    },
+    "AP2331SA|*": {
+      "mfr": "Diodes Inc.",
+      "mpn": "AP2331SA-7",
+      "desc": "0.2 A current-limited switch with reverse blocking, SOT-23 (5 V to the HDMI socket)",
+      "assembly": "pcba",
+      "verify": true,
+      "note": "Data sheet Diodes AP2331: 1 GND, 2 OUT, 3 IN; limit 0.4 A typical; input 2.7 to 5.2 V. Drawn with the MCP1700 symbol, which has the same pins"
+    },
+    "USB-A A|*": {
+      "mfr": "Molex",
+      "mpn": "67643-0910",
+      "desc": "USB type A receptacle, right angle, through hole, single",
+      "assembly": "pcba",
+      "verify": true,
+      "note": "the footprint is KiCad's for Molex 67643; many makers' single type A sockets share it. Part number from memory"
+    },
+    "USB-A B|*": {
+      "mfr": "Molex",
+      "mpn": "67643-0910",
+      "desc": "USB type A receptacle, right angle, through hole, single",
+      "assembly": "pcba",
+      "verify": true,
+      "note": "as J16"
+    },
+    "TPS2051C|*": {
+      "mfr": "Texas Instruments",
+      "mpn": "TPS2051CDBVR",
+      "desc": "0.5 A USB power switch, enable high, fault output, SOT-23-5",
+      "assembly": "pcba",
+      "note": "Data sheet TI SLVSAU6: 1 OUT, 2 GND, 3 FLT, 4 EN, 5 IN; EN high at 2 V. Diodes AP2151W has the same pins and ratings (from memory)"
+    },
+    "USBLC6-2SC6|*": {
+      "mfr": "STMicroelectronics",
+      "mpn": "USBLC6-2SC6",
+      "desc": "ESD protection for a USB pair and its VBUS, SOT-23-6",
+      "assembly": "pcba",
+      "note": "May be left off: nothing depends on it"
+    },
+    "100nF|Capacitor_SMD:C_0402_1005Metric": {
+      "mfr": "Samsung",
+      "mpn": "CL05B104KO5NNNC",
+      "desc": "100 nF 16 V X7R 0402",
+      "assembly": "pcba",
+      "verify": true
+    },
+    "4.7uF|Capacitor_SMD:C_0402_1005Metric": {
+      "mfr": "Samsung",
+      "mpn": "CL05A475MP5NRNC",
+      "desc": "4.7 uF 10 V X5R 0402 (RP2354B core regulator: in, out, analog supply)",
+      "assembly": "pcba",
+      "verify": true
+    },
+    "15pF|Capacitor_SMD:C_0402_1005Metric": {
+      "mfr": "Samsung",
+      "mpn": "CL05C150JB5NNNC",
+      "desc": "15 pF 50 V C0G 0402",
+      "assembly": "pcba",
+      "verify": true
+    },
+    "33|Resistor_SMD:R_0402_1005Metric": {
+      "mfr": "Yageo",
+      "mpn": "RC0402FR-0733RL",
+      "desc": "33 ohm 1% 0402",
+      "assembly": "pcba",
+      "verify": true
+    },
+    "27|Resistor_SMD:R_0402_1005Metric": {
+      "mfr": "Yageo",
+      "mpn": "RC0402FR-0727RL",
+      "desc": "27 ohm 1% 0402",
+      "assembly": "pcba",
+      "verify": true
+    },
+    "1k|Resistor_SMD:R_0402_1005Metric": {
+      "mfr": "Yageo",
+      "mpn": "RC0402FR-071KL",
+      "desc": "1 k 1% 0402",
+      "assembly": "pcba",
+      "verify": true
+    },
+    "27|Resistor_SMD:R_0603_1608Metric": {
+      "mfr": "Yageo",
+      "mpn": "RC0603FR-0727RL",
+      "desc": "27 ohm 1% 0603",
+      "assembly": "pcba",
+      "verify": true
+    },
+    "8.2k|Resistor_SMD:R_0603_1608Metric": {
+      "mfr": "Yageo",
+      "mpn": "RC0603FR-078K2L",
+      "desc": "8.2 k 1% 0603",
+      "assembly": "pcba",
+      "verify": true
     }
   },
   "by_ref": {

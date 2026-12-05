@@ -1000,6 +1000,173 @@
     },
     "connector": "two USB-A sockets on the front edge, for a keyboard and a mouse in either; HDMI on the back edge"
   },
+  "rp": {
+    "part": "RP2354B",
+    "desc": "The RP2354B's 48 pins for use, and what each is on this board. It is an RP2350B with 2 MB of flash in its package (QFN-80), in the A4 stepping. Every pin that listens to the board's 5 V logic does so through a 74LVC541 buffer on 3.3 V (25 inputs, four buffers); the two wires of the link and everything else are at 3.3 V already. The numbers are chosen for the chip's PIO blocks, each of which sees 32 pins in a row, GPIO 0 to 31 or GPIO 16 to 47 (the PIO GPIOBASE register, RP2350 data sheet): the pixel byte is GPIO 0 to 7 with the three timing signals at 20 to 22, which both windows include; the thirteen bus signals are GPIO 32 to 44 in a row, so that one PIO instruction takes them together, with the clock and the reset line in the same window; the two USB host ports are below 32, where the PIO USB library that was tried on the bench puts them. HSTX, the serializer for HDMI, is GPIO 12 to 19 in the chip, in the order the bench test used. CPUCLK is on GPIO 20 because that pin can also be a clock input of the chip (CLOCK GPIN0), which lets its firmware measure the board's clock against its own crystal.",
+    "pins": [
+      {
+        "gpio": 0,
+        "signals": [
+          "PIX0",
+          "PIX1",
+          "PIX2",
+          "PIX3",
+          "PIX4",
+          "PIX5",
+          "PIX6",
+          "PIX7"
+        ],
+        "dir": "in, buffered",
+        "desc": "the pixel byte CPLD2 is showing: bits 3..0 are the nets LUMA0..LUMA3 and bits 7..4 are PIX4..PIX7. Taken once a CPU clock; in the 640-wide mode the low four bits are the pixel"
+      },
+      {
+        "gpio": 8,
+        "signals": [
+          "USB_A_DP",
+          "USB_A_DM"
+        ],
+        "dir": "both",
+        "desc": "USB host port A (socket J16), D+ then D-, made with PIO"
+      },
+      {
+        "gpio": 10,
+        "signals": [
+          "USB_B_DP",
+          "USB_B_DM"
+        ],
+        "dir": "both",
+        "desc": "USB host port B (socket J17)"
+      },
+      {
+        "gpio": 12,
+        "signals": [
+          "HDMI_D0P",
+          "HDMI_D0N",
+          "HDMI_CKP",
+          "HDMI_CKN",
+          "HDMI_D2P",
+          "HDMI_D2N",
+          "HDMI_D1P",
+          "HDMI_D1N"
+        ],
+        "dir": "out",
+        "desc": "the HDMI socket's four pairs from HSTX, each wire through 270 ohms: data 0 (blue and the syncs), the clock, data 2 (red), data 1 (green)"
+      },
+      {
+        "gpio": 20,
+        "signals": [
+          "CPUCLK"
+        ],
+        "dir": "in, buffered",
+        "desc": "the 68000's clock, 14.318 MHz: the pixel byte and the bus are sampled by it"
+      },
+      {
+        "gpio": 21,
+        "signals": [
+          "HSYNC",
+          "VSYNC"
+        ],
+        "dir": "in, buffered",
+        "desc": "CPLD1's horizontal and vertical sync, which place the captured bytes in the frame"
+      },
+      {
+        "gpio": 23,
+        "signals": [
+          "RESET"
+        ],
+        "dir": "in, buffered",
+        "desc": "the board's SYSRESET (low = reset): a reset clears GPIO, the video mode, with no write to hear, and the 68000 starts again"
+      },
+      {
+        "gpio": 24,
+        "signals": [
+          "LINK_CLK",
+          "LINK_DAT"
+        ],
+        "dir": "both, out",
+        "desc": "the link to CPLD2's receiver (see link): the clock, which the RP2354B drives low and releases and CPLD2 holds low while a byte waits, and the data. 4.7 k to 3.3 V on each"
+      },
+      {
+        "gpio": 26,
+        "signals": [
+          "USB_A_EN",
+          "USB_A_FLT"
+        ],
+        "dir": "out, in",
+        "desc": "port A's 5 V switch: high turns the socket's power on (it is off while the chip is in reset, by the pin's pull-down), and the switch pulls FLT low while the socket draws more than it allows"
+      },
+      {
+        "gpio": 28,
+        "signals": [
+          "UART_TX",
+          "UART_RX"
+        ],
+        "dir": "out, in",
+        "desc": "the firmware's own serial port for its development (UART0), on the debug header J18 with SWD; nothing on the board uses it"
+      },
+      {
+        "gpio": 30,
+        "signals": [
+          "USB_B_EN",
+          "USB_B_FLT"
+        ],
+        "dir": "out, in",
+        "desc": "port B's 5 V switch, as port A's"
+      },
+      {
+        "gpio": 32,
+        "signals": [
+          "MD0",
+          "MD1",
+          "MD2",
+          "MD3",
+          "MD4",
+          "MD5",
+          "MD6",
+          "MD7"
+        ],
+        "dir": "in, buffered",
+        "desc": "the low byte of the data bus on the SRAM side of the transceivers, where CPLD2's registers are written: the AUDIO sample, GPIO's mode bits, AUDCTL, and the byte written to LINKDATA"
+      },
+      {
+        "gpio": 40,
+        "signals": [
+          "A1",
+          "A2",
+          "A3"
+        ],
+        "dir": "in, buffered",
+        "desc": "which of CPLD2's eight registers"
+      },
+      {
+        "gpio": 43,
+        "signals": [
+          "IOCS",
+          "RW"
+        ],
+        "dir": "in, buffered",
+        "desc": "CPLD1's select of the I/O block (low) and the 68000's R/W (low = write): a write to CPLD2 is both low"
+      },
+      {
+        "gpio": 45,
+        "signals": [
+          "LED"
+        ],
+        "dir": "out",
+        "desc": "a light for the firmware's own use (D9): high lights it"
+      },
+      {
+        "gpio": 46,
+        "signals": [
+          "SPARE46",
+          "SPARE47"
+        ],
+        "dir": "none",
+        "desc": "not connected"
+      }
+    ],
+    "other": "USB_DP and USB_DM, the chip's own USB port, go to the USB-C socket's data pair through 27 ohms each: with nothing in its flash, or with BOOTSEL (SW3) held while power comes on, the chip is a USB drive there that takes a firmware file. QSPI_SS is the BOOTSEL pin, through 1 k to the button; the other QSPI pins serve the flash inside the package and are not connected. RUN, the chip's reset, is on the debug header and has no button: the 68000's reset button does not restart the RP2354B, which keeps its USB devices through it. A 12 MHz crystal (Abracon ABM8-272-T3, 15 pF each side, 1 k in series with XOUT) and the core regulator's parts (3.3 uH, 4.7 uF in and out, 33 ohms and 4.7 uF to its analog supply) are Raspberry Pi's, from \"Hardware design with RP2350\"."
+  },
   "sd": {
     "mode": "Native SD bus (not SPI), 4-bit data, bit-banged through SDIO. All six lines (CLK, CMD, DAT0..3) are open-drain from the 5 V CPLD2 with 10 k pull-ups to 3.3 V; the CPU drives a line low or releases it and reads every line back from SDIO. Commands carry CRC7 (48-bit frames on CMD, responses R1/R2/R3/R6/R7 read back on CMD). Data blocks are 512 bytes sent as 1024 nibbles on DAT3..0 (MSB nibble first), start bit (all four lines low), then 16 CRC16-CCITT bits per line, end bit; the BIOS ignores the CRC on reads and computes the four CRC16s on writes. Initialisation: 74+ clocks, CMD0, CMD8 (SDHC), ACMD41 until ready (HCS set), CMD2 (CID), CMD3 (RCA), CMD7 (select), ACMD6 (4-bit bus), CMD16 512 (SDSC); block I/O with CMD17 / CMD24 (single block), busy on DAT0 after a write. Speed: two clock pulses per byte of data (a nibble per pulse) instead of eight in SPI mode.",
     "connector": "microSD push-push socket",
@@ -1071,10 +1238,10 @@
     "desc": "The five switches go through 1 k series resistors to DUART inputs IP0..IP4, which the board already pulls up with 10 k, so a pressed switch reads 0 (sys_joystick inverts and masks them). Paddles: each 1 M pot (pins 9 and 5) charges, through a 1 k series resistor that limits the current when the pot sits at its end stop, a 15 nF capacitor to ground; a 74HC14 Schmitt inverter watches each capacitor and its output pulls the up (paddle A) or down (paddle B) line low through a Schottky diode once the capacitor passes the threshold, so the two lines double as the paddle end-of-charge signals (a joystick never has pots, so its up/down lines are never pulled by the gates; paddles never have the up/down switches). Both capacitors are shorted by a dual NPN driven from OP0 through 4.7 k; OP0 high (the reset state, OPR bit 0 clear) discharges, low releases. Measuring: the BIOS runs the DUART counter/timer in timer mode from X1/16 (230.4 kHz, free-running 16 bits from 0xFFFF, 284 ms wrap) and enables change-of-state interrupts on IP0 and IP1 (ACR = 0x73, IMR.IPC); every VBLANK interrupt it shorts the capacitors; the lines of the paddles that had charged rise, and when the DUART (which samples its inputs at 38.4 kHz) reports that rise through the change interrupt, the level-3 handler releases the capacitors and notes the counter, so the release happens only after the DUART has registered the step and the following fall is always seen, however fast a paddle at zero charges; when a line falls the handler reads IPCR and the counter and stores the elapsed count. If no line rose during a frame (no paddle charged last frame, or none is plugged in) the next VBLANK handler releases directly. IMR is written only when measuring starts and stops. sys_paddles reports each paddle scaled so that 1023 = pot_full_scale_us (12 ms, 2764 counts), clamped, with a valid bit when the line fell during the frame (a paddle at the end stop or no paddle leaves it clear). Paddle measuring is off until the first sys_paddles call and off again at program exit, which also returns the counter/timer and ACR to the serial defaults. The DUART samples its inputs at 38.4 kHz, so a fall is detected 26..52 us after it happens, which together with the interrupt latency behind the level-4 line handler bounds the resolution at about 8 bits. A joystick held up or down while paddles are being measured keeps that line low, so it reads as no paddle (valid clear, 1023) except in the frame the switch closes. Cost (measured in the emulator): about 430 CPU clocks a frame with no paddle plugged in (0.2 %), about 3,500 with two paddles (1.8 %: the rise and the two falls each cost a level-3 interrupt with its DUART register accesses)."
   },
   "power": {
-    "input": "USB-C receptacle, 5V only (5.1k CC pull-downs)",
+    "input": "USB-C receptacle, 5V only (5.1k CC pull-downs); its data pair goes to the RP2354B's own USB port, for loading that chip's firmware",
     "rails": [
       "5V",
-      "3.3V (SD card only)"
+      "3.3V (the SD card, the RP2354B and its buffers; the RP2354B makes its own 1.1 V)"
     ]
   },
   "reset": {

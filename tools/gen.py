@@ -693,6 +693,35 @@ def gen_link_h(d):
           "", "#endif", ""]
     return "\n".join(o)
 
+def rp_pin_list(d):
+    """[(gpio, signal, entry)] for the RP2354B's 48 pins, in order; every pin once."""
+    out = {}
+    for e in d["rp"]["pins"]:
+        for i, name in enumerate(e["signals"]):
+            g = e["gpio"] + i
+            if g in out or not 0 <= g <= 47:
+                raise SystemExit("rp.pins: GPIO %d given twice or out of range (%s)" % (g, name))
+            out[g] = (g, name, e)
+    if len(out) != 48:
+        raise SystemExit("rp.pins: %d of 48 pins given" % len(out))
+    return [out[g] for g in range(48)]
+
+def gen_rp_pins_h(d):
+    import textwrap
+    o = ["/* %s */" % HDR, "/* The RP2354B's pins on the board: spec/board.json, rp.", " *"]
+    o += textwrap.wrap(d["rp"]["desc"], 96, initial_indent=" * ", subsequent_indent=" * ")
+    o += [" */", "#ifndef GENERATED_RP_PINS_H", "#define GENERATED_RP_PINS_H", ""]
+    last = None
+    for g, name, e in rp_pin_list(d):
+        if e is not last:
+            o += textwrap.wrap("%s (%s)" % (e["desc"], e["dir"]), 96, initial_indent="/* ", subsequent_indent="   ")
+            o[-1] += " */"
+            last = e
+        if not name.startswith("SPARE"):
+            o.append("#define RP_PIN_%-10s %d" % (name, g))
+    o += ["", "#endif", ""]
+    return "\n".join(o)
+
 def gen_syscall_stubs(d):
     o = ["/* %s */" % HDR,
          "/* User-side TRAP stubs. m68k-elf gcc passes every argument on the stack, 4 bytes each,",
@@ -922,6 +951,16 @@ def gen_doc(d):
     for kk, vv in k["constants"].items():
         A("| %s | %s |" % (kk, vv))
     A("")
+    A("## The RP2354B's pins"); A("")
+    A(d["rp"]["desc"]); A("")
+    A("| GPIO | Signal | Direction | What it is |"); A("|---|---|---|---|")
+    for e in d["rp"]["pins"]:
+        cnt = len(e["signals"])
+        A("| %s | %s | %s | %s |" % ("%d" % e["gpio"] if cnt == 1 else "%d to %d" % (e["gpio"], e["gpio"] + cnt - 1),
+                                    ", ".join(e["signals"]), e["dir"], e["desc"]))
+    A("")
+    A(d["rp"]["other"]); A("")
+    A("`generated/rp_pins.h` has the numbers as constants for the RP2354B's firmware; `kicad/board.py` draws the schematic from the same table."); A("")
     A("## System calls"); A(""); A(d["syscall"]["desc"]); A("")
     A("| # | Name | Prototype | Description |"); A("|---|---|---|---|")
     for s in d["syscalls"]:
@@ -973,6 +1012,7 @@ def main():
         "audio_in.h": gen_audio_in_h(d),
         "audio_in.inc": gen_audio_in_inc(d),
         "link.h": gen_link_h(d),
+        "rp_pins.h": gen_rp_pins_h(d),
         "HARDWARE.md": gen_doc(d),
     }
     os.makedirs(a.out, exist_ok=True)

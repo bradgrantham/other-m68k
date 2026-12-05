@@ -53,6 +53,16 @@ picture on composite, and cannot be typed at (accepted, 2026-11-30).
   (the A2's erratum E9).
 * A 16-pin USB-C receptacle in place of the power-only one.
 
+**Drawn (2026-12-05).** The schematic has all of it, on two sheets, and the spec has the
+table of the chip's pins (`rp`; `generated/rp_pins.h` for its firmware). The parts chosen
+in drawing it, each of which is one line in `kicad/README.md`, "The RP2354B's sheets", with
+its reason: 270 ohm arrays, a TPD4E05U06 on each four HDMI wires and an AP2331SA (0.2 A,
+blocks current coming back) for the socket's 5 V; a TPS2051C (rated 0.5 A) for each USB-A socket
+with its own enable and fault pins, 27 ohms in series with each data wire, 8.2 k to ground
+and a USBLC6-2SC6; a BOOTSEL button and no reset button; a six-pin debug header that is not
+fitted; the crystal, the inductor and the capacitors Raspberry Pi names. DDC, CEC and hot
+plug detect are not connected, as on the bench.
+
 **Where the sockets go (Brad, 2026-12-04):** "HDMI on the back edge, two single USBs on
 the front edge." The back edge has the power socket, the serial headers and the composite
 jack; the front edge is where the PS/2 socket was.
@@ -96,13 +106,13 @@ side of the keyboard and the mouse.
 | `fw/` | `link.c` (the messages), `keys.c` (usage number to the key codes programs have always read, characters, the repeat of a held key, Caps Lock and its light), `mouse.c` (the queue behind `sys_mouse` and `sys_mouse_next`, unchanged from the calls up); the BIOS asks for the STATUS until it has one, writes GPIO and the lights again when the RP2354B says it restarted, and waits for a keyboard before the first prompt so that ESC held during the POST counts |
 | `emu/` | `rp.c`: the RP2354B as the 68000 sees it, in place of the PS/2 keyboard and mouse; `--keyboard none`, `--rp off`, `--link-bad-parity` |
 | tests | 907 host checks of the BIOS, `tests/mouse` (56; both counts include `keyrate` and its call, added the same day), the emulator's own with a host test of the model, the glue logic's simulations |
-| `kicad/board.py` | the PS/2 sockets are out and the link's two wires end at their pull-ups to 3.3 V; nothing of the RP2354B is drawn |
+| `kicad/board.py` | the PS/2 sockets are out; the RP2354B, its buffers, the HDMI and USB-A sockets and the 16-pin USB-C socket are drawn (ERC clean, 285 nets equal to the description), from the spec's table of the chip's pins. No board: nothing is placed or routed |
 
 What that leaves of this file's design, none of it started: **the RP2354B's firmware**
 (what exists is the bench test, `rp2350/hdmi-audio-test/`, which shows a picture of its own
 and reads a keyboard and a mouse; it does not capture, does not listen to the bus and does
-not speak the link), **the capture of the picture and the sound** (point 3), **the
-RP2354B's sheet of the schematic, its pin table in the spec, and the board**. The link has
+not speak the link), **the capture of the picture and the sound** (point 3), and **the
+board** (the schematic and the pin table are done). The link has
 therefore met the emulator's model of the RP2354B and the testbench's, and nothing else.
 The sign of the wheel is one thing the firmware must settle: the messages want notches
 toward the user positive, and a USB mouse reports its own convention.
@@ -119,10 +129,17 @@ toward the user positive, and a USB mouse reports its own convention.
    be analog inputs (GPIO 40 to 47) are said by secondary sources not to be tolerant at
    all. With buffers none of it matters: an LVC input stands 5 V with its own supply off
    (from memory of the family's data sheets; to read for the part chosen), and the 13 taps
-   on the bus become short ones. Still to do when the pins are given out: I think a PIO
-   block reaches 32 pins in a row (0 to 31 or 16 to 47; from memory), and if so the
-   capture and the listener, 24 pins, want GPIO 0 to 11 and 20 to 31, with the rest on 32
-   to 47.
+   on the bus become short ones. **Read and given out (2026-12-05).** The data sheet
+   (release 9, in the sources below) says it in its own words: the pins of the "FT" kind
+   "will tolerate voltages up to 5.5 V, provided IOVDD is powered to 3.3 V", and its table
+   of absolute maximum ratings gives 3.63 V for them with IOVDD at 0 V; GPIO 40 to 47 are
+   of the other kind ("Digital IO / Analogue"), limited to IOVDD + 0.5 V. The SN74LVC541A
+   (TI SCAS298) takes 5.5 V on its inputs at any supply, with no current into them at a
+   supply of 0 V. A PIO block does see 32 pins in a row: its GPIOBASE register takes "only
+   the values 0 and 16". The pins as given out are the spec's `rp` table: the pixel byte
+   on GPIO 0 to 7; the clock, the two syncs and the reset line on 20 to 23, which both
+   windows include; the thirteen bus signals on 32 to 44 in a row (40 to 44 are of the
+   kind that is not tolerant, which does not matter behind a buffer); USB on 8 to 11.
 2. **CPLD2's fit: done (2026-12-05).** `hdl/cpld2_io.v` has port B, the port flag, the four
    GPIO bits that drove PS/2 lines and INTSTAT's three PS/2 line and port bits taken out,
    the receiver's data pin an input, the clock held low only while a byte waits, and
@@ -153,7 +170,25 @@ toward the user positive, and a USB mouse reports its own convention.
 5. **The messages** between the RP2350 and the BIOS, and their home in `spec/board.json`:
    done (2026-12-05), agreed by Brad as proposed on 2026-12-04; "What exists" above.
 6. **Power**: the sum, the USB-C source it asks for, and sockets that do not dip the 5 V
-   when something is plugged in.
+   when something is plugged in. A first sum (2026-12-05, from data sheets, nothing
+   measured). Added to what the board drew before: the RP2354B, tens of milliamps at 3.3 V
+   (the data sheet's own cases are 12 to 15 mA with one core busy at 150 MHz; two cores and
+   the serializer will be more, and the bench test did not measure it); the display's 5 V
+   pin, up to 50 mA (HDMI's limit for a display, from memory of the specification); a
+   keyboard and a mouse, 100 mA each or less if they keep to USB's figure for such devices
+   (also from memory). That is about 0.3 A on top of the "up to 1 A" the user's guide
+   gives, so about 1.3 A in use. The USB sockets' switches are rated for 0.5 A and limit
+   at 0.85 A (0.67 to 1.01; TI's table), and the HDMI one limits at 0.4 A, so the worst the
+   board can be made to draw, with both sockets and the display's pin overloaded, is about
+   3 A, against a 2 A polyfuse. A USB-C charger usually offers 1.5 A or 3 A through the
+   board's two 5.1 k resistors; a computer's port, or a charger on an old cable, may offer
+   0.5 to 0.9 A, which is not enough. Each USB-A socket has 220 uF behind its switch, and the
+   switch limits what a device can take as it is plugged in. One more thing for the
+   board: U12, the 3.3 V regulator (AP2112K, 600 mA, SOT-23-5), fed only the SD card until
+   now, and with the RP2354B and a card in use it turns about a quarter of a watt into
+   heat, which I think is some 60 degrees of rise in that package (its thermal figure is
+   from memory, not read). A part in a larger package, or copper under this one, is to be
+   decided when the board is laid out.
 7. **Cost** against the limit in `docs/rev2-plan.md`.
 
 "What it changes in the repository", near the end, lists the layers; read it with the
@@ -867,6 +902,18 @@ The RP2350 and its software:
 * DVI audio in CircuitPython 11: <https://learn.adafruit.com/using-dvi-video-in-circuitpython/dvi-audio>
 * hsdaoh-rp2350 (HDMI data islands through HSTX): <https://www.hackster.io/news/steve-markgraf-releases-a-new-hsdaoh-to-give-the-raspberry-pi-pico-2-rp2350-high-speed-data-472d5ad3e3dc>
 * PicoDVI-N64 (a console's digital video captured and sent as DVI by an RP2040): <https://github.com/kbeckmann/PicoDVI-N64>
+* Read 2026-12-05, for the schematic: the RP2350 data sheet, release 9 (build of
+  2026-11-19): the pins of the 80-pin package (Table 1674), the pad kinds and their limits
+  (14.8.2.1, Table 1680), the PIO GPIOBASE register, the functions of each GPIO, the core
+  regulator's circuit (Figure 22), typical currents (14.9.7):
+  <https://datasheets.raspberrypi.com/rp2350/rp2350-datasheet.pdf>; "Hardware design with
+  RP2350", release 3 (the crystal, the inductor, BOOTSEL, the 27 ohm resistors, what to
+  leave out for an RP2354): <https://datasheets.raspberrypi.com/rp2350/hardware-design-with-rp2350.pdf>;
+  SN74LVC541A, TI SCAS298: <https://www.ti.com/lit/ds/symlink/sn74lvc541a.pdf>; TPS2051C,
+  TI SLVSAU6: <https://www.ti.com/lit/ds/symlink/tps2051c.pdf>; AP2331:
+  <https://www.diodes.com/assets/Datasheets/AP2331.pdf>; TPD4E05U06, TI SLVSBO7:
+  <https://www.ti.com/lit/ds/symlink/tpd4e05u06.pdf>; USBLC6-2:
+  <https://www.st.com/resource/en/datasheet/usblc6-2.pdf>
 * Read 2026-12-04: the A4 stepping, 5 V tolerance and its condition, and the RP2354 (2 MB of flash in the package, pin-compatible, $1.40 against $1.20 for the RP2350B; no date of availability given): <https://www.raspberrypi.com/news/rp2350-a4-rp2354-and-a-new-hacking-challenge/>
 
 Parts of 1983:

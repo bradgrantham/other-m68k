@@ -12,8 +12,9 @@ the branch `rev-c3-bringup`. The table below is revision 2.
 and sound output over HDMI and a USB keyboard and mouse in place of PS/2; composite video,
 the audio jacks and the rest stay. The keyboard and mouse path is in the spec, CPLD2, the
 BIOS and the emulator (the RP2354B sends messages through CPLD2's receiver: the spec's
-`link`). The RP2354B's own firmware, the capture of the picture and sound, and its page of
-the schematic are still to come. `docs/rp2350-proposal.md` has the design and what is open.
+`link`), and the chip, its buffers and its sockets are in the schematic, with its pins in
+the spec (`rp`). The RP2354B's own firmware, the capture of the picture and sound, and the
+board are still to come. `docs/rp2350-proposal.md` has the design and what is open.
 
 | | |
 |---|---|
@@ -31,7 +32,7 @@ the schematic are still to come. `docs/rp2350-proposal.md` has the design and wh
 |---|---|
 | `spec/board.json` | **the single source of truth**: memory map, registers, interrupts, video timing, syscalls, ABI |
 | `tools/gen.py` | generates everything in `generated/` from the spec (`make gen`; `make check-gen` in CI) |
-| `generated/` | C/asm headers, linker scripts, Verilog parameters, syscall stubs/dispatcher, emulator tables, the modelled colour of every pixel byte (`palette.h`), the messages between the RP2354B and the BIOS (`link.h`), `HARDWARE.md` |
+| `generated/` | C/asm headers, linker scripts, Verilog parameters, syscall stubs/dispatcher, emulator tables, the modelled colour of every pixel byte (`palette.h`), the messages between the RP2354B and the BIOS (`link.h`), the RP2354B's pin numbers (`rp_pins.h`), `HARDWARE.md` |
 | `docs/architecture.md` | the bus-timing contract: slot schedule, decode, alignment, peripherals |
 | `docs/bringup.md` | staged hardware bring-up plan |
 | `docs/programmers-guide.md` | programmer's guide: writing applications with the SDK, and programming the hardware directly |
