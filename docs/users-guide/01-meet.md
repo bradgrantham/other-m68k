@@ -32,8 +32,10 @@ chapter it has given you the address of every part of the machine.
 ## What you need {ix="keyboard; television; HDMI; power supply; SD card!choosing"}
 
 - **The Griffin Jr.** itself, as a bare board or in its case.
-- **A USB-C power supply and cable.** The board needs 5 volts and up to 1 amp, which a
-  phone charger or a computer's USB port can supply.
+- **A USB-C power supply and cable.** The board needs 5 volts, and with a keyboard, a
+  mouse and an HDMI screen plugged in it can draw more than 1 amp, so use a charger
+  marked 2 amps (2 A) or more. A USB port on a computer gives less than that and is not
+  enough.
 - **A USB keyboard.** A plain one with a wire is the kind to choose. A keyboard with extra
   USB sockets of its own, or a wireless one with a small receiver, may not be recognized.
 - **A screen**, which can be either of two kinds. One is a television or monitor with a

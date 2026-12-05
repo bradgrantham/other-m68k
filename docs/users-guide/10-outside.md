@@ -224,15 +224,18 @@ and so on down.
 
 ## Power {ix="power; USB-C; fuses"}
 
-The USB-C socket takes in 5 volts. Plugging the Griffin Jr. into a computer powers it, but
-the two do not see each other's files or keys. The serial ports are the way to connect
-them.
+The USB-C socket takes in 5 volts. Use a charger marked 2 amps (2 A) or more, because the
+board can draw more than 1 amp once a keyboard, a mouse and an HDMI screen are plugged
+into it, and each of those takes its power from the board. A USB port on a computer is
+not made to give that much. A computer would not see the Griffin Jr.'s files or keys
+through this socket in any case, and the serial ports are the way to connect the two.
 
-The board draws up to about 1 amp. A fuse that resets itself protects the board and your
-power supply if something goes wrong, and a small supervisor chip holds the processor in
-reset until the voltage is high enough to run on. If the red light is on but the machine
-keeps restarting, the supply or the cable is too weak. Try a shorter cable or a stronger
-supply.
+A fuse that resets itself cuts the power if something on the board goes wrong. The two
+USB sockets and the HDMI socket each have a limit of their own as well, so a faulty
+keyboard or mouse cannot take more than its share. A small supervisor chip holds the
+processor in reset until the voltage is high enough to run on. If the red light is on but
+the machine keeps restarting, the supply or the cable is too weak. Try a shorter cable or
+a stronger supply.
 
 ::: curious
 []{.ix t="RP2354B!its own program; USB-C!data wires"}**What the other wires of the power socket are for**

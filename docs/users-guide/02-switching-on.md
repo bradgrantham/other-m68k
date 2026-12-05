@@ -99,6 +99,10 @@ that file and regret it, such as a program that never ends.
 supply or another cable. Some cables made only for charging small things such as
 headphones are too thin to carry enough current.
 
+[]{.ix t="power supply!too weak"}**The machine starts, and then starts again by itself.** The power supply cannot give
+enough current, or the cable is too thin. Use a charger marked 2 amps or more, and not a
+USB port on a computer.
+
 **The lights work but there is no picture.** Check that the television is set to the input
 you used, and that the cable is in the socket marked VIDEO and not in the audio socket.
 Then watch the green lights as you plug in the power. If they come on and both go off
