@@ -1539,7 +1539,7 @@ pads and the pin numbering but not the fit in the case.
 | U10 | DIP-40 socket | KiCad library | works |
 | U8, U9 | SN74AHCT245DW, SOIC-20W | KiCad library | work |
 | U11 | AD724JRZ, SOIC-16W | KiCad library | works |
-| U12, U13 | AP2112K (SOT-23-5), MCP130T (SOT-23) | KiCad library | work (3.3 V present, reset works) |
+| U12, U13 | AP2112K (SOT-23-5), MCP130T (SOT-23) | KiCad library | work (3.3 V present, reset works). Rev 2's U12 is an AP2114H-3.3 in SOT-223 (2026-12-05), a footprint this board has not had |
 | U14, Q1, D6, D7 | 74HC14, MMDT3904, BAT54W | KiCad library | untested (paddle circuit); D8 (serial B) is not on rev 2 |
 | X1, Y1, Y2 | oscillator, two HC-49 crystals | KiCad library | work |
 | C37-C39, C51 | 6.3 mm radial electrolytics | KiCad library | C37 works (composite); others untested |

@@ -62,7 +62,7 @@ Decisions taken here that the documents leave open (also listed in kicad/README.
     parts at the chip, as Raspberry Pi's layout has them; no reset button for the chip (RUN
     is on the debug header); a debug header that is not fitted; per-socket power switches
     with an enable and a fault pin each; 27 ohms in series with the PIO USB data wires and
-    8.2 k to ground; protection parts at the HDMI and USB-A sockets; a switch with reverse
+    15 k to ground; protection parts at the HDMI and USB-A sockets; a switch with reverse
     blocking for the HDMI socket's 5 V; DDC, CEC and hot plug detect left unconnected.
   * 68681 inputs IP0..IP5: 10 k to VCC each; IP0..IP4 carry the joystick port switches (rev C3), IP5 is spare.
     Crystal: 15 pF on X1 to GND, 0-5 pF on X2 marked DNP (data sheet section 2.2/2.3).
@@ -171,7 +171,9 @@ def build():
     u10 = b.part("U10", "Interface", "68681", "Package_DIP:DIP-40_W15.24mm_Socket", "MC68681P", sheet="io")
     # U11 (AD724), Y2 (its crystal), FB1 and J10 (S-video) were rev C3's and are not on revision 2;
     # their references are not used again
-    u12 = b.part("U12", "Regulator_Linear", "AP2112K-3.3", "Package_TO_SOT_SMD:SOT-23-5", "AP2112K-3.3", sheet="power")
+    # U12: AP2114H-3.3 in SOT-223 (rev C3 had an AP2112K in SOT-23-5, which fed only the SD
+    # card).  Pins as the 1117's, whose symbol this is: 1 GND, 2 VOUT, 3 VIN, tab VOUT.
+    u12 = b.part("U12", "Regulator_Linear", "AZ1117-3.3", "Package_TO_SOT_SMD:SOT-223-3_TabPin2", "AP2114H-3.3", sheet="power")
     u13 = b.part("U13", "Power_Supervisor", "MCP130-xxxxTT", "Package_TO_SOT_SMD:SOT-23", "MCP130T-450I/TT", sheet="io")
     x1 = b.part("X1", "Oscillator", "CXO_DIP8", "Oscillator:Oscillator_DIP-8", "%.5gMHz" % (sp["board"]["osc_hz"] / 1e6), sheet="cpld1")
     y1 = b.part("Y1", "Device", "Crystal", "Crystal:Crystal_HC49-U_Vertical", "3.6864MHz", sheet="io")
@@ -531,12 +533,13 @@ def build():
     b.power("VCC", r_pwr.pin(1))
     b.net("PWRLED_A", r_pwr.pin(2), d_pwr.pin("A"))
     b.power("GND", d_pwr.pin("K"))
-    # 3.3 V LDO for the SD card, 1 uF in and out; VOUT is a power_out pin, so no PWR_FLAG
-    b.power("VCC", u12.pin("VIN"), u12.pin("EN"))
+    # 3.3 V LDO for the SD card, the RP2354B and its buffers, 4.7 uF ceramic in and out (what
+    # its data sheet is specified with); VO is a power_out pin, so no PWR_FLAG
+    b.power("VCC", u12.pin("VI"))
     b.power("GND", u12.pin("GND"))
-    b.power("+3V3", u12.pin("VOUT"), flag=False)
+    b.power("+3V3", u12.pin("VO"), flag=False)
     for net in ("VCC", "+3V3"):
-        c = C("1uF", "power", near="U12")
+        c = C("4.7uF", "power", near="U12")
         b.power(net, c.pin(1))
         b.power("GND", c.pin(2))
     for h in holes:
@@ -702,8 +705,9 @@ def build():
     # Two host ports made with PIO on pairs of pins.  Each socket: 5 V through a TPS2051C
     # (rated 0.5 A, limits at 0.85 A typical; enable high, a fault output that pulls low),
     # 220 uF and 100 nF behind it; 27
-    # ohms in series with each data wire; 8.2 k from each data wire to ground (a host holds
-    # both low to see an empty socket; the bench test had 4.7 k to 8.2 k there); a
+    # ohms in series with each data wire; 15 k from each data wire to ground (a host holds
+    # both low to see an empty socket, and 15 k is USB's figure for it and what the chip's
+    # own USB port has; the bench test's 4.7 k to 8.2 k were for the A2 stepping's fault); a
     # USBLC6-2SC6 at the socket.  EN has 10 k to ground beside the chip's own pull-down, so
     # the sockets are off until the firmware turns them on; FLT has 10 k to 3.3 V.
     for port, jref, uref, eref in (("A", "J16", "U21", "U26"), ("B", "J17", "U22", "U27")):
@@ -724,7 +728,7 @@ def build():
         b.net(f"USB_{port}_FLT", gp[f"USB_{port}_FLT"], sw.pin("3"), r_flt.pin(2))
         b.power("+3V3", r_flt.pin(1))
         for wire, jpin, e1, e2 in (("DP", "D+", "1", "6"), ("DM", "D-", "3", "4")):
-            r_s, r_pd = R("27", "sockets", near="U16"), R("8.2k", "sockets", near=jref)
+            r_s, r_pd = R("27", "sockets", near="U16"), R("15k", "sockets", near=jref)
             b.net(f"RP_USB_{port}_{wire}", gp[f"USB_{port}_{wire}"], r_s.pin(1))
             b.net(f"USB_{port}_{wire}", r_s.pin(2), j.pin(jpin), r_pd.pin(1), esd.pin(e1), esd.pin(e2))
             b.power("GND", r_pd.pin(2))

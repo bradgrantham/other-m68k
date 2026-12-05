@@ -76,7 +76,7 @@ one node reads without its labels running together.
 | 6 | video | the eight resistors from CPLD2's video pins into `VID_NODE`, its two bias resistors, Q2 BC847C follower, 75 ohm, 220 uF, J5 RCA |
 | 7 | audio | out: the 1 k / 33 nF filter, the 10 k : 4.7 k divider, 10 uF, J6. In: J14, the series capacitor, the two filter stages, the bias divider, the ramp's resistor and capacitor and the 100 ohm to CPLD2's pin, U15 TLV3201, test pads TP5..TP7 |
 | 8 | io | U10 MC68681 DUART, Y1 3.6864 MHz, J2 FTDI (channel A), J11 FTDI (channel B), U13 MCP130 + SW1 reset, DUART pull-ups, J12 Atari joystick/paddle port with U14 74HC14, Q1 dual NPN, D6/D7, F2 |
-| 9 | power | J1 USB-C (16 pins: power, and the data pair to the RP2354B), F1 polyfuse, CC pull-downs, bulk capacitors, D5 power LED, U12 AP2112K-3.3, H1..H4, test pads |
+| 9 | power | J1 USB-C (16 pins: power, and the data pair to the RP2354B), F1 polyfuse, CC pull-downs, bulk capacitors, D5 power LED, U12 AP2114H-3.3 (SOT-223), H1..H4, test pads |
 | 10 | rp | U16 RP2354B with its decoupling, L1 and the core regulator's capacitors, Y3 12 MHz, SW3 BOOTSEL, the 27 ohm resistors of its own USB port, J18 debug header, D9, and U17..U20, the four 74LVC541 buffers between 5 V logic and its inputs |
 | 11 | sockets | J15 HDMI with RN7/RN8 (4 x 270 ohms), U24/U25 protection and U23, the switch for its 5 V; J16 and J17 USB-A, each with a TPS2051C power switch (U21, U22), 220 uF, series and pull-down resistors and a USBLC6-2SC6 (U26, U27) |
 
@@ -161,7 +161,15 @@ polarity is in `spec/board.json`. Rails: `VCC` (+5 V), `GND`, `+3V3` (SD card on
     inductor that must be the Abracon part with its dot the right way round, 4.7 uF in,
     out and on the analog supply behind 33 ohms; the Abracon ABM8-272-T3 with 15 pF each
     side and 1 k in series with XOUT. 0402 parts, to be placed as their layout shows. The
-    3.3 V comes from U12, which until now fed only the SD card.
+    3.3 V comes from U12, which on rev C3 fed only the SD card and was an AP2112K in
+    SOT-23-5. It is now an AP2114H-3.3 in SOT-223 (Brad, 2026-12-05: "Move U12 to a SOT-223
+    now"): 1 A, a typical 450 mV of dropout at 1 A, 4.7 uF ceramic in and out, pins as the
+    1117's (1 GND, 2 VOUT, 3 VIN, tab VOUT), so a 1117-3.3 fits the pads if this part cannot
+    be had, at a volt or more of dropout. With some 150 mA from 5 V it turns about a
+    quarter of a watt into heat. The data sheets give 184 degrees a watt for the SOT-23-5
+    and 128 for the SOT-223, both with no copper to help: 46 degrees of rise against 32,
+    and less with a pour of 3.3 V copper under the tab, which is to be drawn in the layout.
+    (The AP2114HA has other pins and its tab on ground; it is not this part.)
   * *No button on RUN.* The 68000's reset does not restart the RP2354B (it keeps its USB
     devices and tells the BIOS which keys are down); RUN is on the debug header. BOOTSEL
     (SW3) held while the power comes on makes the chip a USB drive on the USB-C socket; a
@@ -183,9 +191,17 @@ polarity is in `spec/board.json`. Rails: `VCC` (+5 V), `GND`, `+3V3` (SD card on
     220 uF behind the switch (USB asks at least 120 uF of a host port; from memory of the
     USB 2.0 specification). 27 ohms in series with each data wire, which the bench
     test did not have (the wires went straight to the pins there; a driver wants about that
-    much in series, and the chip's own USB port is told to have it). 8.2 k from each data
-    wire to ground, as recorded on 2026-12-04; USB's own figure for a host is 15 k, and the
-    A4 stepping's pull-downs work, so 15 k is the value to go to if 8.2 k is ever doubted.
+    much in series, and the chip's own USB port is told to have it). 15 k from each data
+    wire to ground (Brad, 2026-12-05: "better to go with best practice"): a host holds
+    both wires low to tell an empty socket, 15 k is USB's figure for that, and it is what
+    the RP2350's own USB port has inside (data sheet, the USB pins' table: 14.25 to 15.75
+    k). The 8.2 k recorded on 2026-12-04 was the cure for erratum E9 of the A2 stepping,
+    the chip on the bench's Pico 2 ("a low impedance source of 8.2 k or less"); the data
+    sheet lists E9 as affecting the A2 only and as fixed in the A3, and this board's chip
+    is the A4, so nothing calls for it here and it would load a device's 1.5 k pull-up
+    twice as hard as USB allows for. An A2 chip must not be fitted with 15 k. For the
+    firmware: the PIO USB library turns on the pads' own pull-downs (36 to 113 k), which
+    beside 15 k make 10.6 to 13.2 k; turn them off on these four pins after it starts.
     A USBLC6-2SC6 at each socket.
   * *The protection parts* (U24 to U27) hang on their wires and may be left off the board
     without another change.
@@ -224,9 +240,16 @@ polarity is in `spec/board.json`. Rails: `VCC` (+5 V), `GND`, `+3V3` (SD card on
 * **FTDI headers** J2 and J11: 1 GND, 2 CTS (n/c), 3 VCC (n/c: the board is USB-C powered; do not
   bridge it to the cable's 5 V), 4 TXD -> DUART RXDA (J11: RXDB), 5 RXD <- DUART TXDA (J11: TXDB),
   6 RTS (n/c).
-* **USB-C**: 6-pin power-only receptacle (GCT USB4125 footprint), 5.1 k on CC1 and CC2,
-  2 A 1206 polyfuse (the board draws about 1 A: see ORDER.md), 100 uF electrolytic + 10 uF, no reverse protection (USB-C cannot be
-  plugged reversed).
+* **USB-C**: 16-pin receptacle (GCT USB4105 footprint; rev C3's had power only), 5.1 k on
+  CC1 and CC2, 2 A 1206 polyfuse, 100 uF electrolytic + 10 uF, no reverse protection
+  (USB-C cannot be plugged reversed). The polyfuse is not there to spare the supply and
+  does nothing about a surge (such a part is slow, seconds near its trip current, from
+  memory of the kind; its own data sheet was not read): it limits what a supply that
+  will give 3 A or more can put into a fault on the board, such as a chip the wrong way
+  round in its socket. What a USB device or a display can take is limited by the switches
+  at those sockets. Its hold current only has to stay above what the board draws in use
+  (about 1 A on rev C3 by ORDER.md's estimate, about 1.3 A with the RP2354B and its
+  devices by the proposal's first sum).
 * **Mounting holes** H1..H4 (M3, 3.2 mm) are tied to GND.
 * **Reset**: MCP130T-450I/TT in SOT-23 (1 RST, 2 VDD, 3 VSS in the KiCad symbol), 4.5 V
   threshold because the USB-C supply can legitimately sit at 4.75 V; open-drain output on
@@ -252,6 +275,7 @@ All symbols and footprints are KiCad 9 system libraries except:
 | 74LVC541A (U17..U20) | `74xx:74LS541` | `Package_SO:TSSOP-20_4.4x6.5mm_P0.65mm` | no LVC symbol, pins identical (TI SCAS298: 1 and 19 enables, 2..9 in, 18..11 out) |
 | TPS2051C (U21, U22) | `Power_Management:TPS2051CDBV` | `Package_TO_SOT_SMD:SOT-23-5` | TI SLVSAU6: 1 OUT, 2 GND, 3 FLT, 4 EN, 5 IN |
 | AP2331SA (U23) | `Regulator_Linear:MCP1700x-330xxTT` | `Package_TO_SOT_SMD:SOT-23` | no symbol for it; the MCP1700's three pins are the same (Diodes AP2331: 1 GND, 2 OUT, 3 IN) |
+| AP2114H-3.3 (U12) | `Regulator_Linear:AZ1117-3.3` | `Package_TO_SOT_SMD:SOT-223-3_TabPin2` | no symbol for it; the 1117's pins are the same (AP2114 data sheet, H package: 1 GND, 2 VOUT, 3 VIN, tab VOUT) |
 | TPD4E05U06 (U24, U25) | `Power_Protection:TPD4E05U06DQA` | `Package_SON:USON-10_2.5x1.0mm_P0.5mm` | TI SLVSBO7: 1, 2, 4, 5 the four channels, 3 and 8 ground |
 | USBLC6-2SC6 (U26, U27) | `Power_Protection:USBLC6-2SC6` | `Package_TO_SOT_SMD:SOT-23-6` | ST: 1 and 6 one wire, 3 and 4 the other, 2 ground, 5 VBUS |
 | HDMI (J15) | `Connector:HDMI_A` | `Connector_Video:HDMI_A_Amphenol_10029449-x01xLF_Horizontal` | type A: 1/3 data 2, 4/6 data 1, 7/9 data 0, 10/12 clock, 18 +5 V |

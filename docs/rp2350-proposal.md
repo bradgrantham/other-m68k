@@ -49,8 +49,9 @@ picture on composite, and cannot be typed at (accepted, 2026-11-30).
 * An HDMI socket on GPIO 12 to 19 through series resistors (220 ohms was used on the bench;
   270 is the usual figure), 5 V to its pin 18, protection on its lines.
 * Two USB-A sockets on pairs of pins, each with 5 V through a current-limited switch, and
-  **a resistor of 8.2 k or less from each data wire to ground**, whatever the stepping
-  (the A2's erratum E9).
+  a resistor from each data wire to ground: 15 k, USB's figure (first written here as
+  8.2 k or less whatever the stepping, for the A2's erratum E9; changed on 2026-12-05,
+  below, since the board's chip is the A4).
 * A 16-pin USB-C receptacle in place of the power-only one.
 
 **Drawn (2026-12-05).** The schematic has all of it, on two sheets, and the spec has the
@@ -58,10 +59,18 @@ table of the chip's pins (`rp`; `generated/rp_pins.h` for its firmware). The par
 in drawing it, each of which is one line in `kicad/README.md`, "The RP2354B's sheets", with
 its reason: 270 ohm arrays, a TPD4E05U06 on each four HDMI wires and an AP2331SA (0.2 A,
 blocks current coming back) for the socket's 5 V; a TPS2051C (rated 0.5 A) for each USB-A socket
-with its own enable and fault pins, 27 ohms in series with each data wire, 8.2 k to ground
+with its own enable and fault pins, 27 ohms in series with each data wire, 15 k to ground
 and a USBLC6-2SC6; a BOOTSEL button and no reset button; a six-pin debug header that is not
 fitted; the crystal, the inductor and the capacitors Raspberry Pi names. DDC, CEC and hot
 plug detect are not connected, as on the bench.
+
+**Changed the same day, on Brad's reading of the first drawing.** The pull-downs on the
+USB-A data wires are 15 k, not 8.2 k ("The bench breadboard used an A2 stepping Pi Pico 2,
+so I don't know if I would take 8.2k as gospel. Probably better to go with best
+practice"): 8.2 k is the data sheet's cure for erratum E9, which it lists for the A2 only
+and as fixed in the A3, and 15 k is USB's figure and what the chip's own USB port has
+inside. The 3.3 V regulator U12 is an AP2114H-3.3 in SOT-223 in place of the AP2112K in
+SOT-23-5 ("Move U12 to a SOT-223 now"). `kicad/README.md` has both with their figures.
 
 **Where the sockets go (Brad, 2026-12-04):** "HDMI on the back edge, two single USBs on
 the front edge." The back edge has the power socket, the serial headers and the composite
@@ -186,9 +195,15 @@ toward the user positive, and a USB mouse reports its own convention.
    switch limits what a device can take as it is plugged in. One more thing for the
    board: U12, the 3.3 V regulator (AP2112K, 600 mA, SOT-23-5), fed only the SD card until
    now, and with the RP2354B and a card in use it turns about a quarter of a watt into
-   heat, which I think is some 60 degrees of rise in that package (its thermal figure is
-   from memory, not read). A part in a larger package, or copper under this one, is to be
-   decided when the board is laid out.
+   heat: 46 degrees of rise by its data sheet's 184 degrees a watt (first written here as
+   some 60, from memory). Decided 2026-12-05: an AP2114H-3.3 in SOT-223, 32 degrees by
+   the same kind of figure and less with copper under its tab. On the polyfuse, asked
+   the same day: it is there for a fault on the board fed by a supply that will give 3 A
+   or more, not for a surge and not to spare the supply, and the sockets' own switches
+   limit what a device can take; so the 3 A above is a case where it or the supply may
+   rightly open, and what it has to stand is the 1.3 A. Still to do: the supply the
+   user's guide asks for (it says a computer's port will do), and a measurement of what
+   the rev C3 board draws, since its 1 A is an estimate.
 7. **Cost** against the limit in `docs/rev2-plan.md`.
 
 "What it changes in the repository", near the end, lists the layers; read it with the
@@ -913,7 +928,15 @@ The RP2350 and its software:
   TI SLVSAU6: <https://www.ti.com/lit/ds/symlink/tps2051c.pdf>; AP2331:
   <https://www.diodes.com/assets/Datasheets/AP2331.pdf>; TPD4E05U06, TI SLVSBO7:
   <https://www.ti.com/lit/ds/symlink/tpd4e05u06.pdf>; USBLC6-2:
-  <https://www.st.com/resource/en/datasheet/usblc6-2.pdf>
+  <https://www.st.com/resource/en/datasheet/usblc6-2.pdf>; later the same day, for the
+  pull-downs and the regulator: the same data sheet's erratum RP2350-E9 (appendix D.5.1,
+  "Affects RP2350 A2"), the A3's list of fixes (appendix C), the pads' pull-down
+  resistance (36 to 113 k at 3.3 V) and the USB pins' (14.25 to 15.75 k), both in 14.9;
+  the PIO USB library's README ("Series 22ohm resitors are better") and its
+  `gpio_pull_down` on both pins of a host port (src/pio_usb.c):
+  <https://github.com/sekigon-gonnoc/Pico-PIO-USB>; AP2114 (pins of the H package, 128
+  degrees a watt, 4.7 uF): <https://www.diodes.com/assets/Datasheets/AP2114.pdf>; AP2112
+  (184 degrees a watt in SOT-25): <https://www.diodes.com/assets/Datasheets/AP2112.pdf>
 * Read 2026-12-04: the A4 stepping, 5 V tolerance and its condition, and the RP2354 (2 MB of flash in the package, pin-compatible, $1.40 against $1.20 for the RP2350B; no date of availability given): <https://www.raspberrypi.com/news/rp2350-a4-rp2354-and-a-new-hacking-challenge/>
 
 Parts of 1983:

@@ -61,6 +61,13 @@
       "desc": "1 uF 50 V X5R 0603",
       "assembly": "pcba"
     },
+    "4.7uF|Capacitor_SMD:C_0603_1608Metric": {
+      "mfr": "Samsung",
+      "mpn": "CL10A475KQ8NNNC",
+      "desc": "4.7 uF 6.3 V X5R 0603 (U12 in and out)",
+      "assembly": "pcba",
+      "verify": true
+    },
     "10uF|Capacitor_SMD:C_0805_2012Metric": {
       "mfr": "Samsung",
       "mpn": "CL21A106KAYNNNE",
@@ -197,12 +204,12 @@
       "desc": "mounting hole",
       "assembly": "dnp"
     },
-    "AP2112K-3.3|*": {
+    "AP2114H-3.3|*": {
       "mfr": "Diodes Inc",
-      "mpn": "AP2112K-3.3TRG1",
-      "lcsc": "C51118",
-      "desc": "3.3 V 600 mA LDO SOT-23-5",
-      "assembly": "pcba"
+      "mpn": "AP2114H-3.3TRG1",
+      "desc": "3.3 V 1 A LDO SOT-223, 1 GND, 2 VOUT, 3 VIN, tab VOUT (the 1117's pins)",
+      "assembly": "pcba",
+      "note": "pins and part number from its data sheet, read 2026-12-05; not the AP2114HA, whose pins differ"
     },
     "3.6864MHz|*": {
       "mfr": "ECS",
@@ -590,10 +597,10 @@
       "assembly": "pcba",
       "verify": true
     },
-    "8.2k|Resistor_SMD:R_0603_1608Metric": {
+    "15k|Resistor_SMD:R_0603_1608Metric": {
       "mfr": "Yageo",
-      "mpn": "RC0603FR-078K2L",
-      "desc": "8.2 k 1% 0603",
+      "mpn": "RC0603FR-0715KL",
+      "desc": "15 k 1% 0603 (USB host pull-downs)",
       "assembly": "pcba",
       "verify": true
     }
