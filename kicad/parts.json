@@ -16,34 +16,44 @@
     "verify: true marks a part number written from memory that has not been checked against a",
     "distributor listing yet; fab_export.py lists them.  lcsc is only needed for JLCPCB and may",
     "be left out: JLCPCB's BOM tool matches basic passives by value and footprint.",
-    "socket_supply: pcba (default; the assembler fits the socket) or customer (we solder the socket too: it leaves the assembly BOM and joins customer-parts.csv)"
+    "socket_supply: pcba (default; the assembler fits the socket) or customer (we solder the socket too: it leaves the assembly BOM and joins customer-parts.csv)",
+    "jlc: the part's class in JLCPCB's library, for a part JLCPCB mounts: basic (no fee), preferred (an extended part",
+    "     with no fee on Economic assembly) or extended (a fee for each kind of part in an order).  Basic and preferred",
+    "     are from a public copy of JLCPCB's list dated 2026-11-20; extended is every other mounted part.  The class",
+    "     changes: JLCPCB's BOM page at the order is the check.",
+    "rev 2 (2026-12-05): JLCPCB mounts the surface-mount parts; everything through-hole, sockets included, and the two",
+    "     SOIC-20 are bought and soldered by us (assembly customer, socket_supply customer)."
   ],
   "by_value": {
     "100nF|Capacitor_SMD:C_0603_1608Metric": {
-      "mfr": "Samsung",
-      "mpn": "CL10B104KB8NNNC",
-      "lcsc": "C1591",
+      "mfr": "Yageo",
+      "mpn": "CC0603KRX7R9BB104",
+      "lcsc": "C14663",
+      "jlc": "basic",
       "desc": "100 nF 50 V X7R 0603",
       "assembly": "pcba"
     },
     "10nF|Capacitor_SMD:C_0603_1608Metric": {
-      "mfr": "Samsung",
-      "mpn": "CL10B103KB8NNNC",
+      "mfr": "FH (Fenghua)",
+      "mpn": "0603B103K500NT",
       "lcsc": "C57112",
+      "jlc": "basic",
       "desc": "10 nF 50 V X7R 0603",
       "assembly": "pcba"
     },
     "33nF|Capacitor_SMD:C_0603_1608Metric": {
       "mfr": "Samsung",
-      "mpn": "CL10B333KB8NFNC",
-      "lcsc": "C307488",
+      "mpn": "CL10B333KB8NNNC",
+      "lcsc": "C21117",
+      "jlc": "basic",
       "desc": "33 nF 50 V X7R 0603",
       "assembly": "pcba"
     },
     "10pF|Capacitor_SMD:C_0603_1608Metric": {
       "mfr": "Samsung",
       "mpn": "CL10C100JB8NNNC",
-      "lcsc": "C32949",
+      "lcsc": "C1634",
+      "jlc": "basic",
       "desc": "10 pF 50 V C0G 0603",
       "assembly": "pcba"
     },
@@ -51,6 +61,7 @@
       "mfr": "Samsung",
       "mpn": "CL10C150JB8NNNC",
       "lcsc": "C1644",
+      "jlc": "basic",
       "desc": "15 pF 50 V C0G 0603",
       "assembly": "pcba"
     },
@@ -58,20 +69,23 @@
       "mfr": "Samsung",
       "mpn": "CL10A105KB8NNNC",
       "lcsc": "C15849",
+      "jlc": "basic",
       "desc": "1 uF 50 V X5R 0603",
       "assembly": "pcba"
     },
     "4.7uF|Capacitor_SMD:C_0603_1608Metric": {
       "mfr": "Samsung",
-      "mpn": "CL10A475KQ8NNNC",
-      "desc": "4.7 uF 6.3 V X5R 0603 (U12 in and out)",
-      "assembly": "pcba",
-      "verify": true
+      "mpn": "CL10A475KO8NNNC",
+      "lcsc": "C19666",
+      "jlc": "basic",
+      "desc": "4.7 uF 16 V X5R 0603 (U12 in and out)",
+      "assembly": "pcba"
     },
     "10uF|Capacitor_SMD:C_0805_2012Metric": {
       "mfr": "Samsung",
       "mpn": "CL21A106KAYNNNE",
       "lcsc": "C15850",
+      "jlc": "basic",
       "desc": "10 uF 25 V X5R 0805",
       "assembly": "pcba"
     },
@@ -85,72 +99,82 @@
       "mfr": "Rubycon",
       "mpn": "16ZLH220MEFC6.3X11",
       "desc": "220 uF 16 V electrolytic, 6.3 mm dia, 2.5 mm pitch",
-      "assembly": "pcba"
+      "assembly": "customer"
     },
     "100uF|Capacitor_THT:CP_Radial_D6.3mm_P2.50mm": {
       "mfr": "Rubycon",
       "mpn": "35ZLH100MEFC6.3X11",
       "desc": "100 uF 35 V electrolytic, 6.3 mm dia, 2.5 mm pitch",
-      "assembly": "pcba",
+      "assembly": "customer",
       "note": "35 V part chosen for the can size: the 16 V ZLH 100 uF is a 5 mm can"
     },
     "10k|Resistor_SMD:R_0603_1608Metric": {
-      "mfr": "Yageo",
-      "mpn": "RC0603FR-0710KL",
+      "mfr": "UNI-ROYAL",
+      "mpn": "0603WAF1002T5E",
       "lcsc": "C25804",
+      "jlc": "basic",
       "desc": "10 k 1% 0603",
       "assembly": "pcba"
     },
     "4.7k|Resistor_SMD:R_0603_1608Metric": {
-      "mfr": "Yageo",
-      "mpn": "RC0603FR-074K7L",
+      "mfr": "UNI-ROYAL",
+      "mpn": "0603WAF4701T5E",
       "lcsc": "C23162",
+      "jlc": "basic",
       "desc": "4.7 k 1% 0603",
       "assembly": "pcba"
     },
     "1k|Resistor_SMD:R_0603_1608Metric": {
-      "mfr": "Yageo",
-      "mpn": "RC0603FR-071KL",
+      "mfr": "UNI-ROYAL",
+      "mpn": "0603WAF1001T5E",
       "lcsc": "C21190",
+      "jlc": "basic",
       "desc": "1 k 1% 0603",
       "assembly": "pcba"
     },
     "100|Resistor_SMD:R_0603_1608Metric": {
-      "mfr": "Yageo",
-      "mpn": "RC0603FR-07100RL",
+      "mfr": "UNI-ROYAL",
+      "mpn": "0603WAF1000T5E",
+      "lcsc": "C22775",
+      "jlc": "basic",
       "desc": "100 ohm 1% 0603",
-      "assembly": "pcba",
-      "verify": true
+      "assembly": "pcba"
     },
     "5.1k|Resistor_SMD:R_0603_1608Metric": {
-      "mfr": "Yageo",
-      "mpn": "RC0603FR-075K1L",
+      "mfr": "UNI-ROYAL",
+      "mpn": "0603WAF5101T5E",
       "lcsc": "C23186",
+      "jlc": "basic",
       "desc": "5.1 k 1% 0603 (USB-C CC pull-downs)",
       "assembly": "pcba"
     },
     "75|Resistor_SMD:R_0603_1608Metric": {
-      "mfr": "Yageo",
-      "mpn": "RC0603FR-0775RL",
+      "mfr": "UNI-ROYAL",
+      "mpn": "0603WAF750JT5E",
+      "lcsc": "C4275",
+      "jlc": "basic",
       "desc": "75 ohm 1% 0603",
       "assembly": "pcba"
     },
     "1N4148W|Diode_SMD:D_SOD-123": {
-      "mfr": "Diodes Inc",
-      "mpn": "1N4148W-7-F",
+      "mfr": "ST (Semtech)",
+      "mpn": "1N4148W",
       "lcsc": "C81598",
+      "jlc": "basic",
       "desc": "1N4148W SOD-123",
       "assembly": "pcba"
     },
     "LED green|LED_SMD:LED_0805_2012Metric": {
       "mfr": "Lite-On",
       "mpn": "LTST-C171GKT",
+      "jlc": "extended",
       "desc": "green LED 0805, 2.1 V",
       "assembly": "pcba"
     },
     "LED red (power)|LED_SMD:LED_0805_2012Metric": {
       "mfr": "Lite-On",
       "mpn": "LTST-C171KRKT",
+      "jlc": "extended",
       "desc": "red LED 0805, 2.0 V",
       "assembly": "pcba"
     },
@@ -158,13 +182,15 @@
       "mfr": "Sullins",
       "mpn": "PRPC006SBAN-M71RC",
       "desc": "pin header 1x6 2.54 mm, right angle",
-      "assembly": "pcba",
+      "assembly": "customer",
       "verify": true,
       "note": "rev 2: right angle (rev C3: PRPC006SAAN-RC, straight, in the BOM; right-angle parts were fitted); part number from memory, to be checked against the drawing and the footprint's 1.5 mm from the holes to the body"
     },
     "microSD DM3AT-SF-PEJM5|*": {
       "mfr": "Hirose",
       "mpn": "DM3AT-SF-PEJM5",
+      "lcsc": "C114218",
+      "jlc": "extended",
       "desc": "microSD socket, push-push, card detect",
       "assembly": "pcba"
     },
@@ -172,31 +198,31 @@
       "mfr": "CUI Devices",
       "mpn": "RCJ-041",
       "desc": "RCA jack, right angle, yellow",
-      "assembly": "pcba"
+      "assembly": "customer"
     },
     "3.5mm audio|*": {
       "mfr": "CUI Devices",
       "mpn": "SJ1-3523N",
       "desc": "3.5 mm stereo jack, right angle",
-      "assembly": "pcba"
+      "assembly": "customer"
     },
     "JTAG (ByteBlaster)|*": {
       "mfr": "Sullins",
       "mpn": "PRPC005DAAN-RC",
       "desc": "pin header 2x5 2.54 mm",
-      "assembly": "pcba"
+      "assembly": "customer"
     },
     "RESET|*": {
       "mfr": "Omron",
       "mpn": "B3F-1000",
       "desc": "tactile switch 6 mm THT",
-      "assembly": "pcba"
+      "assembly": "customer"
     },
     "NMI|*": {
       "mfr": "Omron",
       "mpn": "B3F-1000",
       "desc": "tactile switch 6 mm THT",
-      "assembly": "pcba"
+      "assembly": "customer"
     },
     "M3|*": {
       "mfr": "",
@@ -208,26 +234,31 @@
       "mfr": "Diodes Inc",
       "mpn": "AP2114H-3.3TRG1",
       "lcsc": "C150716",
+      "jlc": "extended",
       "desc": "3.3 V 1 A LDO SOT-223, 1 GND, 2 VOUT, 3 VIN, tab VOUT (the 1117's pins)",
-      "assembly": "pcba",
-      "note": "pins and part number from its data sheet, read 2026-12-05; not the AP2114HA, whose pins differ (LCSC C460314 is that one). LCSC number from the title of LCSC's page for it, by a web search on 2026-12-05; stock not looked at"
+      "note": "pins and part number from its data sheet, read 2026-12-05; not the AP2114HA, whose pins differ (LCSC C460314 is that one). LCSC number from the title of LCSC's page for it, by a web search on 2026-12-05; stock not looked at",
+      "assembly": "pcba"
     },
     "3.6864MHz|*": {
       "mfr": "ECS",
       "mpn": "ECS-36-20-4XDN",
       "desc": "3.6864 MHz crystal HC-49/US, 20 pF",
-      "assembly": "pcba",
+      "assembly": "customer",
       "note": "-40..85 C grade; the commercial ECS-36-20-4DN is NRND"
     },
     "2A|Fuse:Fuse_1206_3216Metric": {
       "mfr": "Littelfuse",
       "mpn": "1206L200PR",
+      "lcsc": "C151163",
+      "jlc": "extended",
       "desc": "PTC resettable fuse 2 A hold / 3.5 A trip, 6 V, 1206",
       "assembly": "pcba"
     },
     "MCP130T-450I/TT|*": {
       "mfr": "Microchip",
       "mpn": "MCP130T-450I/TT",
+      "lcsc": "C145617",
+      "jlc": "extended",
       "desc": "4.50 V reset supervisor, open drain, SOT-23",
       "assembly": "pcba"
     },
@@ -235,11 +266,13 @@
       "mfr": "Sullins",
       "mpn": "PRPC015DAAN-RC",
       "desc": "pin header 2x15 2.54 mm (logic analyzer channels)",
-      "assembly": "pcba"
+      "assembly": "customer"
     },
     "4x100|Resistor_SMD:R_Array_Convex_4x0603": {
-      "mfr": "Yageo",
-      "mpn": "YC164-JR-07100RL",
+      "mfr": "UNI-ROYAL",
+      "mpn": "4D03WGJ0101T5E",
+      "lcsc": "C25506",
+      "jlc": "extended",
       "desc": "4 x 100 ohm resistor array, 4x0603 convex (1206 size); alt Panasonic EXB-38V101JV",
       "assembly": "pcba"
     },
@@ -247,7 +280,7 @@
       "mfr": "Sullins",
       "mpn": "PRPC006SBAN-M71RC",
       "desc": "pin header 1x6 2.54 mm, right angle",
-      "assembly": "pcba",
+      "assembly": "customer",
       "verify": true,
       "note": "rev 2: right angle (rev C3: PRPC006SAAN-RC, straight, in the BOM; right-angle parts were fitted); part number from memory, to be checked against the drawing and the footprint's 1.5 mm from the holes to the body"
     },
@@ -255,13 +288,14 @@
       "mfr": "Amphenol ICC",
       "mpn": "L717SDE09PA4CH4F",
       "desc": "DE-9 male (plug), right angle, housed, 4-40 boardlocks, .318 in (8.08 mm) backset; any L717SDE09PA4CH4x is the same connector",
-      "assembly": "pcba",
+      "assembly": "customer",
       "note": "The .318 in backset is KiCad's EdgePinOffset7.70/MountingHolesOffset9.12 footprint. DigiKey stocks it as L717SDE09PA4CH4FA610, Farnell as L717SDE09PA4CH4F"
     },
     "74HC14|*": {
       "mfr": "Nexperia",
       "mpn": "74HC14D,653",
-      "lcsc": "C5612",
+      "lcsc": "C5605",
+      "jlc": "basic",
       "desc": "hex Schmitt inverter, SOIC-14",
       "assembly": "pcba"
     },
@@ -269,6 +303,7 @@
       "mfr": "Diodes Incorporated",
       "mpn": "MMDT3904-7-F",
       "lcsc": "C8706",
+      "jlc": "extended",
       "desc": "dual NPN, SOT-363",
       "assembly": "pcba"
     },
@@ -276,163 +311,186 @@
       "mfr": "Nexperia",
       "mpn": "BAT54W,115",
       "lcsc": "C8657",
+      "jlc": "extended",
       "desc": "Schottky diode 30 V 200 mA, SOT-323",
-      "assembly": "pcba",
-      "note": "DigiKey/Mouser/LCSC stocked"
+      "note": "DigiKey/Mouser/LCSC stocked",
+      "assembly": "pcba"
     },
     "15nF|Capacitor_SMD:C_0603_1608Metric": {
-      "mfr": "Samsung",
-      "mpn": "CL10B153KB8NNNC",
+      "mfr": "FH (Fenghua)",
+      "mpn": "0603B153K500NT",
+      "lcsc": "C1596",
+      "jlc": "preferred",
       "desc": "15 nF 50 V X7R 0603; any 0603 X7R 15 nF 50 V is acceptable",
-      "assembly": "pcba",
-      "note": "Avnet/Future stock the Samsung part"
+      "note": "Avnet/Future stock the Samsung part",
+      "assembly": "pcba"
     },
     "200mA|Fuse:Fuse_1206_3216Metric": {
       "mfr": "Littelfuse",
       "mpn": "1206L020YR",
+      "lcsc": "C207035",
+      "jlc": "extended",
       "desc": "PTC resettable fuse 0.2 A hold / 0.42 A trip, 24 V, 1206",
-      "assembly": "pcba",
-      "note": "DigiKey/Element14"
+      "note": "DigiKey/Element14. JLCPCB's page was found only for the 30 V 1206L020/30YR (C3761078), which has the same hold and trip currents",
+      "assembly": "pcba"
     },
     "24k|Resistor_SMD:R_0603_1608Metric": {
-      "mfr": "Yageo",
-      "mpn": "RC0603FR-0724KL",
+      "mfr": "UNI-ROYAL",
+      "mpn": "0603WAF2402T5E",
+      "lcsc": "C23352",
+      "jlc": "basic",
       "desc": "24 k 1% 0603 (video network)",
-      "assembly": "pcba",
-      "verify": true
+      "assembly": "pcba"
     },
     "12k|Resistor_SMD:R_0603_1608Metric": {
-      "mfr": "Yageo",
-      "mpn": "RC0603FR-0712KL",
+      "mfr": "UNI-ROYAL",
+      "mpn": "0603WAF1202T5E",
+      "lcsc": "C22790",
+      "jlc": "basic",
       "desc": "12 k 1% 0603 (video network)",
-      "assembly": "pcba",
-      "verify": true
+      "assembly": "pcba"
     },
     "6.2k|Resistor_SMD:R_0603_1608Metric": {
-      "mfr": "Yageo",
-      "mpn": "RC0603FR-076K2L",
+      "mfr": "UNI-ROYAL",
+      "mpn": "0603WAF6201T5E",
+      "lcsc": "C4260",
+      "jlc": "basic",
       "desc": "6.2 k 1% 0603 (video network)",
-      "assembly": "pcba",
-      "verify": true
+      "assembly": "pcba"
     },
     "3k|Resistor_SMD:R_0603_1608Metric": {
-      "mfr": "Yageo",
-      "mpn": "RC0603FR-073KL",
+      "mfr": "UNI-ROYAL",
+      "mpn": "0603WAF3001T5E",
+      "lcsc": "C4211",
+      "jlc": "basic",
       "desc": "3 k 1% 0603 (video network)",
-      "assembly": "pcba",
-      "verify": true
+      "assembly": "pcba"
     },
     "3.9k|Resistor_SMD:R_0603_1608Metric": {
-      "mfr": "Yageo",
-      "mpn": "RC0603FR-073K9L",
+      "mfr": "UNI-ROYAL",
+      "mpn": "0603WAF3901T5E",
+      "lcsc": "C23018",
+      "jlc": "basic",
       "desc": "3.9 k 1% 0603 (video network)",
-      "assembly": "pcba",
-      "verify": true
+      "assembly": "pcba"
     },
     "20k|Resistor_SMD:R_0603_1608Metric": {
-      "mfr": "Yageo",
-      "mpn": "RC0603FR-0720KL",
+      "mfr": "UNI-ROYAL",
+      "mpn": "0603WAF2002T5E",
+      "lcsc": "C4184",
+      "jlc": "basic",
       "desc": "20 k 1% 0603 (video network)",
-      "assembly": "pcba",
-      "verify": true
+      "assembly": "pcba"
     },
     "6.8k|Resistor_SMD:R_0603_1608Metric": {
-      "mfr": "Yageo",
-      "mpn": "RC0603FR-076K8L",
+      "mfr": "UNI-ROYAL",
+      "mpn": "0603WAF6801T5E",
+      "lcsc": "C23212",
+      "jlc": "basic",
       "desc": "6.8 k 1% 0603 (video network)",
-      "assembly": "pcba",
-      "verify": true
+      "assembly": "pcba"
     },
     "4.3k|Resistor_SMD:R_0603_1608Metric": {
-      "mfr": "Yageo",
-      "mpn": "RC0603FR-074K3L",
+      "mfr": "UNI-ROYAL",
+      "mpn": "0603WAF4301T5E",
+      "lcsc": "C23159",
+      "jlc": "preferred",
       "desc": "4.3 k 1% 0603 (video network, bias; to be trimmed when the CPLD's output-high level is measured)",
-      "assembly": "pcba",
-      "verify": true
+      "assembly": "pcba"
     },
     "3.6k|Resistor_SMD:R_0603_1608Metric": {
-      "mfr": "Yageo",
-      "mpn": "RC0603FR-073K6L",
+      "mfr": "UNI-ROYAL",
+      "mpn": "0603WAF3601T5E",
+      "lcsc": "C22980",
+      "jlc": "basic",
       "desc": "3.6 k 1% 0603 (video network, bias; to be trimmed with the 4.3 k)",
-      "assembly": "pcba",
-      "verify": true
+      "assembly": "pcba"
     },
     "470|Resistor_SMD:R_0603_1608Metric": {
-      "mfr": "Yageo",
-      "mpn": "RC0603FR-07470RL",
+      "mfr": "UNI-ROYAL",
+      "mpn": "0603WAF4700T5E",
+      "lcsc": "C23179",
+      "jlc": "basic",
       "desc": "470 ohm 1% 0603 (video follower's emitter)",
-      "assembly": "pcba",
-      "verify": true
+      "assembly": "pcba"
     },
     "22k|Resistor_SMD:R_0603_1608Metric": {
-      "mfr": "Yageo",
-      "mpn": "RC0603FR-0722KL",
+      "mfr": "UNI-ROYAL",
+      "mpn": "0603WAF2202T5E",
+      "lcsc": "C31850",
+      "jlc": "basic",
       "desc": "22 k 1% 0603 (audio input filter)",
-      "assembly": "pcba",
-      "verify": true
+      "assembly": "pcba"
     },
     "220k|Resistor_SMD:R_0603_1608Metric": {
-      "mfr": "Yageo",
-      "mpn": "RC0603FR-07220KL",
+      "mfr": "UNI-ROYAL",
+      "mpn": "0603WAF2203T5E",
+      "lcsc": "C22961",
+      "jlc": "basic",
       "desc": "220 k 1% 0603 (audio input bias)",
-      "assembly": "pcba",
-      "verify": true
+      "assembly": "pcba"
     },
     "110k|Resistor_SMD:R_0603_1608Metric": {
-      "mfr": "Yageo",
-      "mpn": "RC0603FR-07110KL",
+      "mfr": "UNI-ROYAL",
+      "mpn": "0603WAF1103T5E",
+      "lcsc": "C25805",
+      "jlc": "preferred",
       "desc": "110 k 1% 0603 (audio input bias)",
-      "assembly": "pcba",
-      "verify": true
+      "assembly": "pcba"
     },
     "3.3nF C0G|Capacitor_SMD:C_0603_1608Metric": {
-      "mfr": "Samsung",
-      "mpn": "CL10C332JB8NNNC",
+      "mfr": "Murata",
+      "mpn": "GRM1885C1H332JA01D",
+      "lcsc": "C77036",
+      "jlc": "extended",
       "desc": "3.3 nF 50 V C0G 5% 0603 (audio input filter); any 0603 C0G 3.3 nF 5% is acceptable",
-      "assembly": "pcba",
-      "verify": true
+      "assembly": "pcba"
     },
     "680pF C0G|Capacitor_SMD:C_0603_1608Metric": {
       "mfr": "Samsung",
       "mpn": "CL10C681JB8NNNC",
+      "lcsc": "C30816",
+      "jlc": "extended",
       "desc": "680 pF 50 V C0G 5% 0603 (audio input filter); any 0603 C0G 680 pF 5% is acceptable",
-      "assembly": "pcba",
-      "verify": true
+      "assembly": "pcba"
     },
     "1nF C0G|Capacitor_SMD:C_0603_1608Metric": {
       "mfr": "Samsung",
       "mpn": "CL10C102JB8NNNC",
+      "lcsc": "C163508",
+      "jlc": "extended",
       "desc": "1 nF 50 V C0G 5% 0603 (audio input ramp: the capacitor the conversion times, so C0G and 5%)",
-      "assembly": "pcba",
-      "verify": true
+      "assembly": "pcba"
     },
     "BC847C|*": {
-      "mfr": "Nexperia",
-      "mpn": "BC847C,215",
+      "mfr": "hongjiacheng",
+      "mpn": "BC847C",
+      "lcsc": "C7420337",
+      "jlc": "preferred",
       "desc": "NPN transistor, gain 420 to 800, SOT-23 (video output follower); the C gain group matters",
-      "assembly": "pcba",
-      "verify": true,
-      "note": "docs/rev2-plan.md: with a gain of 100 white is compressed about 5%, with 400 about 1%"
+      "note": "docs/rev2-plan.md: with a gain of 100 white is compressed about 5%, with 400 about 1%. JLCPCB's preferred BC847C, a maker not known to us: its data sheet's gain group is to be read before the order (Nexperia BC847C,215 is the part the design was reckoned with)",
+      "assembly": "pcba"
     },
     "TLV3201|*": {
       "mfr": "Texas Instruments",
       "mpn": "TLV3201AIDBVR",
+      "lcsc": "C105188",
+      "jlc": "extended",
       "desc": "comparator, rail-to-rail inputs, push-pull output, 40 ns, SOT-23-5 (audio input)",
-      "assembly": "pcba",
-      "verify": true,
-      "note": "Data sheet TI SBOS561C: inputs good 0.2 V past both rails, no inversion past them, 50 ns at 5 V. Second source with the same pins: Microchip MCP6561T-E/OT (DS20002139E). Spec audio_in says why it is not an LM311"
+      "note": "Data sheet TI SBOS561C: inputs good 0.2 V past both rails, no inversion past them, 50 ns at 5 V. Second source with the same pins: Microchip MCP6561T-E/OT (DS20002139E). Spec audio_in says why it is not an LM311",
+      "assembly": "pcba"
     },
     "3.5mm audio in|*": {
       "mfr": "CUI Devices",
       "mpn": "SJ1-3523N",
       "desc": "3.5 mm stereo jack, right angle (audio input; tip used, ring open)",
-      "assembly": "pcba"
+      "assembly": "customer"
     },
     "28.636MHz|*": {
       "mfr": "ECS",
       "mpn": "ECS-2200B-286",
       "desc": "28.63636 MHz 5 V HCMOS oscillator, half-size DIP-8; any 28.63636 MHz (8 x the NTSC subcarrier) 5 V half-size DIP-8 oscillator is acceptable",
-      "assembly": "pcba",
+      "assembly": "customer",
       "verify": true,
       "note": "Part number formed by analogy with the ECS-2200B-240 of rev C3 and not checked against a distributor. Pin 1 is tied to VCC, so any part with pin 1 NC or an active-high enable fits"
     },
@@ -440,46 +498,52 @@
       "mfr": "GCT",
       "mpn": "USB4105-GF-A",
       "lcsc": "C3020560",
+      "jlc": "extended",
       "desc": "USB-C receptacle, 16 pin, USB 2.0, right angle, top mount",
-      "assembly": "pcba",
-      "note": "rev 2 with the RP2354B: the data pair goes to that chip. Replaces the power-only USB4125. The footprint is KiCad's for the USB4105 drawing. Part and LCSC number from the title of LCSC's page, by a web search on 2026-12-05, whose summary showed none in stock: look before ordering"
+      "note": "rev 2 with the RP2354B: the data pair goes to that chip. Replaces the power-only USB4125. The footprint is KiCad's for the USB4105 drawing. Part and LCSC number from the title of LCSC's page, by a web search on 2026-12-05, whose summary showed none in stock: look before ordering",
+      "assembly": "pcba"
     },
     "RP2354B|*": {
       "mfr": "Raspberry Pi",
       "mpn": "RP2354B",
       "lcsc": "C39843328",
+      "jlc": "extended",
       "desc": "RP2350B microcontroller with 2 MB flash in the package, QFN-80 10 x 10 mm, 0.4 mm pitch, A4 stepping",
-      "assembly": "pcba",
-      "note": "The A4 stepping is the one made since the A2 was withdrawn (Raspberry Pi, read 2026-12-04). Pins: RP2350 data sheet release 9, Table 1674. LCSC number from the titles of LCSC's and JLCPCB's pages for the part, by a web search on 2026-12-05 (an extended part at JLCPCB); stock and the stepping they hold not looked at"
+      "note": "The A4 stepping is the one made since the A2 was withdrawn (Raspberry Pi, read 2026-12-04). Pins: RP2350 data sheet release 9, Table 1674. LCSC number from the titles of LCSC's and JLCPCB's pages for the part, by a web search on 2026-12-05 (an extended part at JLCPCB); stock and the stepping they hold not looked at",
+      "assembly": "pcba"
     },
     "74LVC541A|*": {
       "mfr": "Texas Instruments",
       "mpn": "SN74LVC541APWR",
+      "lcsc": "C113281",
+      "jlc": "extended",
       "desc": "octal buffer, 3.3 V supply, inputs to 5.5 V, TSSOP-20 (5 V logic to the RP2354B)",
-      "assembly": "pcba",
-      "verify": true,
-      "note": "Data sheet TI SCAS298: VI to 5.5 V at any supply, Ioff with the supply at 0 V. Any maker's 74LVC541A in TSSOP-20 has the same pins (Nexperia 74LVC541APW)"
+      "note": "Data sheet TI SCAS298: VI to 5.5 V at any supply, Ioff with the supply at 0 V. Any maker's 74LVC541A in TSSOP-20 has the same pins (Nexperia 74LVC541APW)",
+      "assembly": "pcba"
     },
     "3.3uH|*": {
       "mfr": "Abracon",
       "mpn": "AOTA-B201610S3R3-101-T",
       "lcsc": "C42411119",
+      "jlc": "extended",
       "desc": "3.3 uH inductor 2.0 x 1.6 x 1.0 mm with a polarity dot (RP2354B core regulator)",
-      "assembly": "pcba",
-      "note": "The part Raspberry Pi names in \"Hardware design with RP2350\": it must be this one, placed with its dot as their layout shows. The footprint is a 2016 land pattern from the library, to be checked against Abracon's drawing when the board is laid out. LCSC number from the title of LCSC's page, by a web search on 2026-12-05"
+      "note": "The part Raspberry Pi names in \"Hardware design with RP2350\": it must be this one, placed with its dot as their layout shows. The footprint is a 2016 land pattern from the library, to be checked against Abracon's drawing when the board is laid out. LCSC number from the title of LCSC's page, by a web search on 2026-12-05",
+      "assembly": "pcba"
     },
     "12MHz|*": {
       "mfr": "Abracon",
       "mpn": "ABM8-272-T3",
+      "lcsc": "C20625731",
+      "jlc": "extended",
       "desc": "12 MHz crystal, 10 pF load, 50 ohm ESR max, 3.2 x 2.5 mm (RP2354B)",
-      "assembly": "pcba",
-      "note": "The crystal Raspberry Pi names for the RP2350, with 15 pF each side and 1 k in series with XOUT"
+      "note": "The crystal Raspberry Pi names for the RP2350, with 15 pF each side and 1 k in series with XOUT",
+      "assembly": "pcba"
     },
     "BOOTSEL|*": {
       "mfr": "Omron",
       "mpn": "B3F-1000",
       "desc": "tactile switch 6 mm THT",
-      "assembly": "pcba"
+      "assembly": "customer"
     },
     "RP debug (SWCLK GND SWDIO RUN TX RX)|*": {
       "mfr": "Sullins",
@@ -491,39 +555,44 @@
     "HDMI|*": {
       "mfr": "Amphenol",
       "mpn": "10029449-001RLF",
+      "lcsc": "C428493",
+      "jlc": "extended",
       "desc": "HDMI type A receptacle, right angle, surface mount with through-hole shell legs",
-      "assembly": "pcba",
-      "verify": true,
-      "note": "the footprint is KiCad's for this drawing; -001RLF is the reel, -001TLF the tray"
+      "note": "the footprint is KiCad's for this drawing; -001RLF is the reel, -001TLF the tray. LCSC number from JLCPCB's list of HDMI sockets, not from a page of its own (C427307 is the -111RLF)",
+      "assembly": "pcba"
     },
     "4x270|Resistor_SMD:R_Array_Convex_4x0603": {
       "mfr": "Yageo",
       "mpn": "YC164-JR-07270RL",
+      "jlc": "extended",
       "desc": "4 x 270 ohm resistor array, 4x0603 convex (1206 size)",
-      "assembly": "pcba",
       "verify": true,
-      "note": "270 ohms in each HDMI wire: the usual figure for an RP2350's HSTX pins; the bench test ran on 220"
+      "note": "270 ohms in each HDMI wire: the usual figure for an RP2350's HSTX pins; the bench test ran on 220. no LCSC listing found for this Yageo number on 2026-12-05; UNI-ROYAL 4D03WGJ0271T5E would be the same array, its number not found either",
+      "assembly": "pcba"
     },
     "TPD4E05U06|*": {
       "mfr": "Texas Instruments",
       "mpn": "TPD4E05U06DQAR",
+      "lcsc": "C138714",
+      "jlc": "extended",
       "desc": "4-channel ESD protection, 0.5 pF, USON-10 2.5 x 1.0 mm (HDMI pairs)",
-      "assembly": "pcba",
-      "note": "Data sheet TI SLVSBO7: 1 D1+, 2 D1-, 3 GND, 4 D2+, 5 D2-, 8 GND, the rest not connected. May be left off: nothing depends on it"
+      "note": "Data sheet TI SLVSBO7: 1 D1+, 2 D1-, 3 GND, 4 D2+, 5 D2-, 8 GND, the rest not connected. May be left off: nothing depends on it",
+      "assembly": "pcba"
     },
     "AP2331SA|*": {
       "mfr": "Diodes Inc.",
       "mpn": "AP2331SA-7",
+      "lcsc": "C500764",
+      "jlc": "extended",
       "desc": "0.2 A current-limited switch with reverse blocking, SOT-23 (5 V to the HDMI socket)",
-      "assembly": "pcba",
-      "verify": true,
-      "note": "Data sheet Diodes AP2331: 1 GND, 2 OUT, 3 IN; limit 0.4 A typical; input 2.7 to 5.2 V. Drawn with the MCP1700 symbol, which has the same pins"
+      "note": "Data sheet Diodes AP2331: 1 GND, 2 OUT, 3 IN; limit 0.4 A typical; input 2.7 to 5.2 V. Drawn with the MCP1700 symbol, which has the same pins. LCSC lists it; JLCPCB's own page for it was not found",
+      "assembly": "pcba"
     },
     "USB-A A|*": {
       "mfr": "Molex",
       "mpn": "67643-0910",
       "desc": "USB type A receptacle, right angle, through hole, single",
-      "assembly": "pcba",
+      "assembly": "customer",
       "verify": true,
       "note": "the footprint is KiCad's for Molex 67643; many makers' single type A sockets share it. Part number from memory"
     },
@@ -531,79 +600,91 @@
       "mfr": "Molex",
       "mpn": "67643-0910",
       "desc": "USB type A receptacle, right angle, through hole, single",
-      "assembly": "pcba",
+      "assembly": "customer",
       "verify": true,
       "note": "as J16"
     },
     "TPS2051C|*": {
       "mfr": "Texas Instruments",
       "mpn": "TPS2051CDBVR",
+      "lcsc": "C129581",
+      "jlc": "extended",
       "desc": "0.5 A USB power switch, enable high, fault output, SOT-23-5",
-      "assembly": "pcba",
-      "note": "Data sheet TI SLVSAU6: 1 OUT, 2 GND, 3 FLT, 4 EN, 5 IN; EN high at 2 V. Diodes AP2151W has the same pins and ratings (from memory)"
+      "note": "Data sheet TI SLVSAU6: 1 OUT, 2 GND, 3 FLT, 4 EN, 5 IN; EN high at 2 V. Diodes AP2151W has the same pins and ratings (from memory)",
+      "assembly": "pcba"
     },
     "USBLC6-2SC6|*": {
       "mfr": "STMicroelectronics",
       "mpn": "USBLC6-2SC6",
+      "lcsc": "C7519",
+      "jlc": "extended",
       "desc": "ESD protection for a USB pair and its VBUS, SOT-23-6",
-      "assembly": "pcba",
-      "note": "May be left off: nothing depends on it"
+      "note": "May be left off: nothing depends on it",
+      "assembly": "pcba"
     },
     "100nF|Capacitor_SMD:C_0402_1005Metric": {
       "mfr": "Samsung",
       "mpn": "CL05B104KO5NNNC",
+      "lcsc": "C1525",
+      "jlc": "basic",
       "desc": "100 nF 16 V X7R 0402",
-      "assembly": "pcba",
-      "verify": true
+      "assembly": "pcba"
     },
     "4.7uF|Capacitor_SMD:C_0402_1005Metric": {
       "mfr": "Samsung",
       "mpn": "CL05A475MP5NRNC",
+      "lcsc": "C23733",
+      "jlc": "basic",
       "desc": "4.7 uF 10 V X5R 0402 (RP2354B core regulator: in, out, analog supply)",
-      "assembly": "pcba",
-      "verify": true
+      "assembly": "pcba"
     },
     "15pF|Capacitor_SMD:C_0402_1005Metric": {
-      "mfr": "Samsung",
-      "mpn": "CL05C150JB5NNNC",
+      "mfr": "FH (Fenghua)",
+      "mpn": "0402CG150J500NT",
+      "lcsc": "C1548",
+      "jlc": "basic",
       "desc": "15 pF 50 V C0G 0402",
-      "assembly": "pcba",
-      "verify": true
+      "assembly": "pcba"
     },
     "33|Resistor_SMD:R_0402_1005Metric": {
-      "mfr": "Yageo",
-      "mpn": "RC0402FR-0733RL",
+      "mfr": "UNI-ROYAL",
+      "mpn": "0402WGF330JTCE",
+      "lcsc": "C25105",
+      "jlc": "basic",
       "desc": "33 ohm 1% 0402",
-      "assembly": "pcba",
-      "verify": true
+      "assembly": "pcba"
     },
     "27|Resistor_SMD:R_0402_1005Metric": {
-      "mfr": "Yageo",
-      "mpn": "RC0402FR-0727RL",
+      "mfr": "UNI-ROYAL",
+      "mpn": "0402WGF270JTCE",
+      "lcsc": "C25100",
+      "jlc": "extended",
       "desc": "27 ohm 1% 0402",
-      "assembly": "pcba",
-      "verify": true
+      "assembly": "pcba"
     },
     "1k|Resistor_SMD:R_0402_1005Metric": {
-      "mfr": "Yageo",
-      "mpn": "RC0402FR-071KL",
+      "mfr": "UNI-ROYAL",
+      "mpn": "0402WGF1001TCE",
+      "lcsc": "C11702",
+      "jlc": "basic",
       "desc": "1 k 1% 0402",
-      "assembly": "pcba",
-      "verify": true
+      "assembly": "pcba"
     },
     "27|Resistor_SMD:R_0603_1608Metric": {
-      "mfr": "Yageo",
-      "mpn": "RC0603FR-0727RL",
+      "mfr": "UNI-ROYAL",
+      "mpn": "0603WAF270JT5E",
+      "lcsc": "C25190",
+      "jlc": "preferred",
       "desc": "27 ohm 1% 0603",
-      "assembly": "pcba",
-      "verify": true
+      "assembly": "pcba"
     },
     "15k|Resistor_SMD:R_0603_1608Metric": {
-      "mfr": "Yageo",
-      "mpn": "RC0603FR-0715KL",
+      "mfr": "UNI-ROYAL",
+      "mpn": "0603WAF1502T5E",
+      "lcsc": "C22809",
+      "jlc": "basic",
       "desc": "15 k 1% 0603 (USB host pull-downs)",
-      "assembly": "pcba",
-      "verify": true
+      "assembly": "pcba"
     }
   },
   "by_ref": {
@@ -632,7 +713,8 @@
         "mpn": "A 32-LC-TT",
         "desc": "DIP-32 socket, 15.24 mm rows, stamped dual-wipe tin contacts",
         "note": "RS 674-2463; A 32-LC-TR is the same socket at DigiKey"
-      }
+      },
+      "socket_supply": "customer"
     },
     "U3": {
       "mfr": "Alliance Memory",
@@ -645,7 +727,8 @@
         "mpn": "A 32-LC-TT",
         "desc": "DIP-32 socket, 15.24 mm rows, stamped dual-wipe tin contacts",
         "note": "RS 674-2463; A 32-LC-TR is the same socket at DigiKey"
-      }
+      },
+      "socket_supply": "customer"
     },
     "U4": {
       "mfr": "Microchip",
@@ -658,7 +741,8 @@
         "mpn": "A 32-LC-TT",
         "desc": "DIP-32 socket, 15.24 mm rows, stamped dual-wipe tin contacts",
         "note": "RS 674-2463; A 32-LC-TR is the same socket at DigiKey"
-      }
+      },
+      "socket_supply": "customer"
     },
     "U5": {
       "mfr": "Microchip",
@@ -671,7 +755,8 @@
         "mpn": "A 32-LC-TT",
         "desc": "DIP-32 socket, 15.24 mm rows, stamped dual-wipe tin contacts",
         "note": "RS 674-2463; A 32-LC-TR is the same socket at DigiKey"
-      }
+      },
+      "socket_supply": "customer"
     },
     "U6": {
       "mfr": "Microchip",
@@ -684,7 +769,8 @@
         "mpn": "A-CCS-084-Z-T",
         "desc": "PLCC-84 through-hole socket, 1.27 mm pitch; any THT PLCC-84 socket with the JEDEC pin pattern is acceptable",
         "note": "DigiKey 5023770 / AE11110-ND, RS 674-2555. Replaces the Preci-dip PCBWay could not source (2026-10)"
-      }
+      },
+      "socket_supply": "customer"
     },
     "U7": {
       "mfr": "Microchip",
@@ -697,19 +783,22 @@
         "mpn": "A-CCS-084-Z-T",
         "desc": "PLCC-84 through-hole socket, 1.27 mm pitch; any THT PLCC-84 socket with the JEDEC pin pattern is acceptable",
         "note": "DigiKey 5023770 / AE11110-ND, RS 674-2555. Replaces the Preci-dip PCBWay could not source (2026-10)"
-      }
+      },
+      "socket_supply": "customer"
     },
     "U8": {
       "mfr": "Texas Instruments",
       "mpn": "SN74AHCT245DW",
       "desc": "octal bus transceiver SOIC-20 wide",
-      "assembly": "pcba"
+      "assembly": "customer",
+      "note": "SOIC-20 wide, soldered by hand: no LCSC listing of the AHCT245 in this package was found on 2026-12-05 (LCSC has it in SSOP and TSSOP)"
     },
     "U9": {
       "mfr": "Texas Instruments",
       "mpn": "SN74AHCT245DW",
       "desc": "octal bus transceiver SOIC-20 wide",
-      "assembly": "pcba"
+      "assembly": "customer",
+      "note": "SOIC-20 wide, soldered by hand: no LCSC listing of the AHCT245 in this package was found on 2026-12-05 (LCSC has it in SSOP and TSSOP)"
     },
     "U10": {
       "mfr": "Motorola",
@@ -722,7 +811,8 @@
         "mpn": "A 40-LC-TT",
         "desc": "DIP-40 socket, 15.24 mm rows, stamped dual-wipe tin contacts",
         "note": "Same family as the DIP-32 sockets; A 40-LC-TR at DigiKey. Replaces the Mill-Max PCBWay quoted at $22"
-      }
+      },
+      "socket_supply": "customer"
     },
     "TP1": {
       "mfr": "",

@@ -30,12 +30,10 @@ section 1 (J5's pads) are not fixed here (J3, the PS/2 socket, is gone). The par
 revision 2 are marked `verify` in `parts.json` unless they were read from the maker's data
 sheet: none has been checked against a distributor's stock. Revision 2 is meant to be
 assembled by JLCPCB with parts from LCSC (Brad, 2026-12-05: "I'm going to try to PCBA with
-JLCPCB, so I suppose we'll source parts through LCSC"), and 64 of the 83 kinds of
-assembled part have no LCSC number yet, rev C3's among them, since that board went to
-PCBWay by maker's part number. Four of the new ones have theirs (the RP2354B, its
-inductor, U12 and the USB-C socket). Finding the rest, and choosing other parts where
-LCSC does not hold ours, is a piece of work to do before the layout, because a different
-connector is a different footprint.
+JLCPCB, so I suppose we'll source parts through LCSC"). Who fits what was agreed the same
+day and is in "Assembly package" below: JLCPCB mounts the surface-mount parts, and
+everything through-hole and the two SOIC-20 are soldered by hand. Of the 62 kinds JLCPCB
+mounts, 59 have an LCSC number; the green and red lights and the 4 x 270 ohm array do not.
 
 ```
 make sch-board # schematic (10 sheets), ERC, netlist check, PDF: all that is revision 2 so far
@@ -305,10 +303,42 @@ number, a description, and an `assembly` class:
 
 | class | meaning |
 |---|---|
-| `pcba` | the assembler buys and mounts it (passives, LDO, AD724, supervisor, 74AHCT245, connectors, switches, crystals ...) |
-| `socket` | the assembler mounts the **socket** (`socket.mfr/mpn`); the chip is a separate line, supplied by `chip_supply` = `customer` (68000, 68681, SRAM, CPLDs) or `pcba` (the SST39SF040 flash, inserted blank) |
-| `customer` | we supply and fit it ourselves; not in the assembly files |
+| `pcba` | the assembler buys and mounts it: on revision 2, every surface-mount part but the two 74AHCT245 |
+| `socket` | a socketed chip. The socket (`socket.mfr/mpn`) is mounted by the assembler, or by us when `socket_supply` is `customer`, as all of revision 2's are; the chip is a separate line, supplied by `chip_supply` |
+| `customer` | we supply and fit it ourselves; not in the assembly files. On revision 2: every through-hole part and the two 74AHCT245 in SOIC-20 |
 | `dnp` | not fitted (the crystal trim capacitor, mounting holes, test pads) |
+
+**Who fits what on revision 2** (agreed 2026-12-05). The aim is two boards with their
+surface-mount parts on for $200, against about $480 that the same from PCBWay came to with
+shipping and tariffs. Brad: parts the size of rev C3's lights and smaller are not for
+hand soldering ("I don't think I want to hand-solder items sized like the LEDs on the
+Griffin Jr rev 1"), a chip with legs like the AD724 is fine, and so is everything
+through-hole, "including PLCC-84 and DIP and jacks". So JLCPCB mounts 195 parts a board,
+and what is left for the iron is the two SOIC-20 transceivers U8 and U9, for which no LCSC
+listing in that package was found, and the through-hole parts: the eight sockets, the
+connectors and jacks, the headers, the buttons, the electrolytic capacitors, the crystal
+and the oscillator.
+
+JLCPCB charges a fee for each kind of part in an order that is not in its "basic" library,
+whatever the number of that kind, so each mounted entry has its class in `jlc`: `basic`
+(no fee), `preferred` (an extended part with no fee on Economic assembly) or `extended`.
+The basic and preferred classes come from a public copy of JLCPCB's list
+(`cdfer.github.io/jlcpcb-parts-database`, rows dated up to 2026-11-20), and the maker and
+part number of those entries are the list's, so a resistor that was a Yageo for PCBWay is
+now the UNI-ROYAL one JLCPCB keeps loaded. The count on 2026-12-05: 31 basic kinds (144
+parts a board), 5 preferred (9) and 26 extended (42). Every resistor value of the video
+and audio networks is basic or preferred. The extended kinds are the RP2354B, its inductor
+and crystal, the 74LVC541A, the regulator, supervisor, comparator and power switches, the
+two kinds of protection part, the HDMI, USB-C and microSD sockets, both fuses, both
+resistor arrays, the BAT54W and MMDT3904, the three C0G capacitors of the audio input, the
+27 ohm 0402 and both colors of light. JLCPCB's pages gave about $3 for each extended kind
+and one outside page says about $1.50 since 2025-12-19; no order has been quoted.
+The RP2354B's page at JLCPCB gives its assembly type as "Economic and Standard", and
+Economic assembly takes parts on one side only and IC pins down to 0.4 mm, which is this
+board's finest. Open, each a saving of one fee: basic lights (KENTO KT-0805G is a brighter
+and bluer green at 2.6 to 3.1 V, so the 1 k in series would want to be about 10 k), the
+two 27 ohm 0402 as 0603, JLCPCB's preferred MMDT3904, and X7R for the two filter
+capacitors of the audio input (the ramp's capacitor stays C0G).
 
 `board.py` attaches these as symbol fields (`Manufacturer`, `MPN`, `LCSC`, `Assembly`,
 `Desc`, `Socket_*`, `Chip_Supply`), so they reach the schematic, the XML netlist and KiCad's

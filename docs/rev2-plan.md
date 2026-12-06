@@ -313,7 +313,9 @@ does.
 
 * **Cost: under $100 for the boards**, counting the parts already in hand as free. The rev
   C3 order was $310.73 for two assembled boards (PCBs $103.27, parts $123.28, assembly
-  $88.00; `kicad/ORDER.md`), so this needs real cuts. See "Cost" below.
+  $88.00; `kicad/ORDER.md`), so this needs real cuts. See "Cost" below. Restated by Brad
+  on 2026-12-05: that order came to about $480 with shipping and tariffs, and the aim is
+  two boards with their surface-mount parts on for $200.
 * **Fabricator: probably JLCPCB.** `kicad/fab_export.py` already writes a JLCPCB BOM and
   placement file (`kicad/release/fab/other-m68k-jlcpcb-*.csv`); they have not been used for
   an order.
@@ -1559,14 +1561,18 @@ here is a quote. The levers, largest first as far as I can judge:
   through-hole parts. Fitting only the surface-mount passives and small ICs, and soldering
   sockets, headers, jacks and electrolytics by hand, removes most of the assembly charge and
   the dear connector lines (three connectors were quoted at about $9 each against $2 to $4
-  at a distributor).
+  at a distributor). Decided 2026-12-05: JLCPCB mounts the surface-mount parts and
+  everything through-hole is soldered by hand, with the two SOIC-20; `kicad/README.md`
+  ("Assembly package") has the line and its reasons.
 * **Board size and layers.** 180 x 125 mm on four layers. Fabricators price small boards
   much lower, and the usual step is at 100 x 100 mm, which this board cannot reach with DIP
   sockets and a DIP-64. Two layers would be cheaper but give up the ground and power planes
   under a 24 MHz bus; not recommended without a reason.
 * **Parts the assembler stocks.** At JLCPCB, parts from its basic list avoid a per-part
   loading fee. Choosing the new parts and re-choosing the
-  existing small ones from that list is worth a pass.
+  existing small ones from that list is worth a pass. Done 2026-12-05 for the resistors,
+  capacitors and diodes: `kicad/parts.json` has each part's class, and 26 kinds are left
+  that carry the fee.
 * **Quantity.** The minimum order is usually five bare boards, with assembly on two or
   more. One assembled board and four bare ones may not be the cheapest combination.
 * **Parts in hand.** To be listed: which of the socketed chips, crystals, connectors and
