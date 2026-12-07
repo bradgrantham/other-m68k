@@ -1571,8 +1571,9 @@ here is a quote. The levers, largest first as far as I can judge:
 * **Parts the assembler stocks.** At JLCPCB, parts from its basic list avoid a per-part
   loading fee. Choosing the new parts and re-choosing the
   existing small ones from that list is worth a pass. Done 2026-12-05 for the resistors,
-  capacitors and diodes: `kicad/parts.json` has each part's class, and 26 kinds are left
-  that carry the fee.
+  capacitors and diodes: `kicad/parts.json` has each part's class. 26 kinds were left that
+  carry the fee, and 20 since 2026-12-06 (basic lights, one size of 27 ohm resistor,
+  JLCPCB's preferred MMDT3904, X7R for the audio input's two filter capacitors).
 * **Quantity.** The minimum order is usually five bare boards, with assembly on two or
   more. One assembled board and four bare ones may not be the cheapest combination.
 * **Parts in hand.** To be listed: which of the socketed chips, crystals, connectors and

@@ -348,9 +348,11 @@ def build():
     b.net("NMIBTN", u7.pin(p2["NMIBTN"]), sw2.pin(2), r.pin(1), c.pin(1))
     b.power("GND", r.pin(2), c.pin(2))
     b.power("VCC", sw2.pin(1))
-    # LEDs
+    # LEDs.  10 k in series (2026-12-06): the light is JLCPCB's basic green, a KENTO KT-0805G,
+    # which its data sheet gives as 175 to 430 mcd at 5 mA and 2.6 to 3.1 V; rev C3's Lite-On
+    # had 1 k.  The pin's high level is about 3.9 V (spec video.dac.voh_v), so about 0.15 mA.
     for name, dref in (("LED0", "D3"), ("LED1", "D4")):
-        r = R("1k", "cpld2", near="U7")
+        r = R("10k", "cpld2", near="U7")
         d = b.part(dref, "Device", "LED", LED0805, "LED green", sheet="cpld2", PcbNear="SW2")   # front edge, placement.json
         b.net(name, u7.pin(p2[name]), r.pin(1))
         b.net(f"{name}_A", r.pin(2), d.pin("A"))
@@ -397,8 +399,10 @@ def build():
     #   Layout (spec audio_in.layout_desc): the passives carry PcbNear = U15 and U15 PcbNear = U7.
     ai = sp["audio_in"]
     c_ser = C("%guF" % ai["series_c_uf"], "audio", near="J14")
-    r_f1, c_f1 = R(ohms(ai["filter_r1_ohm"]), "audio", near="U15"), C(farads_nf(ai["filter_c1_nf"]) + " C0G", "audio", near="U15")
-    r_f2, c_f2 = R(ohms(ai["filter_r2_ohm"]), "audio", near="U15"), C(farads_nf(ai["filter_c2_nf"]) + " C0G", "audio", near="U15")
+    # the filter's two capacitors are X7R (2026-12-06: parts JLCPCB keeps loaded); the ramp's is
+    # C0G, being the capacitor the conversion times
+    r_f1, c_f1 = R(ohms(ai["filter_r1_ohm"]), "audio", near="U15"), C(farads_nf(ai["filter_c1_nf"]), "audio", near="U15")
+    r_f2, c_f2 = R(ohms(ai["filter_r2_ohm"]), "audio", near="U15"), C(farads_nf(ai["filter_c2_nf"]), "audio", near="U15")
     r_bup, r_bdn = R(ohms(ai["bias_up_ohm"]), "audio", near="U15"), R(ohms(ai["bias_down_ohm"]), "audio", near="U15")
     r_ramp, c_ramp = R(ohms(ai["ramp_r_ohm"]), "audio", near="U15"), C(farads_nf(ai["ramp_c_nf"]) + " C0G", "audio", near="U15")
     r_ser = R(ohms(ai["ramp_series_ohm"]), "audio", near="U15")
@@ -616,8 +620,9 @@ def build():
     b.net("RP_BOOTSEL", r_boot.pin(2), sw3.pin(1))
     b.power("GND", sw3.pin(2))
     u16.nc("QSPI_SD0", "QSPI_SD1", "QSPI_SD2", "QSPI_SD3", "QSPI_SCLK")
-    # -- its own USB port: the USB-C socket's data pair (both rows joined), 27 ohms each
-    r_dp, r_dm = R("27", "rp", near="U16", fp=R0402), R("27", "rp", near="U16", fp=R0402)
+    # -- its own USB port: the USB-C socket's data pair (both rows joined), 27 ohms each (0603,
+    # the same part as the USB-A sockets' four)
+    r_dp, r_dm = R("27", "rp", near="U16"), R("27", "rp", near="U16")
     b.net("USBC_DP", j1.pin("A6"), j1.pin("B6"), r_dp.pin(1))
     b.net("USBC_DM", j1.pin("A7"), j1.pin("B7"), r_dm.pin(1))
     b.net("RP_USB_DP", r_dp.pin(2), u16.pin("USB_DP"))
@@ -632,8 +637,8 @@ def build():
     b.net("RP_UART_TX", gp["UART_TX"], j18.pin(5))
     b.net("RP_UART_RX", gp["UART_RX"], j18.pin(6))
     b.power("GND", j18.pin(2))
-    # -- its light
-    r_led = R("1k", "rp", near="U16")
+    # -- its light: the same green as D3 and D4, from a 3.3 V pin, so about 0.1 mA
+    r_led = R("10k", "rp", near="U16")
     d9 = b.part("D9", "Device", "LED", LED0805, "LED green", sheet="rp", PcbNear="U16")
     b.net("RP_LED", gp["LED"], r_led.pin(1))
     b.net("RP_LED_A", r_led.pin(2), d9.pin("A"))

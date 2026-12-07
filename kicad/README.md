@@ -32,8 +32,8 @@ sheet: none has been checked against a distributor's stock. Revision 2 is meant 
 assembled by JLCPCB with parts from LCSC (Brad, 2026-12-05: "I'm going to try to PCBA with
 JLCPCB, so I suppose we'll source parts through LCSC"). Who fits what was agreed the same
 day and is in "Assembly package" below: JLCPCB mounts the surface-mount parts, and
-everything through-hole and the two SOIC-20 are soldered by hand. Of the 62 kinds JLCPCB
-mounts, 59 have an LCSC number; the green and red lights and the 4 x 270 ohm array do not.
+everything through-hole and the two SOIC-20 are soldered by hand. Of the 61 kinds JLCPCB
+mounts, 60 have an LCSC number; the 4 x 270 ohm array does not.
 
 ```
 make sch-board # schematic (10 sheets), ERC, netlist check, PDF: all that is revision 2 so far
@@ -134,8 +134,14 @@ polarity is in `spec/board.json`. Rails: `VCC` (+5 V), `GND`, `+3V3` (SD card on
   Three test pads, TP5 to TP7, are on the comparator's two inputs and its output. For the
   layout (the spec's `audio_in.layout_desc`): the passive parts are anchored to U15 and
   U15 to CPLD2 (U7); the 100 nF, the ramp's capacitor and the 680 pF go at U15's pins and
-  the output's track stays away from the inputs. The filter's two capacitors and the ramp's
-  are C0G, the ramp's because the conversion times it. Nothing protects the input beyond
+  the output's track stays away from the inputs. The ramp's capacitor is C0G and 5 %,
+  because the conversion times it. The filter's two were C0G as well and are X7R, 10 %,
+  since 2026-12-06, which are parts JLCPCB keeps loaded: they only set the filter's two
+  corners, which move by the tolerance and a little more with temperature, and the 1.4 V
+  of a line-level signal is a small part of their 50 V rating, so their change of value
+  with voltage should add less distortion than one step in 256 is (reckoned from what such
+  capacitors usually do, not from these parts' curves, and not measured).
+  Nothing protects the input beyond
   the 26.7 k in series with the comparator's pin.
 * **The link from the RP2354B** (revision 2, 2026-12-05; spec `link`): `LINK_CLK` (CPLD2
   pin 37) and `LINK_DAT` (pin 80), each with a 4.7 k pull-up to +3V3 beside U7. CPLD2 only
@@ -325,20 +331,40 @@ whatever the number of that kind, so each mounted entry has its class in `jlc`: 
 The basic and preferred classes come from a public copy of JLCPCB's list
 (`cdfer.github.io/jlcpcb-parts-database`, rows dated up to 2026-11-20), and the maker and
 part number of those entries are the list's, so a resistor that was a Yageo for PCBWay is
-now the UNI-ROYAL one JLCPCB keeps loaded. The count on 2026-12-05: 31 basic kinds (144
-parts a board), 5 preferred (9) and 26 extended (42). Every resistor value of the video
+now the UNI-ROYAL one JLCPCB keeps loaded. The count on 2026-12-06: 34 basic kinds (149
+parts a board), 7 preferred (13) and 20 extended (33). Every resistor value of the video
 and audio networks is basic or preferred. The extended kinds are the RP2354B, its inductor
 and crystal, the 74LVC541A, the regulator, supervisor, comparator and power switches, the
 two kinds of protection part, the HDMI, USB-C and microSD sockets, both fuses, both
-resistor arrays, the BAT54W and MMDT3904, the three C0G capacitors of the audio input, the
-27 ohm 0402 and both colors of light. JLCPCB's pages gave about $3 for each extended kind
+resistor arrays, the BAT54W and the C0G capacitor of the audio input's ramp. JLCPCB's
+pages gave about $3 for each extended kind
 and one outside page says about $1.50 since 2025-12-19; no order has been quoted.
 The RP2354B's page at JLCPCB gives its assembly type as "Economic and Standard", and
 Economic assembly takes parts on one side only and IC pins down to 0.4 mm, which is this
-board's finest. Open, each a saving of one fee: basic lights (KENTO KT-0805G is a brighter
-and bluer green at 2.6 to 3.1 V, so the 1 k in series would want to be about 10 k), the
-two 27 ohm 0402 as 0603, JLCPCB's preferred MMDT3904, and X7R for the two filter
-capacitors of the audio input (the ramp's capacitor stays C0G).
+board's finest.
+
+Four changes on 2026-12-06 took six kinds off the extended list (Brad: "Please make all 4
+of those changes and check the MMDT3904 if possible"):
+
+* **The lights** are JLCPCB's basic ones: green a KENTO KT-0805G (D3, D4, D9), red a
+  NationStar NCD0805R1 (D5). The green is not rev C3's: its data sheet gives 175 to 430 mcd
+  at 5 mA, 513 to 528 nm and 2.6 to 3.1 V, where the Lite-On was a yellow-green of some
+  35 mcd at 20 mA and 2.1 V (that figure from memory). So its series resistor is 10 k in
+  place of 1 k, which from CPLD2's 3.9 V and from the RP2354B's 3.3 V is 0.1 to 0.15 mA and,
+  reckoned in proportion from the 5 mA figures, 4 to 14 mcd, against about 3 for rev C3's.
+  To be looked at on the first board: 22 k would bring it down to about rev C3's, and a
+  change of value needs no new routing. The red is 50 to 230 mcd at 20 mA, typically 115,
+  about twice the Lite-On's, and keeps its 1 k.
+* **The two 27 ohm resistors of the RP2354B's own USB port** are 0603 like the four at the
+  USB-A sockets, one kind in place of two.
+* **Q1** is JLCPCB's preferred MMDT3904, from Zhuhai Hongjiacheng. Its data sheet (rev 2.0,
+  read 2026-12-06) has the pins the symbol has (1 E1, 2 B1, 3 C2, 4 E2, 5 B2, 6 C1), the
+  same marking K6N, 40 V, 200 mA, a gain of 100 to 300 at 10 mA and 0.3 V at most saturated
+  at 50 mA. Q1 shorts two 15 nF capacitors with at most 5 mA through each half and 0.7 mA
+  into each base, which asks little of any 3904.
+* **The audio input's two filter capacitors** are X7R ("Audio input" above).
+
+Still open, for one fee: a preferred BAT54 of another shape in place of the BAT54W.
 
 `board.py` attaches these as symbol fields (`Manufacturer`, `MPN`, `LCSC`, `Assembly`,
 `Desc`, `Socket_*`, `Chip_Supply`), so they reach the schematic, the XML netlist and KiCad's

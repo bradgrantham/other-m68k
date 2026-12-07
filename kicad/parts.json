@@ -165,17 +165,21 @@
       "assembly": "pcba"
     },
     "LED green|LED_SMD:LED_0805_2012Metric": {
-      "mfr": "Lite-On",
-      "mpn": "LTST-C171GKT",
-      "jlc": "extended",
-      "desc": "green LED 0805, 2.1 V",
+      "mfr": "Hubei KENTO",
+      "mpn": "KT-0805G",
+      "lcsc": "C2297",
+      "jlc": "basic",
+      "desc": "green LED 0805 (emerald, 513 to 528 nm), 175 to 430 mcd and 2.6 to 3.1 V at 5 mA",
+      "note": "rev C3 had a Lite-On LTST-C171GKT (yellow-green, 2.1 V) with 1 k; this one is far brighter for its current, so its series resistor is 10 k",
       "assembly": "pcba"
     },
     "LED red (power)|LED_SMD:LED_0805_2012Metric": {
-      "mfr": "Lite-On",
-      "mpn": "LTST-C171KRKT",
-      "jlc": "extended",
-      "desc": "red LED 0805, 2.0 V",
+      "mfr": "Foshan NationStar",
+      "mpn": "NCD0805R1",
+      "lcsc": "C84256",
+      "jlc": "basic",
+      "desc": "red LED 0805 (615 to 630 nm), 50 to 230 mcd and 1.5 to 2.6 V at 20 mA",
+      "note": "rev C3 had a Lite-On LTST-C171KRKT",
       "assembly": "pcba"
     },
     "FTDI (GND CTS VCC TXD RXD RTS)|*": {
@@ -300,11 +304,12 @@
       "assembly": "pcba"
     },
     "MMDT3904|*": {
-      "mfr": "Diodes Incorporated",
-      "mpn": "MMDT3904-7-F",
-      "lcsc": "C8706",
-      "jlc": "extended",
+      "mfr": "hongjiacheng",
+      "mpn": "MMDT3904",
+      "lcsc": "C41375125",
+      "jlc": "preferred",
       "desc": "dual NPN, SOT-363",
+      "note": "data sheet (Zhuhai Hongjiacheng, rev 2.0) read 2026-12-06: pins 1 E1, 2 B1, 3 C2, 4 E2, 5 B2, 6 C1 as the symbol has them; 40 V, 200 mA, gain 100 to 300 at 10 mA, 0.3 V saturated at 50 mA. Diodes Incorporated MMDT3904-7-F (LCSC C8706, an extended part) is the part rev C3 had",
       "assembly": "pcba"
     },
     "BAT54W|*": {
@@ -438,20 +443,20 @@
       "desc": "110 k 1% 0603 (audio input bias)",
       "assembly": "pcba"
     },
-    "3.3nF C0G|Capacitor_SMD:C_0603_1608Metric": {
-      "mfr": "Murata",
-      "mpn": "GRM1885C1H332JA01D",
-      "lcsc": "C77036",
-      "jlc": "extended",
-      "desc": "3.3 nF 50 V C0G 5% 0603 (audio input filter); any 0603 C0G 3.3 nF 5% is acceptable",
+    "3.3nF|Capacitor_SMD:C_0603_1608Metric": {
+      "mfr": "Samsung",
+      "mpn": "CL10B332KB8NNNC",
+      "lcsc": "C1613",
+      "jlc": "basic",
+      "desc": "3.3 nF 50 V X7R 10% 0603 (audio input filter)",
       "assembly": "pcba"
     },
-    "680pF C0G|Capacitor_SMD:C_0603_1608Metric": {
-      "mfr": "Samsung",
-      "mpn": "CL10C681JB8NNNC",
-      "lcsc": "C30816",
-      "jlc": "extended",
-      "desc": "680 pF 50 V C0G 5% 0603 (audio input filter); any 0603 C0G 680 pF 5% is acceptable",
+    "680pF|Capacitor_SMD:C_0603_1608Metric": {
+      "mfr": "FH (Fenghua)",
+      "mpn": "0603B681K500NT",
+      "lcsc": "C1630",
+      "jlc": "preferred",
+      "desc": "680 pF 50 V X7R 10% 0603 (audio input filter)",
       "assembly": "pcba"
     },
     "1nF C0G|Capacitor_SMD:C_0603_1608Metric": {
@@ -652,14 +657,6 @@
       "lcsc": "C25105",
       "jlc": "basic",
       "desc": "33 ohm 1% 0402",
-      "assembly": "pcba"
-    },
-    "27|Resistor_SMD:R_0402_1005Metric": {
-      "mfr": "UNI-ROYAL",
-      "mpn": "0402WGF270JTCE",
-      "lcsc": "C25100",
-      "jlc": "extended",
-      "desc": "27 ohm 1% 0402",
       "assembly": "pcba"
     },
     "1k|Resistor_SMD:R_0402_1005Metric": {
