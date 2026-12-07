@@ -364,7 +364,27 @@ of those changes and check the MMDT3904 if possible"):
   into each base, which asks little of any 3904.
 * **The audio input's two filter capacitors** are X7R ("Audio input" above).
 
-Still open, for one fee: a preferred BAT54 of another shape in place of the BAT54W.
+Looked up on 2026-12-07: JLCPCB's own pages list the AP2331SA-7 (C500764), the 24 V 200 mA
+fuse (C207035), the USB-C socket (C3020560, marked "Assembly Difficulty High"), the HDMI
+socket (C428493) and the 4 x 100 array (C25506), each an extended part for Economic and
+Standard assembly; stock was not read and is for the day of the order. No 4 x 270 ohm
+array was found at LCSC or JLCPCB under either maker's number.
+
+Proposed and not decided, each taking one kind off the extended list (20 would become 16):
+
+* **Eight single 270 ohm 0603** (C22966, basic) in place of the two 4 x 270 arrays, which
+  also ends the search for the array. A change of footprint, so before the layout.
+* **BAT54CW** from Hongjiacheng (C22392482, preferred) for D6 and D7 on the BAT54W's
+  footprint: its data sheet has anodes on pins 1 and 2 and the cathode on pin 3, so with
+  pin 2's pad left unconnected, as the symbol has it, it is the BAT54W; the forward voltage
+  table is the same (0.32 V at most at 1 mA).
+* **SRV05-4** from ProTek (C85364, preferred) for the two USBLC6-2SC6 on the same
+  footprint and nets: pins 1, 3, 4 and 6 are four lines, 2 ground and 5 the supply, so each
+  USB wire has two of its channels where the USBLC6 has one line on two pins, about 7 pF a
+  wire in place of 3.5.
+* **4 x 470 ohm arrays** (C25510, preferred) for the six 4 x 100 at the analyzer header J9,
+  which slows the edges the analyzer sees by some 10 ns; it belongs with the question of
+  that header.
 
 `board.py` attaches these as symbol fields (`Manufacturer`, `MPN`, `LCSC`, `Assembly`,
 `Desc`, `Socket_*`, `Chip_Supply`), so they reach the schematic, the XML netlist and KiCad's

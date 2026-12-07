@@ -336,7 +336,7 @@
       "lcsc": "C207035",
       "jlc": "extended",
       "desc": "PTC resettable fuse 0.2 A hold / 0.42 A trip, 24 V, 1206",
-      "note": "DigiKey/Element14. JLCPCB's page was found only for the 30 V 1206L020/30YR (C3761078), which has the same hold and trip currents",
+      "note": "DigiKey/Element14. JLCPCB lists it as an extended part for Economic and Standard assembly (jlcpcb.com/partdetail/C207035, read 2026-12-07); the 30 V 1206L020/30YR (C3761078) has the same hold and trip currents",
       "assembly": "pcba"
     },
     "24k|Resistor_SMD:R_0603_1608Metric": {
@@ -563,7 +563,7 @@
       "lcsc": "C428493",
       "jlc": "extended",
       "desc": "HDMI type A receptacle, right angle, surface mount with through-hole shell legs",
-      "note": "the footprint is KiCad's for this drawing; -001RLF is the reel, -001TLF the tray. LCSC number from JLCPCB's list of HDMI sockets, not from a page of its own (C427307 is the -111RLF)",
+      "note": "the footprint is KiCad's for this drawing; -001RLF is the reel, -001TLF the tray. JLCPCB's page for C428493 names this part, extended, Economic and Standard assembly (read 2026-12-07); C427307 is the -111RLF",
       "assembly": "pcba"
     },
     "4x270|Resistor_SMD:R_Array_Convex_4x0603": {
@@ -572,7 +572,7 @@
       "jlc": "extended",
       "desc": "4 x 270 ohm resistor array, 4x0603 convex (1206 size)",
       "verify": true,
-      "note": "270 ohms in each HDMI wire: the usual figure for an RP2350's HSTX pins; the bench test ran on 220. no LCSC listing found for this Yageo number on 2026-12-05; UNI-ROYAL 4D03WGJ0271T5E would be the same array, its number not found either",
+      "note": "270 ohms in each HDMI wire: the usual figure for an RP2350's HSTX pins; the bench test ran on 220. no listing at LCSC or JLCPCB was found for this Yageo number or for UNI-ROYAL's 4D03WGJ0271T5E (searched 2026-12-05 and 2026-12-07); eight single 270 ohm 0603 (C22966, a basic part) would do the same work",
       "assembly": "pcba"
     },
     "TPD4E05U06|*": {
@@ -590,7 +590,7 @@
       "lcsc": "C500764",
       "jlc": "extended",
       "desc": "0.2 A current-limited switch with reverse blocking, SOT-23 (5 V to the HDMI socket)",
-      "note": "Data sheet Diodes AP2331: 1 GND, 2 OUT, 3 IN; limit 0.4 A typical; input 2.7 to 5.2 V. Drawn with the MCP1700 symbol, which has the same pins. LCSC lists it; JLCPCB's own page for it was not found",
+      "note": "Data sheet Diodes AP2331: 1 GND, 2 OUT, 3 IN; limit 0.4 A typical; input 2.7 to 5.2 V. Drawn with the MCP1700 symbol, which has the same pins. JLCPCB lists it as an extended part for Economic and Standard assembly (jlcpcb.com/partdetail/C500764, read 2026-12-07)",
       "assembly": "pcba"
     },
     "USB-A A|*": {
