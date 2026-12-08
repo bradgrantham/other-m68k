@@ -95,6 +95,12 @@
       "desc": "not fitted (crystal trim)",
       "assembly": "dnp"
     },
+    "DNP (TCK, 22-100pF)|Capacitor_SMD:C_0603_1608Metric": {
+      "mfr": "",
+      "mpn": "",
+      "desc": "not fitted (pads for a capacitor from JTAG TCK to ground at U7, should the clock's edge ring)",
+      "assembly": "dnp"
+    },
     "220uF|Capacitor_THT:CP_Radial_D6.3mm_P2.50mm": {
       "mfr": "Rubycon",
       "mpn": "16ZLH220MEFC6.3X11",
@@ -210,11 +216,13 @@
       "desc": "3.5 mm stereo jack, right angle",
       "assembly": "customer"
     },
-    "JTAG (ByteBlaster)|*": {
+    "JTAG (FT232H: GND TCK TDI TDO TMS)|*": {
       "mfr": "Sullins",
-      "mpn": "PRPC005DAAN-RC",
-      "desc": "pin header 2x5 2.54 mm",
-      "assembly": "customer"
+      "mpn": "PRPC005SAAN-RC",
+      "desc": "pin header 1x5 2.54 mm, straight",
+      "assembly": "customer",
+      "verify": true,
+      "note": "rev 2 (rev C3: a 2x5 in the ByteBlaster's order, PRPC005DAAN-RC); any five pins of 2.54 mm strip will do; part number from memory"
     },
     "RESET|*": {
       "mfr": "Omron",

@@ -9,8 +9,9 @@ decided on 2026-12-04 with its four buffers, the HDMI socket, two USB-A sockets 
 USB-C socket's data pair (sheets "rp" and "sockets"; the PS/2 sockets are gone).  It makes
 a schematic that passes ERC and the netlist check.  It does not make a board:
 placement.json, the routed board in release/ and the order files are still rev C3's, and the
-connectors that docs/rev2-plan.md leaves open (JTAG J7, the serial headers J2 and J11) are
-drawn as rev C3 had them.  The analyzer sockets J9 and J19 are revision 2's (2026-12-08).
+connectors that docs/rev2-plan.md leaves open (the serial headers J2 and J11) are drawn
+as rev C3 had them.  The analyzer sockets J9 and J19 and the JTAG header J7 are revision
+2's (2026-12-08).
 
 Sources of truth (read these before changing anything here):
   spec/board.json, generated/HARDWARE.md       what the board does; every resistor and
@@ -68,7 +69,7 @@ Decisions taken here that the documents leave open (also listed in kicad/README.
     Crystal: 15 pF on X1 to GND, 0-5 pF on X2 marked DNP (data sheet section 2.2/2.3).
   * ATF1508 dedicated inputs OE1 (84) and OE2/GCLK2 (2): signal inputs where the pin map
     uses them (CPLD1 takes A3 and A14 there, CPLD2 A19 on pin 2), tied to GND where it does not.
-  * JTAG header: 1 TCK, 2 GND, 3 TDO, 4 VCC, 5 TMS, 6 GND, 7 n/c, 8 GND, 9 TDI, 10 GND.
+  * JTAG header (revision 2): 1 GND, 2 TCK, 3 TDI, 4 TDO, 5 TMS, an FT232H's GND and D0..D3.
   * Expansion header (2x8, odd row = signals): 1 +5V, 3 +3V3, 5/7/9/11 no connect (the
     UIO bits went in spec rev 7 to make room in CPLD2 for the 4-bit SD bus), 13 TXDB,
     15 RXDB; every even pin is GND.
@@ -196,8 +197,8 @@ def build():
                  "3.5mm audio in", sheet="audio")
     u15 = b.part("U15", "Comparator", "MCP6561-OT", "Package_TO_SOT_SMD:SOT-23-5", sp["audio_in"]["comparator"], sheet="audio", PcbNear="U7")
     q2 = b.part("Q2", "Transistor_BJT", "BC847", "Package_TO_SOT_SMD:SOT-23", "BC847C", sheet="video", PcbNear="J5")
-    j7 = b.part("J7", "Connector_Generic", "Conn_02x05_Odd_Even", "Connector_PinHeader_2.54mm:PinHeader_2x05_P2.54mm_Vertical",
-                "JTAG (ByteBlaster)", sheet="cpld1")
+    j7 = b.part("J7", "Connector_Generic", "Conn_01x05", "Connector_PinHeader_2.54mm:PinHeader_1x05_P2.54mm_Vertical",
+                "JTAG (FT232H: GND TCK TDI TDO TMS)", sheet="cpld1")
     j11 = b.part("J11", "Connector_Generic", "Conn_01x06", "Connector_PinHeader_2.54mm:PinHeader_1x06_P2.54mm_Horizontal",
                  "FTDI B (GND CTS VCC TXD RXD RTS)", sheet="io")
     j12 = b.part("J12", "Connector", "DE9_Pins_MountingHoles",
@@ -320,15 +321,31 @@ def build():
         decouple(u, ["3", "43", "13", "26", "38", "53", "66", "78"], sheet, bulk="10uF")
         u.nc_unused = True
     # JTAG chain: header -> U6 -> U7 -> header.  TDI 14, TMS 23, TCK 62, TDO 71 on both.
+    # J7 (revision 2) is one row in the order of an FT232H's pins GND, D0 (TCK), D1 (TDI),
+    # D2 (TDO), D3 (TMS), which is how Adafruit's FT232H breakout has them side by side; the
+    # adapter stands in it on a right-angle socket.  What rev C3's bring-up asked for
+    # (kicad/README.md, "from CPLD bring-up"): 100 ohm in series with each of the adapter's
+    # three outputs at the header and with TDO at U7, which drives it; 10 k from TCK to
+    # ground so that the clock is defined with no adapter; and an unfitted capacitor from TCK
+    # to ground at U7, the far end of the clock's run J7 -> U6 -> U7.  The header has no
+    # supply pin: the adapter is powered by its own USB cable.
     r_tms, r_tdi1, r_tdi2 = R("10k", "cpld1", near="U6"), R("10k", "cpld1", near="U6"), R("10k", "cpld2", near="U7")
-    b.net("JTAG_TCK", j7.pin(1), u6.pin("62"), u7.pin("62"))
-    b.net("JTAG_TMS", j7.pin(5), u6.pin("23"), u7.pin("23"), r_tms.pin(2))
-    b.net("JTAG_TDI", j7.pin(9), u6.pin("14"), r_tdi1.pin(2))
+    r_tck = R("10k", "cpld1", near="J7")
+    r_s_out = {}
+    c_tck = C("DNP (TCK, 22-100pF)", "cpld2", near="U7", dnp=True)
+    for sig, jpin in (("TCK", 2), ("TDI", 3), ("TMS", 5)):
+        r_s = R("100", "cpld1", near="J7")
+        b.net(f"J7_{sig}", j7.pin(jpin), r_s.pin(1))
+        r_s_out[sig] = r_s.pin(2)
+    r_tdo = R("100", "cpld2", near="U7")
+    b.net("J7_TDO", j7.pin(4), r_tdo.pin(1))
+    b.net("JTAG_TCK", r_s_out["TCK"], u6.pin("62"), u7.pin("62"), r_tck.pin(1), c_tck.pin(1))
+    b.net("JTAG_TMS", r_s_out["TMS"], u6.pin("23"), u7.pin("23"), r_tms.pin(2))
+    b.net("JTAG_TDI", r_s_out["TDI"], u6.pin("14"), r_tdi1.pin(2))
     b.net("JTAG_TDO1", u6.pin("71"), u7.pin("14"), r_tdi2.pin(2))
-    b.net("JTAG_TDO", u7.pin("71"), j7.pin(3))
-    b.power("VCC", r_tms.pin(1), r_tdi1.pin(1), r_tdi2.pin(1), j7.pin(4))
-    b.power("GND", j7.pin(2), j7.pin(6), j7.pin(8), j7.pin(10))
-    j7.nc(7)
+    b.net("JTAG_TDO", u7.pin("71"), r_tdo.pin(2))
+    b.power("VCC", r_tms.pin(1), r_tdi1.pin(1), r_tdi2.pin(1))
+    b.power("GND", j7.pin(1), r_tck.pin(2), c_tck.pin(2))
 
     # ------------------------------------------------------------------ CPLD2 peripherals
     # The link from the RP2354B (spec "link"): clock and data into CPLD2's receiver, each with

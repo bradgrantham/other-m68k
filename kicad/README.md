@@ -13,7 +13,7 @@ and the 68HC000, composite video from eight CPLD2 pins and a resistor network (n
 S-video jack), the audio output's divider, and the audio input (jack
 J14, nine passive parts and the comparator U15, a TLV3201). It takes every value of the video network, the
 audio output's filter and the audio input from `spec/board.json`. `make sch-board` builds
-it: 11 pages, ERC clean, the netlist equal to the description (309 nets, 250 parts). **The
+it: 11 pages, ERC clean, the netlist equal to the description (313 nets, 256 parts). **The
 RP2354B decided on 2026-12-04 is drawn (2026-12-05)**, on two sheets: the chip with its
 crystal, core regulator, four 74LVC541 buffers, BOOTSEL button and debug header, and the
 HDMI socket, the two USB-A sockets and their power switches; the USB-C socket is the 16-pin
@@ -24,9 +24,9 @@ has been done for revision 2. `placement.json`, `release/`, `ORDER.md` and
 `parts-to-gather.csv` are rev C3's, and so are the sections below from "Assembly package"
 on, except where they say otherwise; `make board` and `make route` would place and route
 revision 2's parts on rev C3's plan, which is not a board anyone should order. Connectors
-that `docs/rev2-plan.md` leaves open (the JTAG header J7, the serial headers J2 and J11)
-are drawn as rev C3 had them (the analyzer sockets J9 and J19 are revision 2's, drawn
-2026-12-08: "Analyzer sockets" below), and the footprint faults of its
+that `docs/rev2-plan.md` leaves open (the serial headers J2 and J11)
+are drawn as rev C3 had them (the analyzer sockets J9 and J19 and the JTAG header J7 are
+revision 2's, drawn 2026-12-08: "Analyzer sockets" and "JTAG header" below), and the footprint faults of its
 section 1 (J5's pads) are not fixed here (J3, the PS/2 socket, is gone). The part numbers added for
 revision 2 are marked `verify` in `parts.json` unless they were read from the maker's data
 sheet: none has been checked against a distributor's stock. Revision 2 is meant to be
@@ -76,7 +76,7 @@ one node reads without its labels running together.
 |---|---|---|
 | 2 | cpu | U1 MC68HC000P16, DTACK/BR/BGACK/RESET/HALT pull-ups, the two reset diodes, decoupling, the analyzer sockets J9 and J19 and their twelve resistor arrays |
 | 3 | memory | U2/U3 SRAM (hi/lo byte), U4/U5 SST39SF040 flash (even/odd), U8/U9 74AHCT245 (hi/lo) |
-| 4 | cpld1 | U6 ATF1508AS "MMU" with every pin labelled from `hdl/pins_cpld1_mmu.json`, X1 28.636 MHz oscillator, J7 JTAG, JTAG pull-ups, 8+1 decoupling capacitors |
+| 4 | cpld1 | U6 ATF1508AS "MMU" with every pin labelled from `hdl/pins_cpld1_mmu.json`, X1 28.636 MHz oscillator, J7 JTAG with its series resistors and TCK's pull-down, JTAG pull-ups, 8+1 decoupling capacitors |
 | 5 | cpld2 | U7 ATF1508AS "I/O", the two pull-ups of the link from the RP2354B, J4 microSD with its six 10 k pull-ups (native 4-bit SD bus, CPLD2 open-drain), SW2 NMI, D3/D4 LEDs, decoupling |
 | 6 | video | the eight resistors from CPLD2's video pins into `VID_NODE`, its two bias resistors, Q2 BC847C follower, 75 ohm, 220 uF, J5 RCA |
 | 7 | audio | out: the 1 k / 33 nF filter, the 10 k : 4.7 k divider, 10 uF, J6. In: J14, the series capacitor, the two filter stages, the bias divider, the ramp's resistor and capacitor and the 100 ohm to CPLD2's pin, U15 TLV3201, test pads TP5..TP7 |
@@ -226,9 +226,28 @@ polarity is in `spec/board.json`. Rails: `VCC` (+5 V), `GND`, `+3V3` (SD card on
   and are tied to GND where it does not (CPLD2's pin 84); unused I/O pins are left open (no-connect) - the fitter configures
   them and the parts have pin-keepers. Every VCC pin (3, 43 VCCINT; 13, 26, 38, 53, 66,
   78 VCCIO) has its own 100 nF, plus 10 uF per chip.
-* **JTAG header** J7 (ByteBlaster pinout): 1 TCK, 2 GND, 3 TDO, 4 VCC, 5 TMS, 6 GND,
-  7 n/c, 8 GND, 9 TDI, 10 GND. Chain: header TDI -> U6 (TDI 14, TDO 71) -> U7 TDI -> U7
-  TDO -> header. 10 k pull-ups on TMS and on both TDIs.
+* **JTAG header** J7 (revision 2, 2026-12-08; rev C3 had a 2x5 in the ByteBlaster's order:
+  1 TCK, 2 GND, 3 TDO, 4 VCC, 5 TMS, 6 GND, 7 n/c, 8 GND, 9 TDI, 10 GND). One row of five
+  pins, vertical: 1 GND, 2 TCK, 3 TDI, 4 TDO, 5 TMS, which are the pins GND and D0 to D3
+  that Adafruit's FT232H breakout (the USB-C one, the adapter in hand) has side by side.
+  No supply pin: the adapter has its own USB cable. Chain: header TDI -> U6 (TDI 14, TDO
+  71) -> U7 TDI -> U7 TDO -> header. 10 k pull-ups on TMS and on both TDIs.
+  * *How the adapter sits* (Brad, 2026-12-08): J7 is inboard, wherever it fits, and the
+    adapter gets a right-angle socket in place of its straight one, so that it stands on
+    edge in J7 with its USB cable well above the board. A header at the board's edge was
+    set aside because it "occupies space no other connector can use on that edge". With
+    its straight socket the adapter lay flat over the board and tall parts were in its
+    cable's way.
+  * *From rev C3's bring-up* ("Known limitations", "from CPLD bring-up"; Brad agreed to all
+    six, 2026-12-08): the row in the adapter's order; no 2x5; 100 ohm in series with TCK,
+    TDI and TMS at the header and with TDO at U7, which drives it; 10 k from TCK to ground,
+    so the clock is defined with no adapter; pads for a capacitor from TCK to ground at U7,
+    not fitted; and for the layout, J7 beside the CPLDs with TCK run as one line J7 -> U6
+    -> U7 and no branch. 100 ohm is more than the trace wants for a matched source (some
+    30 to 50 ohm, reckoned): it is the value already on the board, and with the 20 to 30 pF
+    of two pins and a trace it slows the edge by 3 to 4 ns, which a JTAG clock of a few MHz
+    does not notice. Whether this cures rev C3's failure is not known until a board is
+    built, since its cause was never captured.
 * **Analyzer sockets** J9 and J19 (revision 2, 2026-12-08; Brad: "the two side-by-side
   (parallel), each with USB to the back and a set of 3 pin-socket duponts for chaining").
   Each is a vertical 2x16 socket in which one of gusmanb's LogicAnalyzer boards of 2024
@@ -371,9 +390,9 @@ surface-mount parts on for $200, against about $480 that the same from PCBWay ca
 shipping and tariffs. Brad: parts the size of rev C3's lights and smaller are not for
 hand soldering ("I don't think I want to hand-solder items sized like the LEDs on the
 Griffin Jr rev 1"), a chip with legs like the AD724 is fine, and so is everything
-through-hole, "including PLCC-84 and DIP and jacks". So JLCPCB mounts 207 parts a board (195 until
+through-hole, "including PLCC-84 and DIP and jacks". So JLCPCB mounts 212 parts a board (195 until
 the HDMI wires' two arrays became eight resistors, 201 until the second analyzer socket
-brought six more arrays),
+brought six more arrays, 207 until the JTAG header's five resistors),
 and what is left for the iron is the two SOIC-20 transceivers U8 and U9, for which no LCSC
 listing in that package was found, and the through-hole parts: the eight sockets, the
 connectors and jacks, the headers, the buttons, the electrolytic capacitors, the crystal
@@ -385,7 +404,7 @@ whatever the number of that kind, so each mounted entry has its class in `jlc`: 
 The basic and preferred classes come from a public copy of JLCPCB's list
 (`cdfer.github.io/jlcpcb-parts-database`, rows dated up to 2026-11-20), and the maker and
 part number of those entries are the list's, so a resistor that was a Yageo for PCBWay is
-now the UNI-ROYAL one JLCPCB keeps loaded. The count on 2026-12-08: 35 basic kinds (157
+now the UNI-ROYAL one JLCPCB keeps loaded. The count on 2026-12-08: 35 basic kinds (162
 parts a board), 10 preferred (29) and 16 extended (21). Every resistor value of the video
 and audio networks is basic or preferred. The extended kinds are the RP2354B, its inductor
 and crystal, the 74LVC541A, the regulator, supervisor, comparator and power switches, the
@@ -665,6 +684,8 @@ and then in `kicad/lib/`.
   * J7 pinout. The ByteBlaster 2x5 needs an adapter or five loose jumper wires for the
     FT232H/UM232H, which has GND, D0 (TCK), D1 (TDI), D2 (TDO), D3 (TMS) in one row. Option: a
     1x5 or 1x6 header in that order (with a ground beside TCK), in place of or beside J7.
+    Revision 2 (2026-12-08) has the 1x5 in J7's place, the series resistors, the pull-down
+    and the capacitor's pads ("JTAG header" above); the routing is for the layout.
   * J9 does not match the analyzer's level-shifter board (seen 2026-11-22 on the gusmanb
     Pico 2 analyzer in hand). The shifter header is 2x16: twelve channel rows (24|1 down to
     13|12, numbered from 1), then 3V3|3V3, 5V0|5V0, TRG|VRF, GND|GND. J9 is 2x15 with the

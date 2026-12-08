@@ -3970,7 +3970,8 @@ is how `make run` keeps C: from one run to the next (it saves to the image it bo
   header with gusmanb's LogicAnalyzer pinout carrying the bus control signals and A1-A4 through
   100 ohm (see kicad/README.md). Revision 2 has two 2x16 sockets in J9's place (J9 and J19) that
   two such analyzers stand in, with 48 signals: rev C3's 24, then IOCS, HALT, the link's two wires,
-  A5-A8 and D0-D15. J7 is still to be replaced.
+  A5-A8 and D0-D15; and J7 is one row of five pins, GND, TCK, TDI, TDO, TMS, the order of an FT232H
+  adapter's GND and D0-D3, with 100 ohm in series with each signal.
 
 ## 2.14 Running without the BIOS
 
