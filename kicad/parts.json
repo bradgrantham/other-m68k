@@ -266,11 +266,13 @@
       "desc": "4.50 V reset supervisor, open drain, SOT-23",
       "assembly": "pcba"
     },
-    "Logic analyzer (gusmanb 2x15)|*": {
+    "Logic analyzer (gusmanb 2024, 2x16)|*": {
       "mfr": "Sullins",
-      "mpn": "PRPC015DAAN-RC",
-      "desc": "pin header 2x15 2.54 mm (logic analyzer channels)",
-      "assembly": "customer"
+      "mpn": "PPPC162LFBN-RC",
+      "desc": "socket (female header) 2x16 2.54 mm, vertical, about 8.5 mm tall: one of gusmanb's 2024 LogicAnalyzer boards stands in it on its right-angle 2x16 pin header",
+      "assembly": "customer",
+      "verify": true,
+      "note": "rev 2 (rev C3: a 2x15 pin header, PRPC015DAAN-RC, for jumper wires); any 2x16 2.54 mm socket for 0.64 mm square pins will do; part number from memory, to be checked against the maker's drawing"
     },
     "4x100|Resistor_SMD:R_Array_Convex_4x0603": {
       "mfr": "UNI-ROYAL",

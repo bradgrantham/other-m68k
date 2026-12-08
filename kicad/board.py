@@ -9,8 +9,8 @@ decided on 2026-12-04 with its four buffers, the HDMI socket, two USB-A sockets 
 USB-C socket's data pair (sheets "rp" and "sockets"; the PS/2 sockets are gone).  It makes
 a schematic that passes ERC and the netlist check.  It does not make a board:
 placement.json, the routed board in release/ and the order files are still rev C3's, and the
-connectors that docs/rev2-plan.md leaves open (JTAG J7, the analyzer header J9, the serial
-headers J2 and J11) are drawn as rev C3 had them.
+connectors that docs/rev2-plan.md leaves open (JTAG J7, the serial headers J2 and J11) are
+drawn as rev C3 had them.  The analyzer sockets J9 and J19 are revision 2's (2026-12-08).
 
 Sources of truth (read these before changing anything here):
   spec/board.json, generated/HARDWARE.md       what the board does; every resistor and
@@ -206,8 +206,8 @@ def build():
     u14 = b.part("U14", "74xx", "74HC14", "Package_SO:SOIC-14_3.9x8.7mm_P1.27mm", "74HC14", sheet="io")
     q1 = b.part("Q1", "Transistor_BJT", "MMDT3904", "Package_TO_SOT_SMD:SOT-363_SC-70-6", "MMDT3904", sheet="io", PcbNear="U14")
     f2 = b.part("F2", "Device", "Polyfuse", "Fuse:Fuse_1206_3216Metric", "200mA", sheet="io", PcbNear="J12")
-    j9 = b.part("J9", "Connector_Generic", "Conn_02x15_Odd_Even", "Connector_PinHeader_2.54mm:PinHeader_2x15_P2.54mm_Vertical",
-                "Logic analyzer (gusmanb 2x15)", sheet="cpu")
+    j9, j19 = [b.part(ref, "Connector_Generic", "Conn_02x16_Odd_Even", "Connector_PinSocket_2.54mm:PinSocket_2x16_P2.54mm_Vertical",
+                      "Logic analyzer (gusmanb 2024, 2x16)", sheet="cpu") for ref in ("J9", "J19")]
     sw1 = b.part("SW1", "Switch", "SW_Push", "Button_Switch_THT:SW_PUSH_6mm", "RESET", sheet="io")
     sw2 = b.part("SW2", "Switch", "SW_Push", "Button_Switch_THT:SW_PUSH_6mm", "NMI", sheet="cpld2")
     f1 = b.part("F1", "Device", "Polyfuse", "Fuse:Fuse_1206_3216Metric", "2A", sheet="power")
@@ -741,22 +741,34 @@ def build():
             b.power("GND", r_pd.pin(2))
 
     # ------------------------------------------------------------------ test access
-    # J9: 2x15 header with the pinout of gusmanb's LogicAnalyzer channel header (pin 1 = CH0,
-    # pin 2 = CH23, odd pins CH0..CH11, even pins CH23..CH12, 25/26 GND, 27/29 EXT_T, 28 3V3,
-    # 30 5V/VRef).  Every channel goes through 100 ohm (4x0603 arrays RN1..RN6) so a slipped
-    # probe cannot short a bus line.  27-30 are left open: the analyzer's shifter keeps its own
-    # 5 V reference and the trigger pins are its business.
-    la = ["CPUCLK", "AS", "UDS", "LDS", "RW", "DTACK", "BERR", "VPA", "IPL0", "IPL1", "IPL2", "SYSRESET",
-          "ROMOE", "RAMOE", "WEL", "WEU", "DUARTCS", "BUFEN", "HSYNC", "VSYNC", "A1", "A2", "A3", "A4"]
-    rn = [b.part(f"RN{i + 1}", "Device", "R_Pack04", "Resistor_SMD:R_Array_Convex_4x0603", "4x100", sheet="cpu", PcbNear="J9")
-          for i in range(6)]
-    for k, net in enumerate(la):
+    # J9 and J19: two 2x16 sockets, one for each of two of gusmanb's LogicAnalyzer boards of
+    # 2024 (the project's "LogicAnalyzerV2": a Pico, six TXU0104 and a right-angle 2x16 pin
+    # header J2 on one board).  An analyzer stands on edge in its socket, and socket pin n is
+    # the analyzer's header pad n.  From that board's file (github.com/gusmanb/logicanalyzer,
+    # Electronics/LogicAnalyzer/LogicAnalyzerV2/designs/jitx-design/kicad/jitx-design.kicad_pcb,
+    # read 2026-12-08): pads 1, 2 GND; 3 VRF (to its reference switch); 4 TRG; 5, 6 5V0;
+    # 7, 8 3V3; channel c on pad 33 - 2c for c = 1..12 and on pad 2c - 16 for c = 13..24.
+    # Placement, which the footprint's numbering needs to be right (kicad/README.md): pin 1
+    # toward the front of the board and the odd pins in the column the Pico faces, so that
+    # the analyzer's USB socket points to the back.  J9 is the first analyzer (channels 1-24
+    # in its program), J19 the second (25-48); the two are chained by three jumper wires
+    # between the analyzers, not through this board.  Every channel goes through 100 ohm
+    # (4x0603 arrays RN1..RN12).  Pins 3 to 8 are left open: the analyzer picks its own
+    # reference and its supplies and trigger are its business.
+    la_a = ["CPUCLK", "AS", "UDS", "LDS", "RW", "DTACK", "BERR", "VPA", "IPL0", "IPL1", "IPL2", "SYSRESET",
+            "ROMOE", "RAMOE", "WEL", "WEU", "DUARTCS", "BUFEN", "HSYNC", "VSYNC", "A1", "A2", "A3", "A4"]
+    la_b = ["IOCS", "HALT", "LINK_CLK", "LINK_DAT", "A5", "A6", "A7", "A8"] + [f"D{i}" for i in range(16)]
+    rn = [b.part(f"RN{i + 1}", "Device", "R_Pack04", "Resistor_SMD:R_Array_Convex_4x0603", "4x100", sheet="cpu",
+                 PcbNear="J9" if i < 6 else "J19") for i in range(12)]
+    for k, net in enumerate(la_a + la_b):
         pack, elem = rn[k // 4], k % 4 + 1
+        sock, c = (j9, j19)[k // 24], k % 24 + 1          # c: the channel printed on the analyzer
         b.net(net, pack.pin(str(elem)))                     # R1.1 = pin 1 .. R4.1 = pin 4
-        j9pin = 2 * k + 1 if k <= 11 else 2 * (23 - k) + 2
-        b.net(f"LA{k}", pack.pin(str(9 - elem)), j9.pin(str(j9pin)))   # R1.2 = pin 8 .. R4.2 = pin 5
-    b.power("GND", j9.pin("25"), j9.pin("26"))
-    j9.nc("27", "28", "29", "30")
+        b.net(f"LA{k + 1}", pack.pin(str(9 - elem)),        # R1.2 = pin 8 .. R4.2 = pin 5
+              sock.pin(str(33 - 2 * c if c <= 12 else 2 * c - 16)))
+    for sock in (j9, j19):
+        b.power("GND", sock.pin("1"), sock.pin("2"))
+        sock.nc("3", "4", "5", "6", "7", "8")
     # test pads: composite video at the jack, the two rails and ground
     for ref, net, near in (("TP1", "VIDEO", "J5"), ("TP2", "+3V3", "U12"), ("TP3", "VCC", "J1"), ("TP4", "GND", "J5")):
         tp = b.part(ref, "Connector", "TestPoint", "TestPoint:TestPoint_Pad_D1.5mm", net, sheet="power", PcbNear=near)

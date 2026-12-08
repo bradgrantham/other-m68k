@@ -26,7 +26,7 @@ The conversion goes down the layers in order, and `main` is part-way:
 | `hdl/` | **rev 2** (2026-11-27): PAL out of CPLD1; the experiment's CPLD2 is `hdl/cpld2_io.v`; the clock net is FCLK; PS/2 parity left to the host; **CPLD1 times the audio periods and the burst, holds a write to AUDIO while the register counts, and spaces the DUART selects (115 of 128, no pin left); CPLD2 makes the audio pulse and has the receiver for the RP2354B's bytes, with the whole pixel byte on pins for it (2026-12-05: 125 of 128, 80 flip-flops, no I/O pin spare; the PS/2 ports, their GPIO bits and the port flag are gone)**; both pin blocks from a free placement (2026-11-27), CPLD2's with the four pixel pins added on 75, 76, 79 and 81 and nothing else moved. The whole-board testbench (18 tests, two sets of CPU delays taken from the manual) checks the luminance, PIXHI and chroma pins, the burst, composite sync, the 640-wide mode, MONO, the link's clock hold against a model of the RP2354B's sender, that a write to LINKDATA changes nothing, DUART cycles in a row, and every audio pulse. Lint, the three simulations, both fits and the pin check pass. Open items in `hdl/STATUS.md` **The audio input is in CPLD2 (2026-11-29), test 10c.** |
 | BASIC (`../polybasic`) | **revision 2 build on C:** (done in that tree, 2026-11-28): a colour number is the screen's byte, `HSL()`, sound as samples. It draws only in the 320-wide mode: started from `mode 640`, a drawing statement gives NOT AVAILABLE ERROR (it does not call `sys_video_mode`); 640 in BASIC is to come in that tree |
 | documents | `README.md`, `emu/README.md`, `hdl/README.md`, `hdl/STATUS.md`, `docs/architecture.md` and this file are current. **`docs/users-guide/` describes revision 2 (2026-11-28):** colours, sound, the two console widths, margins, BASIC's `HSL`, every screen captured again through the emulator's `--screenshot`; 132 pages with `record`, the audio input, `demo`, the mouse and `paint` in it; and from 2026-12-05 a USB keyboard and mouse and the HDMI socket in place of the PS/2 sockets (what you need, connecting up, `info`, the keys' repeat, the chapter on the sockets, the registers, the glossary), every screen captured again. Its board drawing, socket tables and pinouts, the case, and the chapter on changing the ROM chips still show the rev C3 board, because revision 2's board is not drawn (the imprint and a note under the drawing say so). **`docs/programmers-guide.md`, `fw/README.md` and `sdk/README.md` describe revision 2 (2026-11-29):** gone through from top to bottom against the spec and the sources, every example program built and run in the emulator, the figures measured again there (the guide marks the few kept from rev C3), with the audio input, calls 42 to 46, both console widths and the margins; **and the link (2026-12-05):** the keyboard and mouse sections, the registers and interrupts, with the two example programs that read keys and the mouse run again and the figures that changed measured again. `docs/atf15xx.md` (its examples and counts) still describes rev C3 |
-| `kicad/`, `enclosure/` | **the schematic is revision 2 (2026-11-29); the board and the case are rev C3.** `kicad/board.py` describes revision 2's circuit as far as it is drawn (clock, CPU part, the video network and follower, the audio divider, the audio input) with its values read from the spec, and `make -C kicad sch-board` passes ERC and the netlist check (285 nets). **The RP2354B is drawn (2026-12-05):** two sheets with the chip, its crystal and core regulator, four 74LVC541, the HDMI socket, two USB-A sockets with their power switches, and the 16-pin USB-C socket in place of the power-only one; which GPIO is which signal is the spec's `rp` table, from which `generated/rp_pins.h` is made for the chip's firmware (`kicad/README.md`, "The RP2354B's sheets", has what was chosen in drawing it). The PS/2 sockets are out. Not done: placement, routing, the footprint faults of section 1, the connectors still open below (JTAG, analyzer header, serial), BOM and order files, `enclosure/` |
+| `kicad/`, `enclosure/` | **the schematic is revision 2 (2026-11-29); the board and the case are rev C3.** `kicad/board.py` describes revision 2's circuit as far as it is drawn (clock, CPU part, the video network and follower, the audio divider, the audio input) with its values read from the spec, and `make -C kicad sch-board` passes ERC and the netlist check (309 nets). **The RP2354B is drawn (2026-12-05):** two sheets with the chip, its crystal and core regulator, four 74LVC541, the HDMI socket, two USB-A sockets with their power switches, and the 16-pin USB-C socket in place of the power-only one; which GPIO is which signal is the spec's `rp` table, from which `generated/rp_pins.h` is made for the chip's firmware (`kicad/README.md`, "The RP2354B's sheets", has what was chosen in drawing it). The PS/2 sockets are out. Not done: placement, routing, the footprint faults of section 1, the connectors still open below (JTAG, serial; the analyzer sockets were drawn 2026-12-08), BOM and order files, `enclosure/` |
 
 The SD card's slow mode needs no change after all: it clocks identification at about
 25 kHz, so 16% faster is still far under 400 kHz.
@@ -334,7 +334,7 @@ does.
 | 3 | J3 PS/2 footprint | (2026-12-04: no longer a fix for revision 2, which has no PS/2 socket; kept for the rev C3 board.) Drawn the same way as J5 and never checked; the keyboard does not respond yet. (J10, the S-video jack, was drawn the same way; it leaves the board: "One video output" above) | `kicad/README.md`; `hdl/STATUS.md`, "Open on the first rev C3 board" item 4 |
 | 4 | JTAG TCK | in-circuit programming failed once CPLD1 was running; long unterminated trace | `kicad/README.md`, "from CPLD bring-up" |
 | 5 | J7 JTAG header | ByteBlaster pinout does not suit the FT232H; wants GND, TCK, TDI, TDO, TMS in a row | same |
-| 6 | J9 analyzer header | wrong size, mirrored columns and ground on the wrong row for the analyzer in hand | same; see also "Debug header" below |
+| 6 | J9 analyzer header | wrong size, mirrored columns and ground on the wrong row for the analyzer in hand | done in the schematic 2026-12-08: two 2x16 sockets with the pins of the analyzer's own board file; "Debug header" below |
 | 7 | scope grounds | one ground pad on the whole board; add wire-loop ground points in each area | same |
 | 8 | J2 and J11 serial headers | cannot be reached inside the case | `kicad/README.md`, "from the first case assembly"; "Serial" below |
 | 9 | J4 microSD | too far from the edge to latch or release a card through the wall | `enclosure/README.md`, "First assembly" item 4 |
@@ -1033,17 +1033,29 @@ changes is how the two headers are reached (fix 8 above):
 
 ### Debug header
 
-Replace J9 with one or two connectors the analyzer plugs straight into.
+**Decided 2026-12-08** (Brad: "the two side-by-side (parallel), each with USB to the back
+and a set of 3 pin-socket duponts for chaining"; of the signal lists: "sound fine to me"),
+and drawn in `kicad/board.py`; `kicad/README.md` ("Analyzer sockets") has the pins, the
+placement rule and the lists.
 
-* The analyzer's level-shifter board has a right-angle 2x16 pin header (24 channels, then
-  3V3, 5V0, TRG/VRF and GND rows). A direct plug needs a 2x16 **socket** at a board edge,
-  with the rows and columns matched to the analyzer by meter, not from a photo.
-* Two sockets give 48 channels. To decide: the signal list (rev C3 carries 24: CPUCLK, AS,
-  the strobes, DTACK, chip selects, sync and a few address lines), and whether the second
-  socket is fitted or left as an empty footprint.
-* Both sockets want a clear edge and room for the analyzer boards side by side; that
-  competes with the connectors already on the back and front edges and with the case.
-* Keep the 100 ohm series resistors. The level shifters handle 5 V.
+* J9 is replaced by two vertical 2x16 **sockets**, J9 and J19, that two analyzers stand in
+  on their own right-angle pin headers: 48 channels with no cable. They need the lid off
+  and no opening in the case (Brad: "it's likely to be bring-up only or otherwise okay to
+  open the case to get at it"), and no board edge.
+* The analyzer in hand is the project's own board of 2024 (its `LogicAnalyzerV2`), so the
+  pins come from that board's file and not from a photo or a meter: socket pin n is the
+  analyzer's header pad n.
+* The two sockets are parallel and not in one line. In line, 65.5 mm apart, the analyzers
+  would plug into each other's chain connectors, but the second one's USB socket is then
+  fouled by the first (tried by Brad with a cable), and each analyzer needs its own USB cable because
+  the chain carries only the trigger. The chain is three jumper wires between the
+  analyzers.
+* Signals: the first socket has rev C3's 24 in rev C3's order; the second has IOCS, HALT,
+  LINK_CLK, LINK_DAT, A5 to A8 and D0 to D15.
+* The series resistors are still 100 ohm, in twelve arrays. Open: 4 x 470 ohm arrays in
+  their place, which JLCPCB mounts without a fee (`kicad/README.md`, "Assembly package").
+* For the layout: the distance between the sockets (about 25 mm, to be checked with two
+  analyzers and their cables in hand), and the scope ground loops of fix 7.
 
 ### An RP2350 as the board's peripheral adapter (proposed 2026-11-23, rejected 2026-11-29)
 
@@ -1589,7 +1601,7 @@ here is a quote. The levers, largest first as far as I can judge:
    rev C3 only); fill in the footprint table.
 3. Done: the video question is decided (no encoder chip; "Video" above), the RP2350
    proposal is rejected and serial is decided (both 2026-11-29).
-4. Decide the debug header's signal list.
+4. Done 2026-12-08: the debug header is two sockets with 48 signals ("Debug header").
 5. Get a JLCPCB quote for the unchanged rev C3 files, hand-fitted parts excluded, as the
    cost baseline.
 6. Only then: `spec/board.json`, `kicad/board.py`, the enclosure, and the guide's board

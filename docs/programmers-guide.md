@@ -3968,7 +3968,9 @@ is how `make run` keeps C: from one run to the next (it saves to the image it bo
   up and down lines; paddles have no up or down switches.
 * Headers for the bench on rev C3: J7 JTAG (ByteBlaster pinout, the two CPLDs in a chain) and J9, a 2x15
   header with gusmanb's LogicAnalyzer pinout carrying the bus control signals and A1-A4 through
-  100 ohm (see kicad/README.md). Both are to be replaced in revision 2.
+  100 ohm (see kicad/README.md). Revision 2 has two 2x16 sockets in J9's place (J9 and J19) that
+  two such analyzers stand in, with 48 signals: rev C3's 24, then IOCS, HALT, the link's two wires,
+  A5-A8 and D0-D15. J7 is still to be replaced.
 
 ## 2.14 Running without the BIOS
 

@@ -13,7 +13,7 @@ and the 68HC000, composite video from eight CPLD2 pins and a resistor network (n
 S-video jack), the audio output's divider, and the audio input (jack
 J14, nine passive parts and the comparator U15, a TLV3201). It takes every value of the video network, the
 audio output's filter and the audio input from `spec/board.json`. `make sch-board` builds
-it: 11 pages, ERC clean, the netlist equal to the description (285 nets, 243 parts). **The
+it: 11 pages, ERC clean, the netlist equal to the description (309 nets, 250 parts). **The
 RP2354B decided on 2026-12-04 is drawn (2026-12-05)**, on two sheets: the chip with its
 crystal, core regulator, four 74LVC541 buffers, BOOTSEL button and debug header, and the
 HDMI socket, the two USB-A sockets and their power switches; the USB-C socket is the 16-pin
@@ -24,8 +24,9 @@ has been done for revision 2. `placement.json`, `release/`, `ORDER.md` and
 `parts-to-gather.csv` are rev C3's, and so are the sections below from "Assembly package"
 on, except where they say otherwise; `make board` and `make route` would place and route
 revision 2's parts on rev C3's plan, which is not a board anyone should order. Connectors
-that `docs/rev2-plan.md` leaves open (the JTAG header J7, the analyzer header J9, the
-serial headers J2 and J11) are drawn as rev C3 had them, and the footprint faults of its
+that `docs/rev2-plan.md` leaves open (the JTAG header J7, the serial headers J2 and J11)
+are drawn as rev C3 had them (the analyzer sockets J9 and J19 are revision 2's, drawn
+2026-12-08: "Analyzer sockets" below), and the footprint faults of its
 section 1 (J5's pads) are not fixed here (J3, the PS/2 socket, is gone). The part numbers added for
 revision 2 are marked `verify` in `parts.json` unless they were read from the maker's data
 sheet: none has been checked against a distributor's stock. Revision 2 is meant to be
@@ -73,7 +74,7 @@ one node reads without its labels running together.
 
 | page | sheet | contents |
 |---|---|---|
-| 2 | cpu | U1 MC68HC000P16, DTACK/BR/BGACK/RESET/HALT pull-ups, the two reset diodes, decoupling, J9 analyzer header and its resistor arrays |
+| 2 | cpu | U1 MC68HC000P16, DTACK/BR/BGACK/RESET/HALT pull-ups, the two reset diodes, decoupling, the analyzer sockets J9 and J19 and their twelve resistor arrays |
 | 3 | memory | U2/U3 SRAM (hi/lo byte), U4/U5 SST39SF040 flash (even/odd), U8/U9 74AHCT245 (hi/lo) |
 | 4 | cpld1 | U6 ATF1508AS "MMU" with every pin labelled from `hdl/pins_cpld1_mmu.json`, X1 28.636 MHz oscillator, J7 JTAG, JTAG pull-ups, 8+1 decoupling capacitors |
 | 5 | cpld2 | U7 ATF1508AS "I/O", the two pull-ups of the link from the RP2354B, J4 microSD with its six 10 k pull-ups (native 4-bit SD bus, CPLD2 open-drain), SW2 NMI, D3/D4 LEDs, decoupling |
@@ -228,6 +229,53 @@ polarity is in `spec/board.json`. Rails: `VCC` (+5 V), `GND`, `+3V3` (SD card on
 * **JTAG header** J7 (ByteBlaster pinout): 1 TCK, 2 GND, 3 TDO, 4 VCC, 5 TMS, 6 GND,
   7 n/c, 8 GND, 9 TDI, 10 GND. Chain: header TDI -> U6 (TDI 14, TDO 71) -> U7 TDI -> U7
   TDO -> header. 10 k pull-ups on TMS and on both TDIs.
+* **Analyzer sockets** J9 and J19 (revision 2, 2026-12-08; Brad: "the two side-by-side
+  (parallel), each with USB to the back and a set of 3 pin-socket duponts for chaining").
+  Each is a vertical 2x16 socket in which one of gusmanb's LogicAnalyzer boards of 2024
+  stands on edge on its own right-angle 2x16 pin header. That board is the project's
+  second hardware design (`Electronics/LogicAnalyzer/LogicAnalyzerV2` in
+  github.com/gusmanb/logicanalyzer: a Pico, six TXU0104 level shifters, a switch for the
+  shifters' reference marked EXT, 3v3 and 5v0, and two 3-pin connectors for chaining), and
+  it is the analyzer in hand; the project's wiki still describes the older pair of boards
+  with a 2x15 header, which is what rev C3's J9 was drawn from.
+  * *Pins.* Socket pin n is the analyzer's header pad n, read from its board file
+    (`designs/jitx-design/kicad/jitx-design.kicad_pcb`, 2026-12-08) and agreeing with the
+    silkscreen beside the header: 1 and 2 GND, 3 VRF, 4 TRG, 5 and 6 5V0, 7 and 8 3V3,
+    channel c on pad 33 - 2c for channels 1 to 12 and on pad 2c - 16 for 13 to 24. Ground
+    is connected; pins 3 to 8 are not, so the analyzer takes nothing from the board and
+    gives it nothing. Odd pads are the analyzer's upper row of pins (the row farther from
+    its board), which is channels 1 to 12.
+  * *Placement, which the pin numbers depend on.* Seen from above with the back of the
+    board away: pin 1 at the front end of the socket and the odd pins in the left column
+    (KiCad's socket footprint turned half a turn). Then the analyzer stands with its Pico
+    facing left and its USB socket toward the back, channels 1 to 12 run down the left
+    column from the back and 24 down to 13 down the right, as Brad read them off the
+    analyzer. The two sockets are parallel, both this way round, and far enough apart for
+    the inner analyzer's USB plug and the switch beside it: about 25 mm between them is a
+    guess to be checked with two analyzers and their cables in hand. In one line they
+    would be 65.5 mm apart (Brad's measurement of two analyzers plugged together), but then
+    the second analyzer's USB socket faces the first one's edge and a plug in it fouls the
+    first analyzer (tried by Brad with a cable), and each analyzer needs its own USB cable, since the chain carries only
+    the trigger (its one wire is the Pico's GPIO 0 and 1). An analyzer is 55.5 mm tall and
+    65 mm long, with its USB end 18 mm behind the socket's last pin and 9 mm of board in
+    front of pin 1; the socket lifts it about 8.5 mm, so low parts can sit under it.
+  * *Signals*, each through 100 ohm of a 4 x 0603 array (RN1 to RN12). J9, the first
+    analyzer, has rev C3's list in rev C3's order: channels 1 to 24 are CPUCLK, AS, UDS,
+    LDS, RW, DTACK, BERR, VPA, IPL0 to IPL2, SYSRESET, ROMOE, RAMOE, WEL, WEU, DUARTCS,
+    BUFEN, HSYNC, VSYNC and A1 to A4. J19, the second (channels 25 to 48 in the analyzer's
+    program), has IOCS, HALT, LINK_CLK, LINK_DAT and A5 to A8 on its channels 1 to 8 and D0
+    to D15 on 9 to 24, the data bus being the 68000's side of the transceivers. The eight
+    that are not the data bus are first because the program keeps more samples when only
+    channels 1 to 8 are captured. LINK_CLK and LINK_DAT are 3.3 V signals: with the
+    analyzer's switch at 3v3 they are read against a 3.3 V reference, and TI's data sheet
+    for the TXU0104, as a search's summary of it had it, lets an input be driven above the
+    supply, to 5.5 V, so the 5 V signals should be safe at that setting (neither that nor
+    the thresholds was read from the data sheet itself).
+  * *Chaining and capture.* The analyzers are joined by jumper wires between their own
+    3-pin connectors (pin 1 the chain signal, pin 3 ground), not through this board. The
+    program then allows only its complex and fast triggers, the first analyzer detects the
+    trigger, and all of them must run the same firmware version (the project's wiki, "The
+    LogicAnalyzer program").
 * **Serial headers** J2 (channel A) and J11 (channel B, rev C2; it replaces the 2x8 expansion
   header J8 of rev B/C1, which by then carried only channel B and the rails): right-angle
   headers in the horizontal footprint (revision 2), both the 6-pin
@@ -296,7 +344,7 @@ All symbols and footprints are KiCad 9 system libraries except:
 | USB-C (J1) | `Connector:USB_C_Receptacle_USB2.0_16P` | `Connector_USB:USB_C_Receptacle_GCT_USB4105-xx-A_16P_TopMnt_Horizontal` | A6/B6 and A7/B7 joined |
 | crystal (Y3), inductor (L1) | `Device:Crystal_GND24`, `Device:L` | `Crystal:Crystal_SMD_Abracon_ABM8G-4Pin_3.2x2.5mm`, `Inductor_SMD:L_Murata_DFE201610P` | the inductor's footprint is a 2016 land pattern standing in for Abracon's own, to be checked when the board is laid out |
 | RCA (J5) | `Connector:Conn_Coaxial` | `other-m68k:RCA_CUI_RCJ-041_Horizontal` | no RCA footprint in the system libraries; dimensions from the RCJ-04x drawing |
-| analyzer header (J9) | `Connector_Generic:Conn_02x15_Odd_Even` | `Connector_PinHeader_2.54mm:PinHeader_2x15_P2.54mm_Vertical` | gusmanb LogicAnalyzer channel pinout, 100 ohm arrays `Device:R_Pack04` / `Resistor_SMD:R_Array_Convex_4x0603` in series |
+| analyzer sockets (J9, J19) | `Connector_Generic:Conn_02x16_Odd_Even` | `Connector_PinSocket_2.54mm:PinSocket_2x16_P2.54mm_Vertical` | pin n is pad n of the header of gusmanb's 2024 LogicAnalyzer board ("Analyzer sockets" above), 100 ohm arrays `Device:R_Pack04` / `Resistor_SMD:R_Array_Convex_4x0603` in series |
 
 The project libraries are referenced from the generated `sym-lib-table` / `fp-lib-table`
 relative to the project directory (`${KIPRJMOD}/../../lib/...`), so the build directory
@@ -322,8 +370,9 @@ surface-mount parts on for $200, against about $480 that the same from PCBWay ca
 shipping and tariffs. Brad: parts the size of rev C3's lights and smaller are not for
 hand soldering ("I don't think I want to hand-solder items sized like the LEDs on the
 Griffin Jr rev 1"), a chip with legs like the AD724 is fine, and so is everything
-through-hole, "including PLCC-84 and DIP and jacks". So JLCPCB mounts 201 parts a board (195 until
-the HDMI wires' two arrays became eight resistors),
+through-hole, "including PLCC-84 and DIP and jacks". So JLCPCB mounts 207 parts a board (195 until
+the HDMI wires' two arrays became eight resistors, 201 until the second analyzer socket
+brought six more arrays),
 and what is left for the iron is the two SOIC-20 transceivers U8 and U9, for which no LCSC
 listing in that package was found, and the through-hole parts: the eight sockets, the
 connectors and jacks, the headers, the buttons, the electrolytic capacitors, the crystal
@@ -335,8 +384,8 @@ whatever the number of that kind, so each mounted entry has its class in `jlc`: 
 The basic and preferred classes come from a public copy of JLCPCB's list
 (`cdfer.github.io/jlcpcb-parts-database`, rows dated up to 2026-11-20), and the maker and
 part number of those entries are the list's, so a resistor that was a Yageo for PCBWay is
-now the UNI-ROYAL one JLCPCB keeps loaded. The count on 2026-12-07: 35 basic kinds (157
-parts a board), 9 preferred (17) and 17 extended (27). Every resistor value of the video
+now the UNI-ROYAL one JLCPCB keeps loaded. The count on 2026-12-08: 35 basic kinds (157
+parts a board), 9 preferred (17) and 17 extended (33). Every resistor value of the video
 and audio networks is basic or preferred. The extended kinds are the RP2354B, its inductor
 and crystal, the 74LVC541A, the regulator, supervisor, comparator and power switches, the
 HDMI wires' protection part, the HDMI, USB-C and microSD sockets, both fuses, the 4 x 100
@@ -388,9 +437,11 @@ kind off the extended list:
   USB wire has two of its channels where the USBLC6 has one line on two pins, about 7 pF a
   wire in place of 3.5.
 
-Proposed and not decided: **4 x 470 ohm arrays** (C25510, preferred) for the six 4 x 100
-at the analyzer header J9, which slows the edges the analyzer sees by some 10 ns; it
-belongs with the question of that header.
+Proposed and not decided: **4 x 470 ohm arrays** (C25510, preferred) for the twelve 4 x 100
+at the analyzer sockets J9 and J19, which would take that kind off the fee list (17 to 16)
+and slow the edges the analyzer sees by a few nanoseconds (470 ohm into the 10 to 20 pF
+of a socket, a shifter's input and the trace between is 5 to 10 ns, against 1 to 2 ns for
+100 ohm; the analyzer samples every 10 ns at its fastest).
 
 `board.py` attaches these as symbol fields (`Manufacturer`, `MPN`, `LCSC`, `Assembly`,
 `Desc`, `Socket_*`, `Chip_Supply`), so they reach the schematic, the XML netlist and KiCad's
@@ -624,6 +675,8 @@ and then in `kicad/lib/`.
     single jumper wires. Next revision: 2x16 with the two columns swapped (check against the
     analyzer with a meter first), rows 13-15 open, GND on row 16, and silkscreen channel
     numbers 1-24 to match the analyzer. Both headers are pins, so the cable is socket-to-socket either way.
+    Revision 2 (2026-12-08) has two 2x16 sockets the analyzers stand in, with the pins taken
+    from the analyzer's own board file ("Analyzer sockets" above).
   * Scope ground points. Rev C3 has one ground pad (TP4, at the composite jack); probing
     during bring-up wanted a ground within a probe lead of every area. Add several wire-loop
     ground test points (through-hole loops a probe ground clip holds on to): near the CPU,
