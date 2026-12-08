@@ -32,7 +32,7 @@ Sources of truth (read these before changing anything here):
                                                 design with RP2350" release 3, SN74LVC541A
                                                 (TI SCAS298), TPS2051C (TI SLVSAU6, DBV),
                                                 AP2331 (Diodes), TPD4E05U06 (TI SLVSBO7, DQA),
-                                                USBLC6-2 (ST, SOT23-6L)
+                                                USBLC6-2 (ST, SOT23-6L), SRV05-4 (ProTek)
 
 Net naming: active-low signals keep the plain spec name (AS, DTACK, ROMOE, SYSRESET ...);
 the polarity is documented in the spec.  D0..D15 is the CPU data bus, MD0..MD15 the SRAM-side
@@ -491,7 +491,9 @@ def build():
         b.net(f"DUART_IP{ip}", r.pin(2))
     for name, jpin, gin, gout, qc, dref, ip in (("JOY_POTA", 9, "1", "2", "C1", "D6", 0), ("JOY_POTB", 5, "3", "4", "C2", "D7", 1)):
         c = C("15nF", "io", near="U14")
-        d = b.part(dref, "Diode", "BAT54W", "Package_TO_SOT_SMD:SOT-323_SC-70", "BAT54W", sheet="io", PcbNear="U14")
+        # a BAT54CW (two diodes, anodes on pins 1 and 2, cathode on 3) used as a BAT54W: the
+        # symbol's pin 2 is unconnected, and its pad must stay so on the board
+        d = b.part(dref, "Diode", "BAT54W", "Package_TO_SOT_SMD:SOT-323_SC-70", "BAT54CW", sheet="io", PcbNear="U14")
         rs = R("1k", "io", near="J12")                   # a pot at its end stop is ~0 ohm: limit the discharge current
         b.net(name, j12.pin(jpin), rs.pin(1))
         b.net(name + "_C", rs.pin(2), c.pin(1), q1.pin(qc), u14.pin(gin))
@@ -675,8 +677,8 @@ def build():
     buffer("U20", "U6", [("CPUCLK", "CPUCLK"), ("HSYNC", "HSYNC"), ("VSYNC", "VSYNC")])
 
     # ------------------------------------------------------------------ HDMI (J15, back edge)
-    # HSTX's eight pins, each through 270 ohms (two 4 x 0603 arrays, a pair in neighboring
-    # elements), to a type A socket: data 0 on pins 7 and 9, the clock on 10 and 12, data 2 on
+    # HSTX's eight pins, each through 270 ohms (eight single 0603 since 2026-12-07, no 4 x 270
+    # array being found at JLCPCB; R<pair>P and R<pair>N belong side by side), to a type A socket: data 0 on pins 7 and 9, the clock on 10 and 12, data 2 on
     # 1 and 3, data 1 on 4 and 6, as rp2350/hdmi-audio-test was wired.  A TPD4E05U06 at the
     # socket on each four wires.  The socket's 5 V (pin 18) comes through an AP2331SA, a 0.2 A
     # switch that limits at 0.4 A and blocks current coming back from a display; it is drawn
@@ -684,16 +686,14 @@ def build():
     # CEC, DDC (SCL, SDA), the utility pin and hot plug detect are not connected: the firmware
     # sends the one mode every display accepts and does not ask the display what it is.
     j15 = b.part("J15", "Connector", "HDMI_A", "Connector_Video:HDMI_A_Amphenol_10029449-x01xLF_Horizontal", "HDMI", sheet="sockets")
-    rn_h = [b.part(f"RN{i}", "Device", "R_Pack04", "Resistor_SMD:R_Array_Convex_4x0603", "4x270", sheet="sockets", PcbNear="U16")
-            for i in (7, 8)]
     esd_h = [b.part(ref, "Power_Protection", "TPD4E05U06DQA", "Package_SON:USON-10_2.5x1.0mm_P0.5mm", "TPD4E05U06", sheet="sockets", PcbNear="J15")
              for ref in ("U24", "U25")]
     hdmi = [("HDMI_D0P", "D0+"), ("HDMI_D0N", "D0-"), ("HDMI_CKP", "CK+"), ("HDMI_CKN", "CK-"),
             ("HDMI_D2P", "D2+"), ("HDMI_D2N", "D2-"), ("HDMI_D1P", "D1+"), ("HDMI_D1N", "D1-")]
     for k, (sig, jpin) in enumerate(hdmi):
-        pack, elem = rn_h[k // 4], k % 4 + 1
-        b.net(f"RP_{sig}", gp[sig], pack.pin(str(elem)))                    # R1.1 = pin 1 .. R4.1 = pin 4
-        b.net(sig, pack.pin(str(9 - elem)), j15.pin(jpin), esd_h[k // 4].pin(("1", "2", "4", "5")[k % 4]))
+        r_h = R("270", "sockets", near="U16")
+        b.net(f"RP_{sig}", gp[sig], r_h.pin(1))
+        b.net(sig, r_h.pin(2), j15.pin(jpin), esd_h[k // 4].pin(("1", "2", "4", "5")[k % 4]))
     for u in esd_h:
         b.power("GND", u.pin("3"), u.pin("8"))
         u.nc("6", "7", "9", "10")
@@ -713,12 +713,14 @@ def build():
     # ohms in series with each data wire; 15 k from each data wire to ground (a host holds
     # both low to see an empty socket, and 15 k is USB's figure for it and what the chip's
     # own USB port has; the bench test's 4.7 k to 8.2 k were for the A2 stepping's fault); a
-    # USBLC6-2SC6 at the socket.  EN has 10 k to ground beside the chip's own pull-down, so
+    # SRV05-4 at the socket, drawn with the USBLC6-2SC6's symbol (the same footprint; where that
+    # part has one wire on pins 1 and 6 and the other on 3 and 4, this one has a channel on each
+    # of the four).  EN has 10 k to ground beside the chip's own pull-down, so
     # the sockets are off until the firmware turns them on; FLT has 10 k to 3.3 V.
     for port, jref, uref, eref in (("A", "J16", "U21", "U26"), ("B", "J17", "U22", "U27")):
         j = b.part(jref, "Connector", "USB_A", "Connector_USB:USB_A_Molex_67643_Horizontal", f"USB-A {port}", sheet="sockets")
         sw = b.part(uref, "Power_Management", "TPS2051CDBV", "Package_TO_SOT_SMD:SOT-23-5", "TPS2051C", sheet="sockets", PcbNear=jref)
-        esd = b.part(eref, "Power_Protection", "USBLC6-2SC6", "Package_TO_SOT_SMD:SOT-23-6", "USBLC6-2SC6", sheet="sockets", PcbNear=jref)
+        esd = b.part(eref, "Power_Protection", "USBLC6-2SC6", "Package_TO_SOT_SMD:SOT-23-6", "SRV05-4", sheet="sockets", PcbNear=jref)
         vbus = f"USB_{port}_VBUS"
         b.power("VCC", sw.pin("IN"))
         b.power("GND", sw.pin("GND"), j.pin("GND"), j.pin("Shield"), esd.pin("2"))

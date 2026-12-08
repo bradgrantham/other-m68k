@@ -312,13 +312,13 @@
       "note": "data sheet (Zhuhai Hongjiacheng, rev 2.0) read 2026-12-06: pins 1 E1, 2 B1, 3 C2, 4 E2, 5 B2, 6 C1 as the symbol has them; 40 V, 200 mA, gain 100 to 300 at 10 mA, 0.3 V saturated at 50 mA. Diodes Incorporated MMDT3904-7-F (LCSC C8706, an extended part) is the part rev C3 had",
       "assembly": "pcba"
     },
-    "BAT54W|*": {
-      "mfr": "Nexperia",
-      "mpn": "BAT54W,115",
-      "lcsc": "C8657",
-      "jlc": "extended",
-      "desc": "Schottky diode 30 V 200 mA, SOT-323",
-      "note": "DigiKey/Mouser/LCSC stocked",
+    "BAT54CW|*": {
+      "mfr": "hongjiacheng",
+      "mpn": "BAT54CW",
+      "lcsc": "C22392482",
+      "jlc": "preferred",
+      "desc": "two Schottky diodes 30 V 200 mA with a common cathode, SOT-323; one of the two is used",
+      "note": "On the BAT54W's footprint with pin 2 unconnected. Data sheet (Zhuhai Hongjiacheng, BAT54W to BAT54SW, read 2026-12-07): anodes 1 and 2, cathode 3; 0.24 V at most at 0.1 mA, 0.32 V at 1 mA. Nexperia BAT54W,115 (LCSC C8657, an extended part) is the part rev C3 had",
       "assembly": "pcba"
     },
     "15nF|Capacitor_SMD:C_0603_1608Metric": {
@@ -566,13 +566,13 @@
       "note": "the footprint is KiCad's for this drawing; -001RLF is the reel, -001TLF the tray. JLCPCB's page for C428493 names this part, extended, Economic and Standard assembly (read 2026-12-07); C427307 is the -111RLF",
       "assembly": "pcba"
     },
-    "4x270|Resistor_SMD:R_Array_Convex_4x0603": {
-      "mfr": "Yageo",
-      "mpn": "YC164-JR-07270RL",
-      "jlc": "extended",
-      "desc": "4 x 270 ohm resistor array, 4x0603 convex (1206 size)",
-      "verify": true,
-      "note": "270 ohms in each HDMI wire: the usual figure for an RP2350's HSTX pins; the bench test ran on 220. no listing at LCSC or JLCPCB was found for this Yageo number or for UNI-ROYAL's 4D03WGJ0271T5E (searched 2026-12-05 and 2026-12-07); eight single 270 ohm 0603 (C22966, a basic part) would do the same work",
+    "270|Resistor_SMD:R_0603_1608Metric": {
+      "mfr": "UNI-ROYAL",
+      "mpn": "0603WAF2700T5E",
+      "lcsc": "C22966",
+      "jlc": "basic",
+      "desc": "270 ohm 1% 0603",
+      "note": "270 ohms in each HDMI wire: the usual figure for an RP2350's HSTX pins; the bench test ran on 220. Eight single resistors because no 4 x 270 array was found at LCSC or JLCPCB (Yageo YC164-JR-07270RL, UNI-ROYAL 4D03WGJ0271T5E; searched 2026-12-05 and 2026-12-07)",
       "assembly": "pcba"
     },
     "TPD4E05U06|*": {
@@ -618,13 +618,13 @@
       "note": "Data sheet TI SLVSAU6: 1 OUT, 2 GND, 3 FLT, 4 EN, 5 IN; EN high at 2 V. Diodes AP2151W has the same pins and ratings (from memory)",
       "assembly": "pcba"
     },
-    "USBLC6-2SC6|*": {
-      "mfr": "STMicroelectronics",
-      "mpn": "USBLC6-2SC6",
-      "lcsc": "C7519",
-      "jlc": "extended",
-      "desc": "ESD protection for a USB pair and its VBUS, SOT-23-6",
-      "note": "May be left off: nothing depends on it",
+    "SRV05-4|*": {
+      "mfr": "ProTek Devices",
+      "mpn": "SRV05-4-P-T7",
+      "lcsc": "C85364",
+      "jlc": "preferred",
+      "desc": "ESD protection for four lines and a supply, SOT-23-6 (a USB pair and its VBUS, two channels a wire)",
+      "note": "May be left off: nothing depends on it. Data sheet read 2026-12-07: 1, 3, 4, 6 the lines, 2 ground, 5 the supply; 3.5 pF typical a line to ground, so about 7 pF a wire here. ST USBLC6-2SC6 (LCSC C7519, an extended part) fits the same pads and nets",
       "assembly": "pcba"
     },
     "100nF|Capacitor_SMD:C_0402_1005Metric": {

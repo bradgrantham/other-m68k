@@ -1542,7 +1542,7 @@ pads and the pin numbering but not the fit in the case.
 | U8, U9 | SN74AHCT245DW, SOIC-20W | KiCad library | work |
 | U11 | AD724JRZ, SOIC-16W | KiCad library | works |
 | U12, U13 | AP2112K (SOT-23-5), MCP130T (SOT-23) | KiCad library | work (3.3 V present, reset works). Rev 2's U12 is an AP2114H-3.3 in SOT-223 (2026-12-05), a footprint this board has not had |
-| U14, Q1, D6, D7 | 74HC14, MMDT3904, BAT54W | KiCad library | untested (paddle circuit); D8 (serial B) is not on rev 2 |
+| U14, Q1, D6, D7 | 74HC14, MMDT3904, BAT54W (a BAT54CW on the same pads on rev 2) | KiCad library | untested (paddle circuit); D8 (serial B) is not on rev 2 |
 | X1, Y1, Y2 | oscillator, two HC-49 crystals | KiCad library | work |
 | C37-C39, C51 | 6.3 mm radial electrolytics | KiCad library | C37 works (composite); others untested |
 | SW1, SW2 | B3F-1000 | KiCad library | SW1 works; SW2 untested |
@@ -1572,8 +1572,10 @@ here is a quote. The levers, largest first as far as I can judge:
   loading fee. Choosing the new parts and re-choosing the
   existing small ones from that list is worth a pass. Done 2026-12-05 for the resistors,
   capacitors and diodes: `kicad/parts.json` has each part's class. 26 kinds were left that
-  carry the fee, and 20 since 2026-12-06 (basic lights, one size of 27 ohm resistor,
-  JLCPCB's preferred MMDT3904, X7R for the audio input's two filter capacitors).
+  carry the fee, 20 since 2026-12-06 (basic lights, one size of 27 ohm resistor,
+  JLCPCB's preferred MMDT3904, X7R for the audio input's two filter capacitors) and 17
+  since 2026-12-07 (single 270 ohm resistors for the HDMI wires' arrays, a preferred
+  BAT54CW and SRV05-4).
 * **Quantity.** The minimum order is usually five bare boards, with assembly on two or
   more. One assembled board and four bare ones may not be the cheapest combination.
 * **Parts in hand.** To be listed: which of the socketed chips, crystals, connectors and

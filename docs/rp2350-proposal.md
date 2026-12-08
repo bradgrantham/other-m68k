@@ -57,10 +57,10 @@ picture on composite, and cannot be typed at (accepted, 2026-11-30).
 **Drawn (2026-12-05).** The schematic has all of it, on two sheets, and the spec has the
 table of the chip's pins (`rp`; `generated/rp_pins.h` for its firmware). The parts chosen
 in drawing it, each of which is one line in `kicad/README.md`, "The RP2354B's sheets", with
-its reason: 270 ohm arrays, a TPD4E05U06 on each four HDMI wires and an AP2331SA (0.2 A,
+its reason: 270 ohms in each HDMI wire (arrays as drawn; eight single resistors since 2026-12-07), a TPD4E05U06 on each four HDMI wires and an AP2331SA (0.2 A,
 blocks current coming back) for the socket's 5 V; a TPS2051C (rated 0.5 A) for each USB-A socket
 with its own enable and fault pins, 27 ohms in series with each data wire, 15 k to ground
-and a USBLC6-2SC6; a BOOTSEL button and no reset button; a six-pin debug header that is not
+and a USBLC6-2SC6 (an SRV05-4 since 2026-12-07, a part JLCPCB keeps loaded); a BOOTSEL button and no reset button; a six-pin debug header that is not
 fitted; the crystal, the inductor and the capacitors Raspberry Pi names. DDC, CEC and hot
 plug detect are not connected, as on the bench.
 

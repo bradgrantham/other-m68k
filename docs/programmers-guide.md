@@ -3962,7 +3962,7 @@ is how `make run` keeps C: from one run to the next (it saves to the image it bo
   the discharge transistor's current when the pot is at its end stop (about 0 ohm) and is
   negligible for the timing; a 74HC14 Schmitt inverter (U14)
   watches each capacitor and, once it passes the threshold, pulls the up line (paddle A) or the
-  down line (paddle B) low through a BAT54W diode (D6, D7). A dual NPN (Q1, MMDT3904), its
+  down line (paddle B) low through a Schottky diode (D6, D7). A dual NPN (Q1, MMDT3904), its
   bases driven from OP0 through 4.7 k each, shorts both capacitors while OP0 is high
   ([2.11](#the-input-and-output-ports)). A joystick has no pots, so the gates never pull its
   up and down lines; paddles have no up or down switches.

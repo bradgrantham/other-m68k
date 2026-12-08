@@ -13,7 +13,7 @@ and the 68HC000, composite video from eight CPLD2 pins and a resistor network (n
 S-video jack), the audio output's divider, and the audio input (jack
 J14, nine passive parts and the comparator U15, a TLV3201). It takes every value of the video network, the
 audio output's filter and the audio input from `spec/board.json`. `make sch-board` builds
-it: 11 pages, ERC clean, the netlist equal to the description (285 nets, 237 parts). **The
+it: 11 pages, ERC clean, the netlist equal to the description (285 nets, 243 parts). **The
 RP2354B decided on 2026-12-04 is drawn (2026-12-05)**, on two sheets: the chip with its
 crystal, core regulator, four 74LVC541 buffers, BOOTSEL button and debug header, and the
 HDMI socket, the two USB-A sockets and their power switches; the USB-C socket is the 16-pin
@@ -33,7 +33,7 @@ assembled by JLCPCB with parts from LCSC (Brad, 2026-12-05: "I'm going to try to
 JLCPCB, so I suppose we'll source parts through LCSC"). Who fits what was agreed the same
 day and is in "Assembly package" below: JLCPCB mounts the surface-mount parts, and
 everything through-hole and the two SOIC-20 are soldered by hand. Of the 61 kinds JLCPCB
-mounts, 60 have an LCSC number; the 4 x 270 ohm array does not.
+mounts, every one has an LCSC number.
 
 ```
 make sch-board # schematic (10 sheets), ERC, netlist check, PDF: all that is revision 2 so far
@@ -82,7 +82,7 @@ one node reads without its labels running together.
 | 8 | io | U10 MC68681 DUART, Y1 3.6864 MHz, J2 FTDI (channel A), J11 FTDI (channel B), U13 MCP130 + SW1 reset, DUART pull-ups, J12 Atari joystick/paddle port with U14 74HC14, Q1 dual NPN, D6/D7, F2 |
 | 9 | power | J1 USB-C (16 pins: power, and the data pair to the RP2354B), F1 polyfuse, CC pull-downs, bulk capacitors, D5 power LED, U12 AP2114H-3.3 (SOT-223), H1..H4, test pads |
 | 10 | rp | U16 RP2354B with its decoupling, L1 and the core regulator's capacitors, Y3 12 MHz, SW3 BOOTSEL, the 27 ohm resistors of its own USB port, J18 debug header, D9, and U17..U20, the four 74LVC541 buffers between 5 V logic and its inputs |
-| 11 | sockets | J15 HDMI with RN7/RN8 (4 x 270 ohms), U24/U25 protection and U23, the switch for its 5 V; J16 and J17 USB-A, each with a TPS2051C power switch (U21, U22), 220 uF, series and pull-down resistors and a USBLC6-2SC6 (U26, U27) |
+| 11 | sockets | J15 HDMI with eight 270 ohm resistors, U24/U25 protection and U23, the switch for its 5 V; J16 and J17 USB-A, each with a TPS2051C power switch (U21, U22), 220 uF, series and pull-down resistors and an SRV05-4 (U26, U27) |
 
 Net names follow the spec (`A1..A23`, `D0..D15` CPU data bus, `MD0..MD15` SRAM-side bus,
 `MA0..MA16` SRAM address, `AS`, `UDS`, `LDS`, `RW`, `DTACK`, `BERR`, `VPA`, `ROMOE`, `ROMWE`,
@@ -187,8 +187,9 @@ polarity is in `spec/board.json`. Rails: `VCC` (+5 V), `GND`, `+3V3` (SD card on
     button.
   * *J18*, six pins, not fitted: SWCLK, GND, SWDIO, RUN, and UART0's TX and RX (GPIO 28 and
     29) for the firmware's own messages.
-  * *HDMI.* The pairs in the order the bench test used, 270 ohms in each wire (two 4 x 0603
-    arrays), a TPD4E05U06 on each four wires at the socket. Its 5 V through an AP2331SA,
+  * *HDMI.* The pairs in the order the bench test used, 270 ohms in each wire (eight single
+    0603 since 2026-12-07, when no 4 x 270 array was found at JLCPCB; the two of a pair
+    go side by side), a TPD4E05U06 on each four wires at the socket. Its 5 V through an AP2331SA,
     which limits at 0.4 A and blocks current coming back from a display with the board off;
     drawn with the MCP1700 symbol, whose three pins are the same. DDC, CEC, the utility pin
     and hot plug detect are not connected, as on the bench, where six displays of six
@@ -212,7 +213,7 @@ polarity is in `spec/board.json`. Rails: `VCC` (+5 V), `GND`, `+3V3` (SD card on
     twice as hard as USB allows for. An A2 chip must not be fitted with 15 k. For the
     firmware: the PIO USB library turns on the pads' own pull-downs (36 to 113 k), which
     beside 15 k make 10.6 to 13.2 k; turn them off on these four pins after it starts.
-    A USBLC6-2SC6 at each socket.
+    An SRV05-4 at each socket (a USBLC6-2SC6 until 2026-12-07; the same pads and nets).
   * *The protection parts* (U24 to U27) hang on their wires and may be left off the board
     without another change.
 * **68681 unused inputs** IP0..IP5: 10 k to VCC each (data sheet: "operation is enhanced if
@@ -239,7 +240,8 @@ polarity is in `spec/board.json`. Rails: `VCC` (+5 V), `GND`, `+3V3` (SD card on
   3 left, 4 right, 5 pot B, 6 fire, 7 +5 V through F2 200 mA polyfuse, 8 GND, 9 pot A, shell
   GND). The switches go through 1 k into the DUART's IP0..IP4, which already have 10 k pull-ups.
   Each pot charges, through 1 k, a 15 nF capacitor to ground; a 74HC14 gate (U14) watches it and pulls the up
-  (A) or down (B) line low through a BAT54W when it passes the threshold; Q1 (MMDT3904) shorts
+  (A) or down (B) line low through a diode (one half of a BAT54CW since 2026-12-07; a
+  BAT54W on rev C3) when it passes the threshold; Q1 (MMDT3904) shorts
   both capacitors from OP0 through 4.7 k (pin high = shorted, the reset state). U14's four spare
   inputs are grounded.
 * **SD card** (rev C1, spec rev 7): native 4-bit SD bus. CLK, CMD and DAT0..3 run straight
@@ -287,7 +289,8 @@ All symbols and footprints are KiCad 9 system libraries except:
 | AP2331SA (U23) | `Regulator_Linear:MCP1700x-330xxTT` | `Package_TO_SOT_SMD:SOT-23` | no symbol for it; the MCP1700's three pins are the same (Diodes AP2331: 1 GND, 2 OUT, 3 IN) |
 | AP2114H-3.3 (U12) | `Regulator_Linear:AZ1117-3.3` | `Package_TO_SOT_SMD:SOT-223-3_TabPin2` | no symbol for it; the 1117's pins are the same (AP2114 data sheet, H package: 1 GND, 2 VOUT, 3 VIN, tab VOUT) |
 | TPD4E05U06 (U24, U25) | `Power_Protection:TPD4E05U06DQA` | `Package_SON:USON-10_2.5x1.0mm_P0.5mm` | TI SLVSBO7: 1, 2, 4, 5 the four channels, 3 and 8 ground |
-| USBLC6-2SC6 (U26, U27) | `Power_Protection:USBLC6-2SC6` | `Package_TO_SOT_SMD:SOT-23-6` | ST: 1 and 6 one wire, 3 and 4 the other, 2 ground, 5 VBUS |
+| SRV05-4 (U26, U27) | `Power_Protection:USBLC6-2SC6` | `Package_TO_SOT_SMD:SOT-23-6` | no symbol for it; drawn as the USBLC6-2SC6, which fits the same pads (ST: 1 and 6 one wire, 3 and 4 the other, 2 ground, 5 VBUS; ProTek SRV05-4: 1, 3, 4, 6 four lines, 2 ground, 5 the supply) |
+| BAT54CW (D6, D7) | `Diode:BAT54W` | `Package_TO_SOT_SMD:SOT-323_SC-70` | drawn as the BAT54W (1 anode, 2 not connected, 3 cathode); the BAT54CW has a second anode on pin 2, whose pad must stay unconnected |
 | HDMI (J15) | `Connector:HDMI_A` | `Connector_Video:HDMI_A_Amphenol_10029449-x01xLF_Horizontal` | type A: 1/3 data 2, 4/6 data 1, 7/9 data 0, 10/12 clock, 18 +5 V |
 | USB-A (J16, J17) | `Connector:USB_A` | `Connector_USB:USB_A_Molex_67643_Horizontal` | single, through hole |
 | USB-C (J1) | `Connector:USB_C_Receptacle_USB2.0_16P` | `Connector_USB:USB_C_Receptacle_GCT_USB4105-xx-A_16P_TopMnt_Horizontal` | A6/B6 and A7/B7 joined |
@@ -319,7 +322,8 @@ surface-mount parts on for $200, against about $480 that the same from PCBWay ca
 shipping and tariffs. Brad: parts the size of rev C3's lights and smaller are not for
 hand soldering ("I don't think I want to hand-solder items sized like the LEDs on the
 Griffin Jr rev 1"), a chip with legs like the AD724 is fine, and so is everything
-through-hole, "including PLCC-84 and DIP and jacks". So JLCPCB mounts 195 parts a board,
+through-hole, "including PLCC-84 and DIP and jacks". So JLCPCB mounts 201 parts a board (195 until
+the HDMI wires' two arrays became eight resistors),
 and what is left for the iron is the two SOIC-20 transceivers U8 and U9, for which no LCSC
 listing in that package was found, and the through-hole parts: the eight sockets, the
 connectors and jacks, the headers, the buttons, the electrolytic capacitors, the crystal
@@ -331,12 +335,12 @@ whatever the number of that kind, so each mounted entry has its class in `jlc`: 
 The basic and preferred classes come from a public copy of JLCPCB's list
 (`cdfer.github.io/jlcpcb-parts-database`, rows dated up to 2026-11-20), and the maker and
 part number of those entries are the list's, so a resistor that was a Yageo for PCBWay is
-now the UNI-ROYAL one JLCPCB keeps loaded. The count on 2026-12-06: 34 basic kinds (149
-parts a board), 7 preferred (13) and 20 extended (33). Every resistor value of the video
+now the UNI-ROYAL one JLCPCB keeps loaded. The count on 2026-12-07: 35 basic kinds (157
+parts a board), 9 preferred (17) and 17 extended (27). Every resistor value of the video
 and audio networks is basic or preferred. The extended kinds are the RP2354B, its inductor
 and crystal, the 74LVC541A, the regulator, supervisor, comparator and power switches, the
-two kinds of protection part, the HDMI, USB-C and microSD sockets, both fuses, both
-resistor arrays, the BAT54W and the C0G capacitor of the audio input's ramp. JLCPCB's
+HDMI wires' protection part, the HDMI, USB-C and microSD sockets, both fuses, the 4 x 100
+resistor array and the C0G capacitor of the audio input's ramp. JLCPCB's
 pages gave about $3 for each extended kind
 and one outside page says about $1.50 since 2025-12-19; no order has been quoted.
 The RP2354B's page at JLCPCB gives its assembly type as "Economic and Standard", and
@@ -370,10 +374,11 @@ socket (C428493) and the 4 x 100 array (C25506), each an extended part for Econo
 Standard assembly; stock was not read and is for the day of the order. No 4 x 270 ohm
 array was found at LCSC or JLCPCB under either maker's number.
 
-Proposed and not decided, each taking one kind off the extended list (20 would become 16):
+Three more changes on 2026-12-07 (Brad: "yes on your three suggestions"), each taking one
+kind off the extended list:
 
 * **Eight single 270 ohm 0603** (C22966, basic) in place of the two 4 x 270 arrays, which
-  also ends the search for the array. A change of footprint, so before the layout.
+  also ends the search for the array.
 * **BAT54CW** from Hongjiacheng (C22392482, preferred) for D6 and D7 on the BAT54W's
   footprint: its data sheet has anodes on pins 1 and 2 and the cathode on pin 3, so with
   pin 2's pad left unconnected, as the symbol has it, it is the BAT54W; the forward voltage
@@ -382,9 +387,10 @@ Proposed and not decided, each taking one kind off the extended list (20 would b
   footprint and nets: pins 1, 3, 4 and 6 are four lines, 2 ground and 5 the supply, so each
   USB wire has two of its channels where the USBLC6 has one line on two pins, about 7 pF a
   wire in place of 3.5.
-* **4 x 470 ohm arrays** (C25510, preferred) for the six 4 x 100 at the analyzer header J9,
-  which slows the edges the analyzer sees by some 10 ns; it belongs with the question of
-  that header.
+
+Proposed and not decided: **4 x 470 ohm arrays** (C25510, preferred) for the six 4 x 100
+at the analyzer header J9, which slows the edges the analyzer sees by some 10 ns; it
+belongs with the question of that header.
 
 `board.py` attaches these as symbol fields (`Manufacturer`, `MPN`, `LCSC`, `Assembly`,
 `Desc`, `Socket_*`, `Chip_Supply`), so they reach the schematic, the XML netlist and KiCad's
