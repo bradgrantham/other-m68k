@@ -1011,11 +1011,19 @@ changes is how the two headers are reached (fix 8 above):
 * **To settle at placement, with a breakout in hand and a 1:1 print, not from a photo:**
   * *Which end pin 1 is at,* so that the breakout lies component side up. Turned to point
     out of the back edge, the library footprint has pin 1 (ground) at the left, seen from
-    above with the back edge away. I think a breakout held component side up wants ground
-    at the right, which would mean wiring the header in reverse order or putting it on the
-    bottom of the board, but that is from memory of the breakouts' markings. Griffin's
-    header has this fault (`../griffin/griffin.md`: "flip the FTDI (currently 180° /
-    upside-down on the 90° header)").
+    above with the back edge away (its pads run along +y and its pins along +x). **Looked
+    up 2026-12-08 and right as drawn for the breakout Brad uses most**, SparkFun's Serial
+    Basic: in SparkFun's board files for both versions (github.com/sparkfun,
+    `Serial_Basic_Breakout-CH340G` and `-CH340C`, `Hardware/*.brd`) the six-way socket is on
+    the bottom of the breakout at the end away from the USB socket, and with the breakout's
+    top up and that end toward you the order from the left is DTR, RXI, TXO, VCC, CTS, GND
+    ("GRN" to "BLK" on its silkscreen); turned to face the back of this board, that is
+    ground at the left, the footprint's pin 1. An earlier note here expected ground at the
+    right, from memory; the files say otherwise. Brad's second breakout, DFRobot's, was not
+    looked up, and is expected to agree because both plug into the same Arduino header.
+    Still to be checked with a breakout and a 1:1 print before ordering. (Griffin's header
+    is the other way: `../griffin/griffin.md`, "flip the FTDI (currently 180° /
+    upside-down on the 90° header)".)
   * *How far the pins reach.* Either the tips come to about the outer face of the wall, so
     that the breakout's socket seats fully with the breakout's own board outside the case
     and the opening need only pass the socket, or the opening is made 19 mm wide for the

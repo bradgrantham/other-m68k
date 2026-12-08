@@ -187,7 +187,12 @@ polarity is in `spec/board.json`. Rails: `VCC` (+5 V), `GND`, `+3V3` (SD card on
     chip with nothing in its flash does that by itself, so the first firmware needs no
     button.
   * *J18*, six pins, not fitted: SWCLK, GND, SWDIO, RUN, and UART0's TX and RX (GPIO 28 and
-    29) for the firmware's own messages.
+    29) for the firmware's own messages. The order stays as drawn (2026-12-08): the probe
+    is to be a Pico running Raspberry Pi's debug probe firmware, joined by single jumper
+    wires, so no cable's order has to be matched (Brad: "I can use a Pico as a probe or I
+    can use an ST-Link V2 with duponts"). The ST-Link is not expected to work: OpenOCD
+    sets the RP2350 up with `-adiv6`, and the ST-Link's own firmware is reported not to
+    speak multidrop SWD (found in a search, not tried here).
   * *HDMI.* The pairs in the order the bench test used, 270 ohms in each wire (eight single
     0603 since 2026-12-07, when no 4 x 270 array was found at JLCPCB; the two of a pair
     go side by side), a TPD4E05U06 on each four wires at the socket. Its 5 V through an AP2331SA,
@@ -232,6 +237,10 @@ polarity is in `spec/board.json`. Rails: `VCC` (+5 V), `GND`, `+3V3` (SD card on
   that Adafruit's FT232H breakout (the USB-C one, the adapter in hand) has side by side.
   No supply pin: the adapter has its own USB cable. Chain: header TDI -> U6 (TDI 14, TDO
   71) -> U7 TDI -> U7 TDO -> header. 10 k pull-ups on TMS and on both TDIs.
+  * *Which way round, for the layout* (Brad, 2026-12-08: "GND is nearer the USB-C socket.
+    I'd prefer the USB-C to be towards the back so that means GND at the rear then D0
+    through D3 increasing forward"): the row runs front to back with pin 1, ground, at the
+    back, so the standing adapter's USB-C socket points to the back.
   * *How the adapter sits* (Brad, 2026-12-08): J7 is inboard, wherever it fits, and the
     adapter gets a right-angle socket in place of its straight one, so that it stands on
     edge in J7 with its USB cable well above the board. A header at the board's edge was
