@@ -4,6 +4,7 @@
 #   make route    autoroute with freerouting under route_watch.py, import the SES, DRC again, unrouted count
 #   make fab      Gerbers (+zip), drill, BOM, JLCPCB/PCBWay assembly files into build/fab (from the routed board)
 #   make release  copy the KiCad project (routed board), schematic PDF, board SVGs and the fab package into release/ (tracked in git)
+#   make gather   parts-to-gather.csv: what we buy and fit ourselves, from the netlist and parts.json (tracked in git)
 #   make test     the small spike board (regression for gen_sch.py / gen_pcb.py)
 #   make clean
 
@@ -29,7 +30,7 @@ B    := $(BUILD)/other-m68k
 BN   := other-m68k
 FAB  := $(BUILD)/fab
 
-.PHONY: board sch-board pcb-board route fab release test sch pcb route-test clean
+.PHONY: board sch-board pcb-board route fab release test sch pcb route-test clean gather
 
 board: pcb-board
 
@@ -43,6 +44,10 @@ sch-board: $(B)/$(BN).kicad_sch
 	$(KICAD_CLI) sch export netlist --format kicadsexpr -o $(B)/$(BN).net $(B)/$(BN).kicad_sch
 	$(PYTHON) check_netlist.py board.py $(B)/$(BN).xml
 	$(KICAD_CLI) sch export pdf -o $(B)/$(BN).pdf $(B)/$(BN).kicad_sch
+
+# the parts we buy and fit ourselves, as a checklist (tracked in git; rewritten whole)
+gather: sch-board
+	$(PYTHON) gather.py $(B)/$(BN).xml parts-to-gather.csv
 
 pcb-board: sch-board placement.json
 	$(PYTHON) gen_pcb.py build $(B)/$(BN).net $(B)/$(BN).kicad_pcb --placement placement.json

@@ -867,6 +867,26 @@
     }
   },
   "extras": [],
+  "bench": [
+    {
+      "for": "JTAG, J7",
+      "part": "socket (female header) 1x5 2.54 mm, right angle, for Adafruit's FT232H breakout in place of its straight one",
+      "qty": 1,
+      "note": "so the adapter stands on edge in J7 (kicad/README.md, \"JTAG header\"); the adapter itself is in hand"
+    },
+    {
+      "for": "analyzers, J9 and J19",
+      "part": "jumper wires, pin to socket, about 10 cm",
+      "qty": 3,
+      "note": "the chain between the two analyzers' 3-pin connectors: pin 1 the chain signal, pin 3 ground, the third wire spare; the two analyzers are in hand"
+    },
+    {
+      "for": "RP2354B debug, J18",
+      "part": "Raspberry Pi Pico (or Pico 2) to run the debug probe firmware, with jumper wires socket to socket",
+      "qty": 1,
+      "note": "SWCLK, SWDIO, ground and the UART pair; only needed while the RP2354B's firmware is being written"
+    }
+  ],
   "jlc_rotation": {
     "_comment": "footprint-name regex -> degrees to add to KiCad's rotation for the JLCPCB CPL; fill in after JLCPCB's DFM preview shows a turned part",
     "rules": {}

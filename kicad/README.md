@@ -20,8 +20,8 @@ HDMI socket, the two USB-A sockets and their power switches; the USB-C socket is
 one, with its data pair to the chip. Which GPIO is which signal is the spec's table
 (`rp.pins`), which `board.py` reads; "The RP2354B's sheets" below has what was chosen
 here. The PS/2 sockets J3 and J13 are out. Nothing after the schematic
-has been done for revision 2. `placement.json`, `release/`, `ORDER.md` and
-`parts-to-gather.csv` are rev C3's, and so are the sections below from "Assembly package"
+has been done for revision 2. `placement.json`, `release/` and `ORDER.md`
+are rev C3's (`parts-to-gather.csv` is revision 2's since 2026-12-08), and so are the sections below from "Assembly package"
 on, except where they say otherwise; `make board` and `make route` would place and route
 revision 2's parts on rev C3's plan, which is not a board anyone should order. Connectors
 that `docs/rev2-plan.md` leaves open (the serial headers J2 and J11)
@@ -486,6 +486,15 @@ own BOM export, and it refuses to build when a part has no entry. `make fab` the
 | `other-m68k-customer-parts.csv` | the chips we fit after assembly (and who supplies each) |
 | `other-m68k-bom-check.txt` | part numbers still marked `verify` in `parts.json`, assembled parts without an MPN, parts without an LCSC number |
 | `other-m68k-gerbers.zip` | every Gerber and drill file in the directory |
+
+`make gather` (`gather.py`) writes `parts-to-gather.csv` beside this file from the
+schematic's netlist and `parts.json`: the checklist of what we buy and fit ourselves on
+revision 2. It has each socket we solder, every part marked `customer`, the chips that go
+into the sockets, the headers left off the order, and from `parts.json`'s `bench` list the
+things for the bench that are not on the board (the right-angle socket for the FT232H, the
+analyzers' chain wires, a Pico as a debug probe). Quantities are for two boards; the last
+two columns are for ticking off by hand, and the file is rewritten whole each time. A part
+whose number is still marked `verify` says so in its note.
 
 Positions follow KiCad's own position-file convention (mm, Y up, KiCad rotation), which
 both houses accept from KiCad users; `parts.json` `jlc_rotation.rules` (footprint regex ->
