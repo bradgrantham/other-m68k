@@ -251,15 +251,16 @@ polarity is in `spec/board.json`. Rails: `VCC` (+5 V), `GND`, `+3V3` (SD card on
     facing left and its USB socket toward the back, channels 1 to 12 run down the left
     column from the back and 24 down to 13 down the right, as Brad read them off the
     analyzer. The two sockets are parallel, both this way round, and far enough apart for
-    the inner analyzer's USB plug and the switch beside it: about 25 mm between them is a
-    guess to be checked with two analyzers and their cables in hand. In one line they
+    the inner analyzer's USB plug and the switch beside it: 15 mm between them (Brad,
+    2026-12-08: "I think 15mm distance can work"). In one line they
     would be 65.5 mm apart (Brad's measurement of two analyzers plugged together), but then
     the second analyzer's USB socket faces the first one's edge and a plug in it fouls the
     first analyzer (tried by Brad with a cable), and each analyzer needs its own USB cable, since the chain carries only
     the trigger (its one wire is the Pico's GPIO 0 and 1). An analyzer is 55.5 mm tall and
     65 mm long, with its USB end 18 mm behind the socket's last pin and 9 mm of board in
     front of pin 1; the socket lifts it about 8.5 mm, so low parts can sit under it.
-  * *Signals*, each through 100 ohm of a 4 x 0603 array (RN1 to RN12). J9, the first
+  * *Signals*, each through 470 ohm of a 4 x 0603 array (RN1 to RN12; rev C3 had 100 ohm,
+    and "Assembly package" has why it changed). J9, the first
     analyzer, has rev C3's list in rev C3's order: channels 1 to 24 are CPUCLK, AS, UDS,
     LDS, RW, DTACK, BERR, VPA, IPL0 to IPL2, SYSRESET, ROMOE, RAMOE, WEL, WEU, DUARTCS,
     BUFEN, HSYNC, VSYNC and A1 to A4. J19, the second (channels 25 to 48 in the analyzer's
@@ -344,7 +345,7 @@ All symbols and footprints are KiCad 9 system libraries except:
 | USB-C (J1) | `Connector:USB_C_Receptacle_USB2.0_16P` | `Connector_USB:USB_C_Receptacle_GCT_USB4105-xx-A_16P_TopMnt_Horizontal` | A6/B6 and A7/B7 joined |
 | crystal (Y3), inductor (L1) | `Device:Crystal_GND24`, `Device:L` | `Crystal:Crystal_SMD_Abracon_ABM8G-4Pin_3.2x2.5mm`, `Inductor_SMD:L_Murata_DFE201610P` | the inductor's footprint is a 2016 land pattern standing in for Abracon's own, to be checked when the board is laid out |
 | RCA (J5) | `Connector:Conn_Coaxial` | `other-m68k:RCA_CUI_RCJ-041_Horizontal` | no RCA footprint in the system libraries; dimensions from the RCJ-04x drawing |
-| analyzer sockets (J9, J19) | `Connector_Generic:Conn_02x16_Odd_Even` | `Connector_PinSocket_2.54mm:PinSocket_2x16_P2.54mm_Vertical` | pin n is pad n of the header of gusmanb's 2024 LogicAnalyzer board ("Analyzer sockets" above), 100 ohm arrays `Device:R_Pack04` / `Resistor_SMD:R_Array_Convex_4x0603` in series |
+| analyzer sockets (J9, J19) | `Connector_Generic:Conn_02x16_Odd_Even` | `Connector_PinSocket_2.54mm:PinSocket_2x16_P2.54mm_Vertical` | pin n is pad n of the header of gusmanb's 2024 LogicAnalyzer board ("Analyzer sockets" above), 470 ohm arrays `Device:R_Pack04` / `Resistor_SMD:R_Array_Convex_4x0603` in series |
 
 The project libraries are referenced from the generated `sym-lib-table` / `fp-lib-table`
 relative to the project directory (`${KIPRJMOD}/../../lib/...`), so the build directory
@@ -385,11 +386,11 @@ The basic and preferred classes come from a public copy of JLCPCB's list
 (`cdfer.github.io/jlcpcb-parts-database`, rows dated up to 2026-11-20), and the maker and
 part number of those entries are the list's, so a resistor that was a Yageo for PCBWay is
 now the UNI-ROYAL one JLCPCB keeps loaded. The count on 2026-12-08: 35 basic kinds (157
-parts a board), 9 preferred (17) and 17 extended (33). Every resistor value of the video
+parts a board), 10 preferred (29) and 16 extended (21). Every resistor value of the video
 and audio networks is basic or preferred. The extended kinds are the RP2354B, its inductor
 and crystal, the 74LVC541A, the regulator, supervisor, comparator and power switches, the
-HDMI wires' protection part, the HDMI, USB-C and microSD sockets, both fuses, the 4 x 100
-resistor array and the C0G capacitor of the audio input's ramp. JLCPCB's
+HDMI wires' protection part, the HDMI, USB-C and microSD sockets, both fuses and the C0G
+capacitor of the audio input's ramp. JLCPCB's
 pages gave about $3 for each extended kind
 and one outside page says about $1.50 since 2025-12-19; no order has been quoted.
 The RP2354B's page at JLCPCB gives its assembly type as "Economic and Standard", and
@@ -437,11 +438,12 @@ kind off the extended list:
   USB wire has two of its channels where the USBLC6 has one line on two pins, about 7 pF a
   wire in place of 3.5.
 
-Proposed and not decided: **4 x 470 ohm arrays** (C25510, preferred) for the twelve 4 x 100
-at the analyzer sockets J9 and J19, which would take that kind off the fee list (17 to 16)
-and slow the edges the analyzer sees by a few nanoseconds (470 ohm into the 10 to 20 pF
+Changed on 2026-12-08 (Brad: "I'll defer to you on the 470ohm arrays"): **4 x 470 ohm
+arrays** (C25510, preferred) for the twelve 4 x 100 (C25506, extended)
+at the analyzer sockets J9 and J19, which takes that kind off the fee list (17 to 16)
+and slows the edges the analyzer sees by a few nanoseconds (470 ohm into the 10 to 20 pF
 of a socket, a shifter's input and the trace between is 5 to 10 ns, against 1 to 2 ns for
-100 ohm; the analyzer samples every 10 ns at its fastest).
+100 ohm, reckoned and not measured; the analyzer samples every 10 ns at its fastest).
 
 `board.py` attaches these as symbol fields (`Manufacturer`, `MPN`, `LCSC`, `Assembly`,
 `Desc`, `Socket_*`, `Chip_Supply`), so they reach the schematic, the XML netlist and KiCad's

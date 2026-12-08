@@ -1052,10 +1052,11 @@ placement rule and the lists.
   analyzers.
 * Signals: the first socket has rev C3's 24 in rev C3's order; the second has IOCS, HALT,
   LINK_CLK, LINK_DAT, A5 to A8 and D0 to D15.
-* The series resistors are still 100 ohm, in twelve arrays. Open: 4 x 470 ohm arrays in
-  their place, which JLCPCB mounts without a fee (`kicad/README.md`, "Assembly package").
-* For the layout: the distance between the sockets (about 25 mm, to be checked with two
-  analyzers and their cables in hand), and the scope ground loops of fix 7.
+* The series resistors are 470 ohm in twelve arrays, where rev C3 had 100 ohm: JLCPCB
+  mounts the 470 ohm array without a fee (Brad: "I'll defer to you on the 470ohm arrays";
+  `kicad/README.md`, "Assembly package").
+* The sockets are 15 mm apart (Brad: "I think 15mm distance can work"). For the layout:
+  the scope ground loops of fix 7.
 
 ### An RP2350 as the board's peripheral adapter (proposed 2026-11-23, rejected 2026-11-29)
 
@@ -1587,7 +1588,7 @@ here is a quote. The levers, largest first as far as I can judge:
   carry the fee, 20 since 2026-12-06 (basic lights, one size of 27 ohm resistor,
   JLCPCB's preferred MMDT3904, X7R for the audio input's two filter capacitors) and 17
   since 2026-12-07 (single 270 ohm resistors for the HDMI wires' arrays, a preferred
-  BAT54CW and SRV05-4).
+  BAT54CW and SRV05-4), and 16 since 2026-12-08 (470 ohm arrays at the analyzer sockets).
 * **Quantity.** The minimum order is usually five bare boards, with assembly on two or
   more. One assembled board and four bare ones may not be the cheapest combination.
 * **Parts in hand.** To be listed: which of the socketed chips, crystals, connectors and

@@ -274,13 +274,14 @@
       "verify": true,
       "note": "rev 2 (rev C3: a 2x15 pin header, PRPC015DAAN-RC, for jumper wires); any 2x16 2.54 mm socket for 0.64 mm square pins will do; part number from memory, to be checked against the maker's drawing"
     },
-    "4x100|Resistor_SMD:R_Array_Convex_4x0603": {
+    "4x470|Resistor_SMD:R_Array_Convex_4x0603": {
       "mfr": "UNI-ROYAL",
-      "mpn": "4D03WGJ0101T5E",
-      "lcsc": "C25506",
-      "jlc": "extended",
-      "desc": "4 x 100 ohm resistor array, 4x0603 convex (1206 size); alt Panasonic EXB-38V101JV",
-      "assembly": "pcba"
+      "mpn": "4D03WGJ0471T5E",
+      "lcsc": "C25510",
+      "jlc": "preferred",
+      "desc": "4 x 470 ohm 5% resistor array, 4x0603 convex (1206 size)",
+      "assembly": "pcba",
+      "note": "rev 2, 2026-12-08: in place of the 4 x 100 ohm array of rev C3 (UNI-ROYAL 4D03WGJ0101T5E, C25506), which is an extended part at JLCPCB"
     },
     "FTDI B (GND CTS VCC TXD RXD RTS)|*": {
       "mfr": "Sullins",

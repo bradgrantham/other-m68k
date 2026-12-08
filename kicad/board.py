@@ -752,13 +752,14 @@ def build():
     # toward the front of the board and the odd pins in the column the Pico faces, so that
     # the analyzer's USB socket points to the back.  J9 is the first analyzer (channels 1-24
     # in its program), J19 the second (25-48); the two are chained by three jumper wires
-    # between the analyzers, not through this board.  Every channel goes through 100 ohm
-    # (4x0603 arrays RN1..RN12).  Pins 3 to 8 are left open: the analyzer picks its own
+    # between the analyzers, not through this board.  Every channel goes through 470 ohm
+    # (4x0603 arrays RN1..RN12; 470 and not rev C3's 100 because JLCPCB mounts that array
+    # without a fee, at the cost of edges a few ns later at the analyzer).  Pins 3 to 8 are left open: the analyzer picks its own
     # reference and its supplies and trigger are its business.
     la_a = ["CPUCLK", "AS", "UDS", "LDS", "RW", "DTACK", "BERR", "VPA", "IPL0", "IPL1", "IPL2", "SYSRESET",
             "ROMOE", "RAMOE", "WEL", "WEU", "DUARTCS", "BUFEN", "HSYNC", "VSYNC", "A1", "A2", "A3", "A4"]
     la_b = ["IOCS", "HALT", "LINK_CLK", "LINK_DAT", "A5", "A6", "A7", "A8"] + [f"D{i}" for i in range(16)]
-    rn = [b.part(f"RN{i + 1}", "Device", "R_Pack04", "Resistor_SMD:R_Array_Convex_4x0603", "4x100", sheet="cpu",
+    rn = [b.part(f"RN{i + 1}", "Device", "R_Pack04", "Resistor_SMD:R_Array_Convex_4x0603", "4x470", sheet="cpu",
                  PcbNear="J9" if i < 6 else "J19") for i in range(12)]
     for k, net in enumerate(la_a + la_b):
         pack, elem = rn[k // 4], k % 4 + 1
