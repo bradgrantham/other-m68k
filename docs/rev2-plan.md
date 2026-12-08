@@ -1584,8 +1584,20 @@ ENIG (the "web price"; the page showed a lower one for JLCPCB's desktop program)
 for the HASL boards alone: $29.88 by UPS Express Saver, marked DDP, or $15.39 by "Global
 Standard Direct Line", or $2 to use the buyer's own carrier account. So the boards arrive
 for about $60 to $88, before any tariff that the DDP price does not already include, which
-was not read. Not quoted yet: assembly (setup, stencil, the parts, the fee for each of the
-16 extended kinds) and the shipping of an order with assembled boards in it.
+was not read.
+
+**Assembly, from JLCPCB's quote form the same day (Brad),** given rev C3's Gerbers as a
+stand-in board of the same size and layers, revision 2's parts list as it stood (212 parts
+in 61 kinds, 16 of them extended) and a placement file with the parts on a grid: Economic
+assembly was offered, for 2 of the 5 boards. Boards $38.90 (engineering fee $25.00, boards
+$13.90). Assembly $96.45: setup $8.24, stencil $1.55, components $33.03 for the two boards,
+extended components fee $49.44 (16 kinds at $3.09), SMT assembly $3.27, special components
+$0.06, nitrogen reflow $0.86. Merchandise $135.35, shipping estimated at $36.20, **subtotal
+$171.55 against the aim of $200.** Not in it: ENIG in place of lead-free HASL (about $14
+more by the bare-board quote), any tariff charged after that page (no such line was
+shown), and the through-hole parts and chips fitted by hand. It is a price for that day's
+stock and for a board that is not laid out yet; whether any part was short was not
+reported.
 
 The levers, largest first as far as I can judge:
 
