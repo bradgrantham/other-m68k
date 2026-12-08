@@ -1575,8 +1575,19 @@ board is ordered.
 
 ## 4. Cost
 
-What rev C3 cost is in `kicad/ORDER.md`. What rev 2 will cost has to be quoted; no figure
-here is a quote. The levers, largest first as far as I can judge:
+What rev C3 cost is in `kicad/ORDER.md`. What rev 2 will cost has to be quoted; of the
+figures here only the following are a quote.
+
+**The bare boards, from JLCPCB's instant quote (Brad, 2026-12-08), with no files:** five
+boards of 180 x 125 mm, four layers, 1.6 mm, are $44.50 with lead-free HASL and $58.10 with
+ENIG (the "web price"; the page showed a lower one for JLCPCB's desktop program). Shipping
+for the HASL boards alone: $29.88 by UPS Express Saver, marked DDP, or $15.39 by "Global
+Standard Direct Line", or $2 to use the buyer's own carrier account. So the boards arrive
+for about $60 to $88, before any tariff that the DDP price does not already include, which
+was not read. Not quoted yet: assembly (setup, stencil, the parts, the fee for each of the
+16 extended kinds) and the shipping of an order with assembled boards in it.
+
+The levers, largest first as far as I can judge:
 
 * **Assembly scope.** Rev C3 had the fabricator fit the sockets, connectors and all
   through-hole parts. Fitting only the surface-mount passives and small ICs, and soldering
