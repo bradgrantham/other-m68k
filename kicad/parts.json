@@ -206,9 +206,10 @@
     },
     "RCA composite|*": {
       "mfr": "CUI Devices",
-      "mpn": "RCJ-041",
+      "mpn": "RCJ-044",
       "desc": "RCA jack, right angle, yellow",
-      "assembly": "customer"
+      "assembly": "customer",
+      "note": "rev 2, 2026-12-08: the family rev C3 was drawn for, kept (now Same Sky; -044 is yellow, -041 black, and any colour fits, the jacks in hand among them); its drawing (rev 1.07, 2026-10-15) has the two toes the jacks in hand have and two notches in the board edge for them, which rev C3's board lacked; stock and price not read"
     },
     "3.5mm audio|*": {
       "mfr": "CUI Devices",

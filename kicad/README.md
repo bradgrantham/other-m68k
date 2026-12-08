@@ -26,8 +26,9 @@ on, except where they say otherwise; `make board` and `make route` would place a
 revision 2's parts on rev C3's plan, which is not a board anyone should order. Connectors
 that `docs/rev2-plan.md` leaves open (the serial headers J2 and J11)
 are drawn as rev C3 had them (the analyzer sockets J9 and J19 and the JTAG header J7 are
-revision 2's, drawn 2026-12-08: "Analyzer sockets" and "JTAG header" below), and the footprint faults of its
-section 1 (J5's pads) are not fixed here (J3, the PS/2 socket, is gone). The part numbers added for
+revision 2's, drawn 2026-12-08: "Analyzer sockets" and "JTAG header" below), and of the footprint faults of its
+section 1, J5's pads are fixed in the footprint (2026-12-08; "Library choices") and its two
+notches in the board edge wait for the layout (J3, the PS/2 socket, is gone). The part numbers added for
 revision 2 are marked `verify` in `parts.json` unless they were read from the maker's data
 sheet: none has been checked against a distributor's stock. Revision 2 is meant to be
 assembled by JLCPCB with parts from LCSC (Brad, 2026-12-05: "I'm going to try to PCBA with
@@ -372,7 +373,7 @@ All symbols and footprints are KiCad 9 system libraries except:
 | USB-A (J16, J17) | `Connector:USB_A` | `Connector_USB:USB_A_Molex_67643_Horizontal` | single, through hole |
 | USB-C (J1) | `Connector:USB_C_Receptacle_USB2.0_16P` | `Connector_USB:USB_C_Receptacle_GCT_USB4105-xx-A_16P_TopMnt_Horizontal` | A6/B6 and A7/B7 joined |
 | crystal (Y3), inductor (L1) | `Device:Crystal_GND24`, `Device:L` | `Crystal:Crystal_SMD_Abracon_ABM8G-4Pin_3.2x2.5mm`, `Inductor_SMD:L_Murata_DFE201610P` | the inductor's footprint is a 2016 land pattern standing in for Abracon's own, to be checked when the board is laid out |
-| RCA (J5) | `Connector:Conn_Coaxial` | `other-m68k:RCA_CUI_RCJ-041_Horizontal` | no RCA footprint in the system libraries; dimensions from the RCJ-04x drawing |
+| RCA (J5) | `Connector:Conn_Coaxial` | `other-m68k:RCA_CUI_RCJ-041_Horizontal` | no RCA footprint in the system libraries; dimensions from the RCJ-04x drawing. Revision 2 keeps the family (RCJ-044 is the yellow one; Brad, 2026-12-08: "Just pick a part"), because its drawing (Same Sky, rev 1.07 of 2026-10-15) explains both of rev C3's faults. The pads: the front slot (x = 4, 1.3 x 2.5) is the maker's terminal 1, the shell, and the rear slot (x = 8.5, 2.5 x 1.0) is terminal 2, the centre, which is what the meter found on rev C3; the footprint now numbers the rear slot 1 (centre) and the front slot 2 (shell). The toes: the body has two feet 1.5 mm below the board top at its front (7 mm between them), and the recommended layout cuts two notches in the board edge for them, 1.7 mm deep and from 3.35 to 5.15 mm either side of the axis; rev C3's board had none, so the jack could not sit down with its face at the edge. The footprint draws the notches on `Dwgs.User`; cutting them in the outline is for the layout (`gen_pcb.py` draws a plain rectangle today), a little wider than drawn, since a toe has 0.15 mm a side and the router leaves round corners. With them the body ends at the edge and nothing is below the board outside it, which is what the case wanted. Also from the drawing, for the case: the barrel is 8.3 mm across and 9.4 mm long, its axis 6.5 mm above the board, the body 11.5 mm above it (`enclosure/parts.json` has 5.5 and 10.5, marked verify). Kycon's KLPX-0848A-2-Y has the same two slots and toes and would be a second source. To check on a jack in hand with calipers and a meter: the toes' size and the 7 mm between them, the barrel's length, that the front tab is the shell, and that the pins (2.4 and 2.5 mm long) come through a 1.6 mm board far enough to solder |
 | analyzer sockets (J9, J19) | `Connector_Generic:Conn_02x16_Odd_Even` | `Connector_PinSocket_2.54mm:PinSocket_2x16_P2.54mm_Vertical` | pin n is pad n of the header of gusmanb's 2024 LogicAnalyzer board ("Analyzer sockets" above), 470 ohm arrays `Device:R_Pack04` / `Resistor_SMD:R_Array_Convex_4x0603` in series |
 
 The project libraries are referenced from the generated `sym-lib-table` / `fp-lib-table`
@@ -663,6 +664,8 @@ and then in `kicad/lib/`.
   measurements in `enclosure/README.md`, "First assembly"**).** Not decided yet:
   * J5 RCA: the jacks in hand have toes that hang over the board edge and do not suit the
     footprint or the case; another jack is to be chosen and the footprint checked against it.
+    Revision 2 (2026-12-08): the same jack, with the two notches in the board edge that its
+    maker's drawing asks for and rev C3's board lacked ("Library choices", the RCA row).
   * J2/J11 serial: right-angle 1x6 headers reached through a wall notch are not practical in
     the case as rev C3 has them. Decided for revision 2 (2026-11-29; `docs/rev2-plan.md`,
     "Serial"): they stay 6-pin FTDI headers, as right-angle parts in the horizontal footprint,
@@ -723,7 +726,8 @@ and then in `kicad/lib/`.
     the drawing and not checked against a part. Swap the pad numbers (and fix the
     description) when the jack is replaced, and check the result with a meter before
     ordering. On rev C3 a TV on J5 gets inverted video and does not sync; a cable with its
-    tip on the shell and its shield on ground gives a good picture.
+    tip on the shell and its shield on ground gives a good picture. The pad numbers were
+    swapped in the footprint on 2026-12-08, for revision 2; the meter check stands.
   * **J3 (PS/2) and J10 (S-video) are unverified** for the same reason: check each pin with
     a meter against the netlist before trusting them.
 

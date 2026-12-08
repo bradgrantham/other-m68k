@@ -190,6 +190,9 @@ def build():
                 "FTDI (GND CTS VCC TXD RXD RTS)", sheet="io")
     j4 = b.part("J4", "Connector", "Micro_SD_Card_Det_Hirose_DM3AT", "Connector_Card:microSD_HC_Hirose_DM3AT-SF-PEJM5",
                 "microSD DM3AT-SF-PEJM5", sheet="cpld2")
+    # J5: pin 1 the centre contact, pin 2 the shell.  The project footprint had the two pads
+    # numbered the other way round on rev C3 (shell on the video); fixed 2026-12-08 from the
+    # maker's drawing, which also wants two notches in the board edge (kicad/README.md).
     j5 = b.part("J5", "Connector", "Conn_Coaxial", "other-m68k:RCA_CUI_RCJ-041_Horizontal", "RCA composite", sheet="video")
     j6 = b.part("J6", "Connector_Audio", "AudioJack3", "Connector_Audio:Jack_3.5mm_CUI_SJ1-3523N_Horizontal",
                 "3.5mm audio", sheet="audio")

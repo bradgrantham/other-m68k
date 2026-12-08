@@ -329,8 +329,8 @@ does.
 
 | # | item | what is wrong on rev C3 | where the detail is |
 |---|---|---|---|
-| 1 | J5 composite jack, pads | shell carries the video, centre is ground | `kicad/README.md`, "from video bring-up" |
-| 2 | J5 composite jack, part | the jacks in hand have toes that overhang the board edge; another jack is to be chosen | `enclosure/README.md`, "First assembly" item 2 |
+| 1 | J5 composite jack, pads | shell carries the video, centre is ground | `kicad/README.md`, "from video bring-up"; the footprint's pad numbers were swapped 2026-12-08, as the maker's drawing has them; to be checked with a meter on the first board |
+| 2 | J5 composite jack, part | the jacks in hand have toes that overhang the board edge; another jack is to be chosen | `enclosure/README.md`, "First assembly" item 2; decided 2026-12-08 (Brad: "Just pick a part"): the same family, RCJ-044 for a yellow one, with the two notches in the board edge that its drawing asks for and rev C3's board lacked (`kicad/README.md`, "Library choices"); the notches are cut at the layout |
 | 3 | J3 PS/2 footprint | (2026-12-04: no longer a fix for revision 2, which has no PS/2 socket; kept for the rev C3 board.) Drawn the same way as J5 and never checked; the keyboard does not respond yet. (J10, the S-video jack, was drawn the same way; it leaves the board: "One video output" above) | `kicad/README.md`; `hdl/STATUS.md`, "Open on the first rev C3 board" item 4 |
 | 4 | JTAG TCK | in-circuit programming failed once CPLD1 was running; long unterminated trace | `kicad/README.md`, "from CPLD bring-up"; in the schematic 2026-12-08: 100 ohm in series with each JTAG signal, 10 k from TCK to ground, pads for a capacitor at the far chip (`kicad/README.md`, "JTAG header"); the short single run of TCK is for the layout |
 | 5 | J7 JTAG header | ByteBlaster pinout does not suit the FT232H; wants GND, TCK, TDI, TDO, TMS in a row | same; done in the schematic 2026-12-08: one row of five in that order, inboard, the adapter standing in it on a right-angle socket |
@@ -1546,7 +1546,7 @@ pads and the pin numbering but not the fit in the case.
 
 | refs | part | footprint | state |
 |---|---|---|---|
-| J5 | RCJ-041 RCA | project: `RCA_CUI_RCJ-041_Horizontal` | **wrong**: pads swapped; part to be replaced |
+| J5 | RCJ-041 RCA | project: `RCA_CUI_RCJ-041_Horizontal` | **wrong** on rev C3: pads swapped, and no notches in the board edge for the jack's toes. Rev 2 (2026-12-08): pad numbers swapped in the footprint, the part kept (RCJ-044), the notches to be cut at the layout |
 | J3 | MD-60SM mini-DIN 6 | project: `MiniDIN-6_CUI_MD-60SM_Horizontal` | unchecked; keyboard not working |
 | J10 | MD-40SM mini-DIN 4 | project: `MiniDIN-4_CUI_MD-40SM_Horizontal` | unchecked; S-video not tried. Not on rev 2 |
 | J4 | DM3AT-SF-PEJM5 microSD | KiCad library | untested; position wrong for the case |
