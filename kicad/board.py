@@ -713,10 +713,13 @@ def build():
     for k, (sig, jpin) in enumerate(hdmi):
         r_h = R("270", "sockets", near="U16")
         b.net(f"RP_{sig}", gp[sig], r_h.pin(1))
-        b.net(sig, r_h.pin(2), j15.pin(jpin), esd_h[k // 4].pin(("1", "2", "4", "5")[k % 4]))
+        # each wire is on both pads it passes under (1 and 10, 2 and 9, 4 and 7, 5 and 6): the
+        # far pads connect to nothing inside (TI SLVSBO7, "NC"), and naming them lets the
+        # track run straight through the part from the resistor to the socket
+        b.net(sig, r_h.pin(2), j15.pin(jpin), esd_h[k // 4].pin(("1", "2", "4", "5")[k % 4]),
+              esd_h[k // 4].pin(("10", "9", "7", "6")[k % 4]))
     for u in esd_h:
         b.power("GND", u.pin("3"), u.pin("8"))
-        u.nc("6", "7", "9", "10")
     u23 = b.part("U23", "Regulator_Linear", "MCP1700x-330xxTT", "Package_TO_SOT_SMD:SOT-23", "AP2331SA", sheet="sockets", PcbNear="J15")
     b.power("VCC", u23.pin("3"))
     b.power("GND", u23.pin("1"))

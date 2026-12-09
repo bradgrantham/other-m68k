@@ -651,6 +651,24 @@ def build_placed(board, fps, pl, bw, bh):
     unknown = sorted(set(parts) - set(by_ref))
     if unknown:
         print("warning: placement.json names parts not on the board:", ", ".join(unknown))
+    # "auto": {"compact_near": [refs], "compact_gap": mm}: the parts that follow one of these
+    # anchors (directly, or through another follower) are packed by their courtyards with a
+    # smaller gap, and their references are left off the silkscreen, which is what makes
+    # room: a 0603's name takes more board than the 0603.  The assembly drawing (F.Fab)
+    # still names them.  A follower placed by hand in "parts" loses its name the same way,
+    # and any hand-placed part does with "hide_ref": true (false keeps a follower's name).
+    compact = set(auto.get("compact_near", []))
+    near_of = {c["ref"]: c["fields"].get("PcbNear") for c, _ in fps}
+
+    def is_compact(ref):
+        seen = set()
+        while ref and ref not in seen:
+            seen.add(ref)
+            ref = near_of.get(ref)
+            if ref in compact:
+                return True
+        return False
+
     # 1. explicitly placed parts; their courtyards (which include a ZIF socket's lever travel)
     #    and keepouts must not collide
     overlaps = []
@@ -660,6 +678,8 @@ def build_placed(board, fps, pl, bw, bh):
         p = parts[ref]
         c, fp = by_ref[ref]
         place_centre(fp, float(p["x"]), float(p["y"]), float(p.get("rot", 0)), p.get("side", "top") == "bottom")
+        if p.get("hide_ref", is_compact(ref)):
+            fp.Reference().SetVisible(False)
         strip_silk_outside(fp, placer.board)
         r = fp_rect(fp)
         for oref, orect in placer.placed:
@@ -700,23 +720,6 @@ def build_placed(board, fps, pl, bw, bh):
     anchors = {ref: r for ref, r in placer.placed}
     anchor_fp = {c["ref"]: fp for c, fp in fps}
     per_anchor = {}
-    # "auto": {"compact_near": [refs], "compact_gap": mm}: the parts that follow one of these
-    # anchors (directly, or through another follower) are packed by their courtyards with a
-    # smaller gap, and their references are left off the silkscreen, which is what makes
-    # room: a 0603's name takes more board than the 0603.  The assembly drawing (F.Fab)
-    # still names them.
-    compact = set(auto.get("compact_near", []))
-    near_of = {c["ref"]: c["fields"].get("PcbNear") for c, _ in fps}
-
-    def is_compact(ref):
-        seen = set()
-        while ref and ref not in seen:
-            seen.add(ref)
-            ref = near_of.get(ref)
-            if ref in compact:
-                return True
-        return False
-
     for c, fp in rest:
         near = c["fields"].get("PcbNear")
         ok = False

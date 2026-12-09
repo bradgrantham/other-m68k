@@ -557,6 +557,9 @@ distributor listing; clear the flag once it has.
   courtyards with the smaller gap and get **no reference on the silkscreen**. A 0603's name
   takes more board than the 0603, and the RP2354B has some fifty small parts around it. The
   assembly drawing (F.Fab) still names them.
+  A follower placed by hand in `"parts"` loses its name the same way; `"hide_ref": false` on
+  its entry keeps it (the BOOTSEL button, J18), and `"hide_ref": true` takes the name off any
+  hand-placed part (U16, J15 and J5, whose names took a strip of board the small parts need).
 * **Followers wait for their anchor.** A part whose `PcbNear` anchor is itself placed
   automatically is placed after it (C35 follows U15, which follows U7); before 2026-12-08 the
   parts went in reference order and such a follower landed wherever the board was empty.
@@ -604,6 +607,44 @@ U16; and the order of the four HDMI pairs on U16's pins, which crosses the socke
 pair by pair (the socket has D2, D1, D0, clock from the left; the chip's pins give D1, D2,
 clock, D0 whichever way it is turned), so either the spec's `rp` table swaps them, which the
 chip's HSTX block allows for any of its eight pins, or each pair changes layer once.
+
+**Second pass the same day: the HDMI path and the crystal are placed by hand**, and the
+check is down to two violations (a ground stub 0.175 mm from U16's pad 61, and one
+silkscreen overlap). From the socket's pads toward the chip: the two protection arrays U25
+(D2, D1) and U24 (D0, clock) directly behind the pads, then the eight series resistors in
+one row in the socket's order, P and N of a pair side by side, then U16's pins; the socket's
+5 V switch U23 and its capacitors to the right of the row. The arrays' far pads (6, 7, 9,
+10) connect to nothing inside the part (TI SLVSBO7) and are now on the same nets as the
+pads opposite them (`board.py`), so each wire runs straight through its array instead of
+ending on it. The crystal Y3 is behind pins 30 and 31, turned a quarter so XIN and XOUT
+reach it without crossing, with R68 and its two capacitors beside it; the composite
+output's 220 uF (C40) moved to the left of J11 out of its way. That the eight pins can
+carry the pairs in any order is confirmed by Raspberry Pi's own example, which sets each
+pin's source and inversion separately (`hstx_ctrl_hw->bit[n]` in pico-examples,
+`hstx/dvi_out_hstx_encoder`).
+
+What that pass showed, not acted on yet:
+
+* **The track rules must be finer than rev C3's.** U16's pads are 0.2 mm wide on a 0.4 mm
+  pitch, so a 0.25 mm track with 0.2 mm clearance cannot leave a pad beside its neighbors.
+  JLCPCB's limit for 1 oz multilayer boards is 0.09 mm track and gap (its capabilities page,
+  read 2026-12-08), so 0.2 mm tracks with 0.15 mm clearance are well inside it. Neither
+  `gen_sch.py`'s project file nor the DSN export has more than the one default class today;
+  a wider class for the supply nets (3.3 V, 1.1 V, the USB sockets' 5 V) is wanted too.
+* **U16's supply pins.** It has twelve 3.3 V pins and three 1.1 V pins spread over all four
+  sides, between signal pins, and the board has no 3.3 V plane. Capacitors set against the
+  pads, as the tool places them, block the signals beside them. What fits a chip like this:
+  each supply pin goes inward to a via under the chip (there are 2.8 mm between the pad row
+  and the center pad), the capacitors stand a little way out, and the 3.3 V is a plane under
+  the block. Proposed to Brad, not decided: a second AP2114H beside the block on its own net,
+  and that net as an island in the 5 V layer under U16 and the four buffers. The same part
+  as U12 adds no extended-part fee (the quote charges per kind).
+* **Ground stubs with no room** (the build lists them): the arrays' and the socket's ground
+  pads between the pairs, U16's center pad, and a few capacitors. They want vias placed by
+  hand (in the center pad, and from the socket's ground pads back under its body).
+* Still placed by the tool and not good: U16's capacitors and inductor, the USB resistors,
+  the composite network (Q2 is at the top left of U7, its resistors scattered), J7's
+  resistors, the board texts.
 
 Layout rev C2, which the rest of this section still describes (180 x 125 mm, 4 layers: F.Cu / GND / VCC / B.Cu, all parts on top; the
 sheet's bottom edge is the machine's front, the top edge its back):
