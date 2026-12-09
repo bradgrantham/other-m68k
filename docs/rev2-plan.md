@@ -1546,16 +1546,16 @@ pads and the pin numbering but not the fit in the case.
 
 | refs | part | footprint | state |
 |---|---|---|---|
-| J5 | RCJ-041 RCA | project: `RCA_CUI_RCJ-041_Horizontal` | **wrong** on rev C3: pads swapped, and no notches in the board edge for the jack's toes. Rev 2 (2026-12-08): pad numbers swapped in the footprint, the part kept (RCJ-044), the notches to be cut at the layout |
+| J5 | RCJ-041 RCA | project: `RCA_CUI_RCJ-041_Horizontal` | **wrong** on rev C3: pads swapped, and no notches in the board edge for the jack's toes. Rev 2 (2026-12-08): pad numbers swapped in the footprint, the part kept (RCJ-044), the notches cut in the outline. **The fit is checked on the printed plate (Brad, 2026-12-09: "The RCA jack footprint is great, the toes fit perfectly")**; the pad numbers still want a meter on the first board |
 | J3 | MD-60SM mini-DIN 6 | project: `MiniDIN-6_CUI_MD-60SM_Horizontal` | unchecked; keyboard not working |
 | J10 | MD-40SM mini-DIN 4 | project: `MiniDIN-4_CUI_MD-40SM_Horizontal` | unchecked; S-video not tried. Not on rev 2 |
-| J4 | DM3AT-SF-PEJM5 microSD | KiCad library | untested; position wrong for the case |
+| J4 | DM3AT-SF-PEJM5 microSD | KiCad library | untested; position wrong for the case. Rev 2, on the printed plate (Brad, 2026-12-09): 1 mm nearer the front edge "so that the socket sits flush with the edge"; moved (y 116) |
 | J6 | SJ1-3523N audio jack | KiCad library | untested; nose passes the edge |
-| J12 | L717SDE09PA4CH4F DE-9 | KiCad library | untested |
+| J12 | L717SDE09PA4CH4F DE-9 | KiCad library | untested. Rev 2, on the printed plate (Brad, 2026-12-09): the plugs in hand are 12.5 mm deep and the socket "can be scooted forward 3.5mm"; moved (y 122.0), which puts the front of the footprint's 12.45 mm body at the board edge |
 | J1 | USB4125-GF-A-0190 USB-C | KiCad library | works (power only, as it stays) |
 | J2 | 1x6 header | KiCad library | works (serial A) in the vertical footprint; rev 2 uses the horizontal one, unchecked ("Serial") |
 | J11 | 1x6 header | KiCad library | untested; as J2 |
-| J7, J9 | 2x5, 2x15 headers | KiCad library | work; both to be replaced |
+| J7, J9 | 2x5, 2x15 headers | KiCad library | work; both to be replaced. Rev 2's J7 (1x5 between the CPLD sockets) and J9, J19 (2x16 sockets 15 mm apart) tried on the printed plate with the FT232H and both analyzers (Brad, 2026-12-09: "the JTAG connector and parallel analyzer spacing seems fine") |
 | U1 | DIP-64 socket | KiCad library | works |
 | U2-U5 | DIP-32 sockets | KiCad library | work |
 | U6, U7 | PLCC-84 sockets | KiCad library | work |

@@ -590,6 +590,14 @@ buttons at 140 and 154. Left side: the analyzer sockets J9 at 4.5 and J19 at 19.
 half a turn, each with its six arrays to its right. J7 is between the CPLD sockets with
 2.1 mm of bare board between its plastic and each socket body.
 
+**From the printed plate (Brad, 2026-12-09):** the JTAG header and the two analyzers fit as
+placed, and the composite jack's toes fit its notches. Three parts moved for it: the joystick
+socket J12 3.5 mm forward (y 122.0; the plugs in hand are 12.5 mm deep), the microSD socket J4
+1 mm forward (y 116) so that it ends flush with the edge, and the RP2354B's debug header J18
+1 mm toward the front (y 16.2), away from serial A's header. Some sockets are snug on the
+plate, the flash chips' most (their courtyards are 0.6 mm apart), and Brad allows up to 10 mm
+more board width for room; how to spend it is proposed and not decided.
+
 **Not settled, and `make pcb-board` stops at DRC:** the small parts. The first run of the
 tool showed that the strip behind the back connectors does not hold the RP2354B's parts the
 way the sketch had them: the automatic placement pushed the crystal, the HDMI resistors and
