@@ -521,7 +521,8 @@ distributor listing; clear the flag once it has.
   pull-ups next to the connector or IC they serve, the DAC resistors next to U11 ...),
   steered toward the anchor pads they connect to and never overlapping anything placed
   before them. Add an entry to pin one down.
-* `auto.margin` is the gap kept between parts (mm), `auto.pitch` the search step.
+* `auto.margin` is the gap kept between parts (mm), `auto.pitch` the search step. A part's
+  extent is its courtyard plus its reference text, unless the reference is hidden.
 * `texts` adds silkscreen text. Zones are full-board pours on the named layers.
 * `fanout` names the plane nets whose SMD pads get a via each (see "Flow details").
 * **Sockets are part of the placement.** Every DIP and PLCC part is placed with its
@@ -545,7 +546,66 @@ distributor listing; clear the flag once it has.
   it later. Use it for mechanical clearance a footprint does not model (an extractor tool,
   a heatsink, a lever on a socket whose footprint stops at the body).
 
-Layout rev C2 (180 x 125 mm, 4 layers: F.Cu / GND / VCC / B.Cu, all parts on top; the
+* **Edge notches.** `"board": {"notches_from": ["J5"], "notch_allowance": 0.25}` cuts out of
+  the board edge every rectangle the named footprints draw on User.Drawings, each made
+  `notch_allowance` mm larger all round because the router leaves a radius in an inside
+  corner. Revision 2 uses it for the composite jack, whose body has two toes below the board
+  top at the edge ("Library choices"): the build prints each notch, 2.4 mm wide and 2.0 mm
+  deep where the maker's drawing has 1.8 by 1.7.
+* **Compact groups.** `"auto": {"compact_near": [refs], "compact_gap": 0.2}`: the parts that
+  follow one of the named anchors (directly or through another follower) are packed by their
+  courtyards with the smaller gap and get **no reference on the silkscreen**. A 0603's name
+  takes more board than the 0603, and the RP2354B has some fifty small parts around it. The
+  assembly drawing (F.Fab) still names them.
+* **Followers wait for their anchor.** A part whose `PcbNear` anchor is itself placed
+  automatically is placed after it (C35 follows U15, which follows U7); before 2026-12-08 the
+  parts went in reference order and such a follower landed wherever the board was empty.
+
+### A plate to print (`make mock`)
+
+`make mock` (`mock_board.py`) turns the placed board, routed or not, into
+`build/other-m68k/other-m68k-mock.stl`: a 1.6 mm plate with the board's outline and notches,
+every drilled hole and slot 0.3 mm over the drill size (a printed hole comes out small), and
+on the top face the outline and reference of each part that has holes or is larger than
+20 mm^2, engraved 0.4 mm. Printed flat with the engraved face up, it takes the real
+sockets, headers and jacks, so what stands where and what fouls what can be tried before
+anything is routed: the two analyzers in J9 and J19, the JTAG adapter in J7 between the
+CPLD sockets, the jacks against the case. It needs OpenSCAD and numpy; the plate and its
+skin are rendered as two solids and merged as meshes (`enclosure/merge_stl.py`), because
+OpenSCAD takes a second for each and many minutes for their union.
+
+### Revision 2: first pass (2026-12-08)
+
+`placement.json` is revision 2's since 2026-12-08, from an arrangement Brad looked at as a
+sketch that day ("This looks like a fine layout to attempt to route"). **Settled enough to
+print the plate:** the outline, the CPU, both CPLDs, the memory, the transceivers, the DUART
+(3 mm right of rev C3's place), the buttons and LEDs, and the connectors. Back edge from the
+left: J1 USB-C at 16, J2 serial A at 34, J11 serial B at 60, J5 composite at 79, J15 HDMI at
+105 (mm from the left edge, center of the courtyard). Front edge: J16 and J17 USB-A at 19 and
+38, J6 audio out at 55, J14 audio in at 69, J4 microSD at 86, J12 joystick at 113, the
+buttons at 140 and 154. Left side: the analyzer sockets J9 at 4.5 and J19 at 19.5, turned
+half a turn, each with its six arrays to its right. J7 is between the CPLD sockets with
+2.1 mm of bare board between its plastic and each socket body.
+
+**Not settled, and `make pcb-board` stops at DRC:** the small parts. The first run of the
+tool showed that the strip behind the back connectors does not hold the RP2354B's parts the
+way the sketch had them: the automatic placement pushed the crystal, the HDMI resistors and
+protection, and the core regulator's inductor to the far side of the board. What was changed
+in answer, and is in the file: U16 turned so that its HDMI pins face right, with the HDMI
+socket to its upper right instead of straight behind it (that leaves room between them for
+the eight series resistors and the two protection parts, and puts the buffers' pins on its
+left); X1 3 mm right; the BOOTSEL button and the debug header J18 moved to the back left
+corner under the USB-C socket; the followers of U16, J15 and the four buffers packed as a
+compact group, which leaves their names off the silkscreen (tried here; Brad has not been
+asked yet). It is still not good enough: about fifty parts of that block want placing by
+hand, the crystal and the HDMI path first. Also open: the 3.3 V supply, which is a routed
+net from the regulator at the front and should get a wide track or a second regulator near
+U16; and the order of the four HDMI pairs on U16's pins, which crosses the socket's order
+pair by pair (the socket has D2, D1, D0, clock from the left; the chip's pins give D1, D2,
+clock, D0 whichever way it is turned), so either the spec's `rp` table swaps them, which the
+chip's HSTX block allows for any of its eight pins, or each pair changes layer once.
+
+Layout rev C2, which the rest of this section still describes (180 x 125 mm, 4 layers: F.Cu / GND / VCC / B.Cu, all parts on top; the
 sheet's bottom edge is the machine's front, the top edge its back):
 
 * Back edge, left to right: J1 USB-C, J2 serial A, J11 serial B, J5 RCA, J10 S-video; the

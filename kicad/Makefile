@@ -4,6 +4,7 @@
 #   make route    autoroute with freerouting under route_watch.py, import the SES, DRC again, unrouted count
 #   make fab      Gerbers (+zip), drill, BOM, JLCPCB/PCBWay assembly files into build/fab (from the routed board)
 #   make release  copy the KiCad project (routed board), schematic PDF, board SVGs and the fab package into release/ (tracked in git)
+#   make mock     a printable plate of the placed board (outline, holes, part outlines) to try the parts and the case on
 #   make gather   parts-to-gather.csv: what we buy and fit ourselves, from the netlist and parts.json (tracked in git)
 #   make test     the small spike board (regression for gen_sch.py / gen_pcb.py)
 #   make clean
@@ -30,7 +31,7 @@ B    := $(BUILD)/other-m68k
 BN   := other-m68k
 FAB  := $(BUILD)/fab
 
-.PHONY: board sch-board pcb-board route fab release test sch pcb route-test clean gather
+.PHONY: board sch-board pcb-board route fab release test sch pcb route-test clean gather mock
 
 board: pcb-board
 
@@ -55,6 +56,15 @@ pcb-board: sch-board placement.json
 	$(PYTHON) -c "import json,sys; r=json.load(open('$(B)/drc.json')); print('DRC violations:', len(r['violations']), 'unconnected:', len(r['unconnected_items'])); [print(' ', v['type'], v['description'][:120]) for v in r['violations'][:20]]; sys.exit(1 if r['violations'] else 0)"
 	$(PYTHON) gen_pcb.py dsn $(B)/$(BN).kicad_pcb $(B)/$(BN).dsn --power-layers In1.Cu,In2.Cu --plane-nets GND,VCC
 	$(KICAD_CLI) pcb export svg --layers F.Cu,B.Cu,F.SilkS,Edge.Cuts,F.Fab --page-size-mode 2 -o $(B)/$(BN)-placement.svg $(B)/$(BN).kicad_pcb
+
+# a printable stand-in for the placed board: outline, every hole, the larger parts' outlines
+# (mock_board.py); needs OpenSCAD and numpy.  It does not need the board routed or DRC clean.
+mock: $(B)/$(BN).kicad_pcb
+	$(PYTHON) mock_board.py $(B)/$(BN).kicad_pcb $(B)/$(BN)-mock.scad
+	openscad -D 'part="base"' -o $(B)/mock-base.stl $(B)/$(BN)-mock.scad
+	openscad -D 'part="top"' -o $(B)/mock-top.stl $(B)/$(BN)-mock.scad
+	$(PYTHON) ../enclosure/merge_stl.py -o $(B)/$(BN)-mock.stl $(B)/mock-base.stl $(B)/mock-top.stl
+	@echo "print $(B)/$(BN)-mock.stl flat, engraved face up"
 
 route: pcb-board
 	$(PYTHON) route_watch.py --log $(B)/route.log --interval $(ROUTE_WATCH) -- $(FREEROUTING) -de $(B)/$(BN).dsn -do $(B)/$(BN).ses $(ROUTE_ARGS)

@@ -121,7 +121,9 @@ def fp_rect(fp):
     """Footprint extent in mm for collision checks: union of the pads/graphics bounding
     box, the courtyard (either side) and the reference text, so that placement avoids
     courtyard and silkscreen overlaps.  The Value text (F.Fab) is ignored."""
-    boxes = [fp.GetBoundingBox(False, False), fp.Reference().GetBoundingBox()]
+    boxes = [fp.GetBoundingBox(False, False)]
+    if fp.Reference().IsVisible():
+        boxes.append(fp.Reference().GetBoundingBox())
     for layer in (pcbnew.F_CrtYd, pcbnew.B_CrtYd):
         cy = fp.GetCourtyard(layer)
         if cy.OutlineCount():
@@ -159,9 +161,10 @@ class Placer:
         self.margin = margin
         self.pitch = pitch
         self.placed = []          # (ref, Rect)
+        self.gap = None           # set while a part of a compact group is being placed
 
     def free(self, r):
-        rr = r.grow(self.margin / 2)
+        rr = r.grow((self.margin if self.gap is None else self.gap) / 2)
         if not rr.inside(self.board.grow(-self.margin)):
             return False
         return not any(rr.overlaps(o) for _, o in self.placed)
@@ -219,8 +222,26 @@ class Placer:
 
 
 # ----------------------------------------------------------------------------- board items
-def add_outline(board, w, h, radius):
+def edge_notches(board, refs, allowance):
+    """Rectangles (board mm) to cut out of the board edge: the rectangles the named
+    footprints draw on User.Drawings (the RCA jack's two toes hang below the board top at
+    the edge and need a notch each), widened and deepened by `allowance` because the
+    router leaves a radius in the inside corners."""
+    out = []
+    for fp in board.GetFootprints():
+        if fp.GetReference() not in refs:
+            continue
+        for g in fp.GraphicalItems():
+            if g.GetLayer() == pcbnew.Dwgs_User and g.GetClass() == "PCB_SHAPE" and g.GetShape() == pcbnew.SHAPE_T_RECT:
+                bb = g.GetBoundingBox()
+                out.append(Rect(to_mm(bb.GetLeft()), to_mm(bb.GetTop()), to_mm(bb.GetRight()), to_mm(bb.GetBottom())).grow(allowance))
+    return out
+
+
+def add_outline(board, w, h, radius, notches=()):
     def seg(x0, y0, x1, y1):
+        if abs(x0 - x1) < 1e-6 and abs(y0 - y1) < 1e-6:
+            return
         s = pcbnew.PCB_SHAPE(board)
         s.SetShape(pcbnew.SHAPE_T_SEGMENT)
         s.SetStart(pcbnew.VECTOR2I_MM(x0, y0)); s.SetEnd(pcbnew.VECTOR2I_MM(x1, y1))
@@ -243,7 +264,34 @@ def add_outline(board, w, h, radius):
         board.Add(s)
         return
     k = r * (1 - math.sqrt(0.5))       # arc midpoint offset from the corner tangent lines
-    seg(r, 0, w - r, 0); seg(w, r, w, h - r); seg(w - r, h, r, h); seg(0, h - r, 0, r)
+    # each straight edge, with a rectangular detour into the board for every notch on it
+    def edge(a0, a1, point, cuts):
+        """a0..a1 along the edge, point(a, depth) -> (x, y), cuts = [(c0, c1, depth)]"""
+        a = a0
+        for c0, c1, d in sorted(cuts, key=lambda c: c[0] if a1 > a0 else -c[1]):
+            if a1 < a0:
+                c0, c1 = c1, c0
+            seg(*point(a, 0), *point(c0, 0)); seg(*point(c0, 0), *point(c0, d))
+            seg(*point(c0, d), *point(c1, d)); seg(*point(c1, d), *point(c1, 0))
+            a = c1
+        seg(*point(a, 0), *point(a1, 0))
+
+    cuts = {"top": [], "bottom": [], "left": [], "right": []}
+    for n in notches:
+        if n.y0 <= 0 < n.y1 and r < n.x0 and n.x1 < w - r:
+            cuts["top"].append((n.x0, n.x1, n.y1))
+        elif n.y0 < h <= n.y1 and r < n.x0 and n.x1 < w - r:
+            cuts["bottom"].append((n.x0, n.x1, h - n.y0))
+        elif n.x0 <= 0 < n.x1 and r < n.y0 and n.y1 < h - r:
+            cuts["left"].append((n.y0, n.y1, n.x1))
+        elif n.x0 < w <= n.x1 and r < n.y0 and n.y1 < h - r:
+            cuts["right"].append((n.y0, n.y1, w - n.x0))
+        else:
+            raise SystemExit(f"notch {n} is not on a straight part of the board edge")
+    edge(r, w - r, lambda a, d: (a, d), cuts["top"])
+    edge(r, h - r, lambda a, d: (w - d, a), cuts["right"])
+    edge(w - r, r, lambda a, d: (a, h - d), cuts["bottom"])
+    edge(h - r, r, lambda a, d: (d, a), cuts["left"])
     arc(w - r, 0, w - k, k, w, r)
     arc(w, h - r, w - k, h - k, w - r, h)
     arc(r, h, k, h - k, 0, h - r)
@@ -497,7 +545,10 @@ def build(args):
         bw, bh = pl["board"]["width"], pl["board"]["height"]
         build_placed(board, fps, pl, bw, bh)
         set_layers(board, int(pl["board"].get("layers", 4)))
-        add_outline(board, bw, bh, float(pl["board"].get("corner_radius", 0)))
+        notches = edge_notches(board, set(pl["board"].get("notches_from", [])), float(pl["board"].get("notch_allowance", 0.25)))
+        add_outline(board, bw, bh, float(pl["board"].get("corner_radius", 0)), notches)
+        for n in notches:
+            print(f"edge notch: x {n.x0:.2f}..{n.x1:.2f}, y {n.y0:.2f}..{n.y1:.2f}")
         for layer_name, netname in pl["board"].get("zones", {}).items():
             if netname not in netinfo:
                 raise SystemExit(f"zone net {netname!r} is not in the netlist")
@@ -634,12 +685,45 @@ def build_placed(board, fps, pl, bw, bh):
     # 2. everything else, next to its PcbNear anchor, steered toward the anchor pads it connects to
     rest = [(c, fp) for c, fp in fps if c["ref"] not in parts]
     rest.sort(key=lambda cf: natural(cf[0]["ref"]))
+    # a part whose anchor is itself placed automatically waits for it (C35 follows U15, which
+    # follows U7): repeated passes in reference order, each taking the parts whose anchor is down
+    ordered, down, waiting = [], set(parts), rest
+    while waiting:
+        ready = [cf for cf in waiting if cf[0]["fields"].get("PcbNear") in down or not cf[0]["fields"].get("PcbNear")
+                 or cf[0]["fields"].get("PcbNear") not in by_ref]
+        if not ready:
+            ready = waiting                     # a loop of anchors: place them as they come
+        ordered += ready
+        down |= {cf[0]["ref"] for cf in ready}
+        waiting = [cf for cf in waiting if cf[0]["ref"] not in down]
+    rest = ordered
     anchors = {ref: r for ref, r in placer.placed}
     anchor_fp = {c["ref"]: fp for c, fp in fps}
     per_anchor = {}
+    # "auto": {"compact_near": [refs], "compact_gap": mm}: the parts that follow one of these
+    # anchors (directly, or through another follower) are packed by their courtyards with a
+    # smaller gap, and their references are left off the silkscreen, which is what makes
+    # room: a 0603's name takes more board than the 0603.  The assembly drawing (F.Fab)
+    # still names them.
+    compact = set(auto.get("compact_near", []))
+    near_of = {c["ref"]: c["fields"].get("PcbNear") for c, _ in fps}
+
+    def is_compact(ref):
+        seen = set()
+        while ref and ref not in seen:
+            seen.add(ref)
+            ref = near_of.get(ref)
+            if ref in compact:
+                return True
+        return False
+
     for c, fp in rest:
         near = c["fields"].get("PcbNear")
         ok = False
+        placer.gap = None
+        if is_compact(c["ref"]):
+            fp.Reference().SetVisible(False)
+            placer.gap = float(auto.get("compact_gap", 0.2))
         if near and near in anchors:
             k = per_anchor.get(near, 0)
             per_anchor[near] = k + 1
