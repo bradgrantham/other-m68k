@@ -822,14 +822,26 @@ class Generator:
                                                   grid(x + 5.08), y, 0, 1,
                                                   det_uuid(self.board.name, "flag", "anchor", net.name)))
             else:
-                need_label = self.label_count.get(net.name, 0) == 1
+                count = self.label_count.get(net.name, 0)
+                need_label = count == 1
+                # a net with no pin on this sheet and no label anywhere (+1V1, all of whose
+                # pins on the rp sheet carry power symbols): the anchor's symbol with only its
+                # flag is a "pin not connected" to ERC, which wants more than a net name to
+                # join it to the rest; two labels on it join it by name (one alone would be
+                # "global label only once")
+                lonely = count == 0 and net.flag and all(p.part.sheet != sh.name for p in net.pins)
                 if not net.flag and not need_label:
                     continue       # a power_out pin drives it and no label needs a partner
                 self._place_power_symbol(sh, net, (grid(x), y), f"anchor/{net.name}", with_flag=net.flag)
-                if need_label:
+                if need_label or lonely:
                     lpos = (grid(x - 5.08), y)
                     self._wire(sh, lpos, (grid(x), y), f"anchor/{net.name}/label")
                     self._global_label(sh, net.name, lpos, (-1, 0), "passive", f"anchor/{net.name}/label")
+                if lonely:
+                    mid, lpos = (grid(x), grid(y + 5.08)), (grid(x - 5.08), grid(y + 5.08))
+                    self._wire(sh, (grid(x), y), mid, f"anchor/{net.name}/label2a")
+                    self._wire(sh, mid, lpos, f"anchor/{net.name}/label2b")
+                    self._global_label(sh, net.name, lpos, (-1, 0), "passive", f"anchor/{net.name}/label2")
             x += 30.48
 
     # ---------------------------------------------------------------- output
@@ -948,7 +960,7 @@ def project_json(name, track=0.25, clearance=0.2, wide=0.5, wide_nets=()):
         classes.append(dict(cls, name="Power", priority=0, track_width=wide))
     return {
         "board": {"design_settings": {"defaults": {}, "rule_severities": {}, "rules": {
-            "min_clearance": min(clearance, 0.2), "min_track_width": 0.2, "min_via_diameter": 0.6,
+            "min_clearance": min(clearance, 0.125), "min_track_width": min(track, 0.15), "min_via_diameter": 0.6,
             "min_via_annular_width": 0.15, "min_through_hole_diameter": 0.3, "min_hole_clearance": 0.25,
             "min_copper_edge_clearance": 0.5, "solder_mask_clearance": 0.0, "solder_mask_min_width": 0.0,
             "min_hole_to_hole": 0.25, "min_microvia_diameter": 0.2, "min_microvia_drill": 0.1,

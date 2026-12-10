@@ -382,7 +382,7 @@ All symbols and footprints are KiCad 9 system libraries except:
 | HDMI (J15) | `Connector:HDMI_A` | `Connector_Video:HDMI_A_Amphenol_10029449-x01xLF_Horizontal` | type A: 1/3 data 2, 4/6 data 1, 7/9 data 0, 10/12 clock, 18 +5 V |
 | USB-A (J16, J17) | `Connector:USB_A` | `Connector_USB:USB_A_Molex_67643_Horizontal` | single, through hole |
 | USB-C (J1) | `Connector:USB_C_Receptacle_USB2.0_16P` | `Connector_USB:USB_C_Receptacle_GCT_USB4105-xx-A_16P_TopMnt_Horizontal` | A6/B6 and A7/B7 joined |
-| crystal (Y3), inductor (L1) | `Device:Crystal_GND24`, `Device:L` | `Crystal:Crystal_SMD_Abracon_ABM8G-4Pin_3.2x2.5mm`, `Inductor_SMD:L_Murata_DFE201610P` | the inductor's footprint is a 2016 land pattern standing in for Abracon's own, to be checked when the board is laid out |
+| crystal (Y3), inductor (L1) | `Device:Crystal_GND24`, `Device:L` | `Crystal:Crystal_SMD_Abracon_ABM8G-4Pin_3.2x2.5mm`, `other-m68k:L_Abracon_AOTA-B201610S` | the inductor's footprint has the pads of Raspberry Pi's minimal design R4 (0.7 x 1.7 mm, 1.4 mm between centers) since 2026-12-09, pad 1 the dotted end on +1V1; before that a library 2016 pattern stood in. The regulator's two 4.7 uF are on `other-m68k:C_0402_1005Metric_RP`, the same design's 0402 with its pads further apart |
 | RCA (J5) | `Connector:Conn_Coaxial` | `other-m68k:RCA_CUI_RCJ-041_Horizontal` | no RCA footprint in the system libraries; dimensions from the RCJ-04x drawing. Revision 2 keeps the family (RCJ-044 is the yellow one; Brad, 2026-12-08: "Just pick a part"), because its drawing (Same Sky, rev 1.07 of 2026-10-15) explains both of rev C3's faults. The pads: the front slot (x = 4, 1.3 x 2.5) is the maker's terminal 1, the shell, and the rear slot (x = 8.5, 2.5 x 1.0) is terminal 2, the centre, which is what the meter found on rev C3; the footprint now numbers the rear slot 1 (centre) and the front slot 2 (shell). The toes: the body has two feet 1.5 mm below the board top at its front (7 mm between them), and the recommended layout cuts two notches in the board edge for them, 1.7 mm deep and from 3.35 to 5.15 mm either side of the axis; rev C3's board had none, so the jack could not sit down with its face at the edge. The footprint draws the notches on `Dwgs.User`; cutting them in the outline is for the layout (`gen_pcb.py` draws a plain rectangle today), a little wider than drawn, since a toe has 0.15 mm a side and the router leaves round corners. With them the body ends at the edge and nothing is below the board outside it, which is what the case wanted. Also from the drawing, for the case: the barrel is 8.3 mm across and 9.4 mm long, its axis 6.5 mm above the board, the body 11.5 mm above it (`enclosure/parts.json` has 5.5 and 10.5, marked verify). Kycon's KLPX-0848A-2-Y has the same two slots and toes and would be a second source. To check on a jack in hand with calipers and a meter: the toes' size and the 7 mm between them, the barrel's length, that the front tab is the shell, and that the pins (2.4 and 2.5 mm long) come through a 1.6 mm board far enough to solder |
 | analyzer sockets (J9, J19) | `Connector_Generic:Conn_02x16_Odd_Even` | `Connector_PinSocket_2.54mm:PinSocket_2x16_P2.54mm_Vertical` | pin n is pad n of the header of gusmanb's 2024 LogicAnalyzer board ("Analyzer sockets" above), 470 ohm arrays `Device:R_Pack04` / `Resistor_SMD:R_Array_Convex_4x0603` in series |
 
@@ -591,15 +591,16 @@ distributor listing; clear the flag once it has.
   center; `"J1-S1@2"` is the third pad numbered S1), or `["U16-62", dx, dy]`, that far from
   the pad's center, so the copper moves with its part. The net is that of the first pad
   named, or `"net"`. The fanout keeps clear of this copper and leaves alone any pad that a
-  hand track or via of the pad's own net touches. Revision 2 uses it (2026-12-09) for five
-  vias in U16's center pad (0.6 mm with a 0.3 mm hole, inside the project's limits as they
-  already stood), U16's regulator ground pin 62 run to the center pad, the USB-C socket's
-  two pairs of ground pads run to the shell's plated holes beside them, and the socket's
-  two rows of data pins joined pin to pin: D+ (A6 and B6) by a loop below the pads and D-
-  (A7 and B7) by a loop above them, under the back of the socket's body, which needs no via
-  (the router had left both unconnected, having only 0.8 mm vias for pads 0.5 mm apart).
-  Not checked against GCT's drawing: that nothing bare under the USB4105's body reaches
-  the D- loop, which the solder mask covers.
+  hand track or via of the pad's own net touches. Revision 2 uses it for the RP2354B's block
+  ("The RP2354B's block by hand" below) and for the USB-C socket: its two pairs of ground
+  pads run to the shell's plated holes beside them, and its two rows of data pins are
+  joined pin to pin, D+ (A6 and B6) by a loop below the pads and D- (A7 and B7) by a loop
+  above them, under the back of the socket's body, which needs no via (the router had left
+  both unconnected, having only 0.8 mm vias for pads 0.5 mm apart). Not checked against
+  GCT's drawing: that nothing bare under the USB4105's body reaches the D- loop, which
+  the solder mask covers. A hand via that only the router will connect (one end of a pair
+  that leaves the chip by a via) is a "via dangling" to the rule check until the board is
+  routed; `make pcb-board` counts those apart and does not stop for them.
 * **Followers wait for their anchor.** A part whose `PcbNear` anchor is itself placed
   automatically is placed after it (C35 follows U15, which follows U7); before 2026-12-08 the
   parts went in reference order and such a follower landed wherever the board was empty.
@@ -688,17 +689,19 @@ the nearest free spot to its anchor however much board there is. `compact_gap` o
 stand 0.9 to 1.3 mm from the pad row on all four sides, in front of the signal pins, and
 five to seven vias fell across the island's edge. So the block is placed by hand.
 
-**Depth for placing by hand is asked and not answered.** Working the hand placement
-through from U16's pin map showed the bottleneck: between the chip's bottom edge (y 24.55)
-and the CPLD sockets (their names at y 26.1, courtyards at 27.45) there is 1.6 mm of free
-board, and that strip is where the core regulator's inductor and capacitors, the USB
-device pair's resistors and a row of 3.3 V capacitors want to stand. Each 3.3 V capacitor
-needs a via at each end along its axis, a cell of about 4.3 x 1.25 mm with 0.8 mm vias.
-Put to Brad 2026-12-09 as a recommendation, a judgment from the pin map and not from a
-routed board: 5 mm more in that strip (the board 190 x 130 mm; the back edge and what is
-behind the CPLD sockets stay, the sockets and everything in front move 5 mm forward, so a
-new plate). The alternative is to squeeze the cells into the corners left and right of
-the chip.
+**The board is 130 mm deep** (Brad, 2026-12-09: "Yes", to the recommendation of 5 mm more
+between the RP2354B and the CPLD sockets). Working the hand placement through from U16's
+pin map had shown the bottleneck: between the chip's bottom edge (y 24.55) and the CPLD
+sockets (their names at y 26.1, courtyards at 27.45) there was 1.6 mm of free board, and
+that strip is where the core regulator's inductor and capacitors, the USB device pair's
+resistors and the 3.3 V capacitors want to stand; and on the chip's right the HDMI wires
+to pins 11 to 19 ran through where the pixel buffer U17 stood. The back strip stays where
+it was: the back connectors, the RP2354B and its parts, the four buffers, the composite
+network, the oscillator and the upper flash socket U2. The CPLD sockets and everything
+level with or in front of them are 5 mm further forward, with the front mounting holes
+(y 125) and the texts; the lower flash socket U3 moves with them, so the two flash sockets
+are 5.6 mm apart instead of 0.6. The plate printed from the 125 mm board no longer fits
+anything in front of the back strip.
 
 **Trial route of the board as it stood** (2026-12-09, a copy in a scratch directory, the
 block's small parts where the tool put them and 19 plane-net pads without a via;
@@ -730,24 +733,67 @@ left edge moved from x 54 to 56.2 to leave C39's 5 V via outside it, with U20's 
 C73 placed above the buffer's supply pin, and CPLD2's capacitors C22 and C23 are placed
 at the socket's top edge, from where the tool had sent them to its bottom edge.
 
-**The HDMI wires want U17 moved, which is the depth question again.** The eight series
-resistors are 0603 at 1.6 mm pitch, which is as close as they go. A via for each
-protection array's ground fits 0.6 mm below the array (0.6 mm via) if the resistor row
-moves 1 mm forward, to y 14.9, with the pairs' wires passing either side of it and one
-wire of each inner pair running under it. From the row's lower pads the eight wires then
-go down and left to pins 11 to 19 as nested corners, the lowest at y 18.9, and the four
-from the right half of the row drop through where the buffer U17 stands (its top edge is
-at y 17.45). U17 cannot move forward without the 5 mm. Not built: it waits for the answer.
+**The RP2354B's block by hand** (2026-12-09 and 10, `"parts"` and `"copper"` in the
+placement). Every part of the block has its place and the fanout finds a via for every
+supply and ground pad on the board; the rule check has no violation.
 
-Not done: the pads
-the fanout still finds no room for, which the build lists (13 after the hand copper of
-2026-12-09, 19 before): nine pads of the block's capacitors, which are packed too tightly
-for vias and want placing by hand, and the two protection arrays' ground pins 3 and 8.
-Those four are a puzzle of their own: each ground pin stands between the two pairs its
-array protects, the pairs' wires run past it 0.5 mm apart on both sides, and the eight
-series resistors at 1.6 mm pitch do not leave a gap under each ground pin for a via or a
-track to one (the four resistors between the two ground pins need 3.8 mm and have 3.4).
-It wants the resistor row and the eight wires drawn by hand together.
+* *The core regulator* is Raspberry Pi's own corner, which the data sheet (6.3.8.1) says to
+  follow as closely as possible: the coordinates are read from their minimal design
+  (RPI-RP2350A-MINIMAL R4, MIT license, <https://datasheets.raspberrypi.com/rp2350/Minimal-KiCAD.zip>)
+  and turned half a turn about the LX pin. The input capacitor C62 stands across VIN and
+  PGND right below pins 62 to 64 with the LX track between its pads, the output capacitor
+  C63 below it, the inductor L1 below that; PGND meets the ground plane at one place, two
+  vias beside the capacitors' ground pads, and not at the center pad (the hand track of
+  the day before, from pin 62 to the center pad, is gone); +1V1 leaves by two vias beside
+  the output capacitor, where the feedback pin joins it; the analog supply's capacitor C67
+  has its own ground via and the 33 ohms R67 stands beyond it. Two footprints are theirs
+  too, in `lib/other-m68k.pretty`: `C_0402_1005Metric_RP`, an 0402 with its pads 0.56 mm
+  apart (KiCad's are 0.40) and a pad clearance of 0.125 mm, for C62 and C63, and
+  `L_Abracon_AOTA-B201610S`, whose pad 1 is the end with the dot. **L1's pad 1 is now
+  +1V1** (it was LX): the dot goes to the output capacitor (data sheet Figure 26), and pad
+  1 is the dotted end in Raspberry Pi's design as well. The data sheet also asks for no
+  copper under the LX node on the layer below; that layer here is the ground plane and
+  nothing cuts it yet (open).
+* *1.1 V* reaches the three DVDD pins (10, 32, 51) by a via under the chip at each, joined
+  on the bottom layer to the regulator's two; each pin also has its 100 nF on a track
+  straight out from the pin (C65 right, C64 behind, C66 left).
+* *3.3 V*: the twelve pins reach the island by vias under the chip. Pins that stand side
+  by side share a via (59 and 60; 68 and 69), pin 50's is set off from pin 51's, VIN's is
+  by hand because the pin also runs out to C62; the rest are the fanout's. The ten 100 nF
+  stand where there is room for a via at each end (4.3 x 1.05 mm each): one right of the
+  chip between the HDMI and pixel wires, six left of the regulator and three below it,
+  between the CPLD sockets. They are 3 to 12 mm from their pins by way of the planes,
+  which is further than a capacitor at each pin; the pins' sides are taken by the bus,
+  the HDMI pairs and the pixel wires.
+* *HDMI*: each pair runs from the socket's pads into its protection array's far pads,
+  through the array, and to its two 270 ohm resistors, whose row is 0.4 mm further forward
+  (y 14.3) so that a 0.6 mm ground via for each array fits between the array and the row,
+  with one wire of each inner pair passing under it. From the row the eight wires go down
+  and left to pins 11 to 19 as nested corners, each at its pin's own height. All of it is
+  drawn by hand; the two halves mirror each other about x 109.
+* *The pixel buffer U17* is 3.5 mm forward of where it was (y 24.5), clear of the HDMI
+  wires, with its capacitor C70 beside its supply pin; the eight pixel wires from pins 1
+  to 4 and 77 to 80 reach its pads in order, left to the router.
+* *USB*: the device pair runs past the regulator to its 27 ohms below the chip, as in
+  Raspberry Pi's layout; the two host pairs leave pins 6 to 9 by a staircase of four vias
+  and their 27 ohms stand right of U17, about 20 mm of track from the chip (Raspberry Pi
+  asks for them close to the chip; at 12 Mbit/s that length is not a transmission line,
+  my judgment and not a measured one). The system clock leaves pin 20 by a via, being
+  boxed in by the HDMI wires.
+* *Between the CPLD sockets*, above the JTAG header: the LED D9 and its resistor, the test
+  pad TP8, and USB_B_FLT's pull-up; USB_A_FLT's is below the chip's right corner. The
+  regulator U28's output capacitor is under it and its input capacitor right of it.
+* *The island* covers the strip under the buffers, the chip and what is below it down to
+  the JTAG header's first pin, U17's supply pin, and U28.
+* *Rules*: the hand tracks from pins 61 and 65 to 67 are 0.15 mm wide with 0.15 mm
+  between them, as Raspberry Pi's are (0.2 mm tracks do not fit side by side out of pins
+  0.4 mm apart and past the capacitor's pad); the project's smallest track is 0.15 mm and
+  its smallest clearance 0.125 mm (the two capacitors' pads against the LX track, 0.13 mm)
+  for that. The default class stays 0.2 and 0.15. JLCPCB's limit is 0.09 mm for both.
+
+Not done: the texts; the capacitors and pull-ups of the two CPLD sockets, which the tool
+places (CPLD1's are mostly along its left and bottom edges now); and the footprint paper
+checks before the order.
 
 **Not settled:** the small parts. The first run of the
 tool showed that the strip behind the back connectors does not hold the RP2354B's parts the
@@ -799,12 +845,8 @@ What that pass showed, not acted on yet:
   the block. Proposed to Brad, not decided: a second AP2114H beside the block on its own net,
   and that net as an island in the 5 V layer under U16 and the four buffers. The same part
   as U12 adds no extended-part fee (the quote charges per kind).
-* **Ground stubs with no room** (the build lists them): the arrays' and the socket's ground
-  pads between the pairs, U16's center pad, and a few capacitors. They want vias placed by
-  hand (in the center pad, and from the socket's ground pads back under its body).
-* Still placed by the tool and not good: U16's capacitors and inductor, the USB resistors,
-  the composite network (Q2 is at the top left of U7, its resistors scattered), J7's
-  resistors, the board texts.
+* The ground stubs with no room, and the parts the tool placed badly, are settled by the
+  hand placement of 2026-12-09 and 10 above.
 
 Layout rev C2, which the rest of this section still describes (180 x 125 mm, 4 layers: F.Cu / GND / VCC / B.Cu, all parts on top; the
 sheet's bottom edge is the machine's front, the top edge its back):
@@ -865,6 +907,12 @@ second VCC/GND pins of the 68000, the ATF1508's six VCCIO and eight GND pins, US
 must all be in the net because KiCad connects them by position; a hidden pin not stacked on
 a visible one cannot be wired. Symbol libraries are looked up in the system directory first
 and then in `kicad/lib/`.
+
+Each power net gets an anchor on the first sheet, a power symbol with its PWR_FLAG. A net
+that has no pin on that sheet and no label anywhere (`+1V1` since 2026-12-09, when all its
+pins on the rp sheet came to carry power symbols) also gets two global labels on the
+anchor: ERC calls a power symbol wired only to a flag "pin not connected", and one label
+alone would be "global label only once".
 
 ## Flow details
 

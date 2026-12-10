@@ -53,7 +53,7 @@ gather: sch-board
 pcb-board: sch-board placement.json
 	$(PYTHON) gen_pcb.py build $(B)/$(BN).net $(B)/$(BN).kicad_pcb --placement placement.json
 	$(KICAD_CLI) pcb drc --format json --severity-all -o $(B)/drc.json $(B)/$(BN).kicad_pcb
-	$(PYTHON) -c "import json,sys; r=json.load(open('$(B)/drc.json')); print('DRC violations:', len(r['violations']), 'unconnected:', len(r['unconnected_items'])); [print(' ', v['type'], v['description'][:120]) for v in r['violations'][:20]]; sys.exit(1 if r['violations'] else 0)"
+	$(PYTHON) -c "import json,sys; r=json.load(open('$(B)/drc.json')); w=[v for v in r['violations'] if v['type']=='via_dangling']; e=[v for v in r['violations'] if v['type']!='via_dangling']; print('DRC violations:', len(e), 'unconnected:', len(r['unconnected_items']), 'hand vias waiting for the router:', len(w)); [print(' ', v['type'], v['description'][:120]) for v in e[:20]]; sys.exit(1 if e else 0)"
 	$(PYTHON) gen_pcb.py dsn $(B)/$(BN).kicad_pcb $(B)/$(BN).dsn --power-layers In1.Cu,In2.Cu --plane-nets GND,VCC,+3V3_RP
 	$(KICAD_CLI) pcb export svg --layers F.Cu,B.Cu,F.SilkS,Edge.Cuts,F.Fab --page-size-mode 2 -o $(B)/$(BN)-placement.svg $(B)/$(BN).kicad_pcb
 

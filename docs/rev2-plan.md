@@ -1609,9 +1609,11 @@ The levers, largest first as far as I can judge:
   at a distributor). Decided 2026-12-05: JLCPCB mounts the surface-mount parts and
   everything through-hole is soldered by hand, with the two SOIC-20; `kicad/README.md`
   ("Assembly package") has the line and its reasons.
-* **Board size and layers.** 190 x 125 mm on four layers (180 until 2026-12-09, when Brad
-  allowed up to 10 mm more for room between the sockets; the quotes below were for 180 and
-  the wider board is not quoted yet). Fabricators price small boards
+* **Board size and layers.** 190 x 130 mm on four layers (180 x 125 until 2026-12-09, when
+  Brad allowed up to 10 mm more width for room between the sockets, and said "Yes" to 5 mm
+  more depth between the RP2354B and the CPLD sockets, for placing the RP2354B's small
+  parts by hand; the quotes below were for 180 x 125 and the larger board is not quoted
+  yet). Fabricators price small boards
   much lower, and the usual step is at 100 x 100 mm, which this board cannot reach with DIP
   sockets and a DIP-64. Two layers would be cheaper but give up the ground and power planes
   under a 24 MHz bus; not recommended without a reason.

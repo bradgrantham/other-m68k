@@ -87,6 +87,7 @@ R0603 = "Resistor_SMD:R_0603_1608Metric"
 R0402 = "Resistor_SMD:R_0402_1005Metric"
 C0603 = "Capacitor_SMD:C_0603_1608Metric"
 C0402 = "Capacitor_SMD:C_0402_1005Metric"
+C0402RP = "other-m68k:C_0402_1005Metric_RP"      # pads further apart: the core regulator's two 4.7 uF
 V3RP = "+3V3_RP"       # the RP2354B block's own 3.3 V (U28): an island in the 5 V layer
 C0805 = "Capacitor_SMD:C_0805_2012Metric"
 CP_RADIAL = "Capacitor_THT:CP_Radial_D6.3mm_P2.50mm"
@@ -637,11 +638,13 @@ def build():
         cap("100nF", "rp", "U16", V3RP, fp=C0402)
     cap("100nF", "rp", "U16", V3RP, fp=C0402)                    # USB_OTP_VDD and QSPI_IOVDD (68, 69) share one
     cap("100nF", "rp", "U16", V3RP, fp=C0402)                    # ADC_AVDD (59)
-    cap("4.7uF", "rp", "U16", V3RP, fp=C0402)                    # VREG_VIN (64)
-    l1 = b.part("L1", "Device", "L", "Inductor_SMD:L_Murata_DFE201610P", "3.3uH", sheet="rp", PcbNear="U16")
-    b.net("RP_LX", u16.pin("VREG_LX"), l1.pin(1))
-    b.power("+1V1", l1.pin(2), u16.pin("VREG_FB"), u16.pins("DVDD"))
-    cap("4.7uF", "rp", "U16", "+1V1", fp=C0402)                    # the regulator's output
+    cap("4.7uF", "rp", "U16", V3RP, fp=C0402RP)                  # VREG_VIN (64)
+    # L1's pad 1 is the end with the dot, which goes to the output capacitor (data sheet
+    # Figure 26; pad 1 is +1V1 in Raspberry Pi's own minimal design too)
+    l1 = b.part("L1", "Device", "L", "other-m68k:L_Abracon_AOTA-B201610S", "3.3uH", sheet="rp", PcbNear="U16")
+    b.net("RP_LX", u16.pin("VREG_LX"), l1.pin(2))
+    b.power("+1V1", l1.pin(1), u16.pin("VREG_FB"), u16.pins("DVDD"))
+    cap("4.7uF", "rp", "U16", "+1V1", fp=C0402RP)                  # the regulator's output
     for _ in range(3):                                             # DVDD 10, 32, 51
         cap("100nF", "rp", "U16", "+1V1", fp=C0402)
     r_avdd, c_avdd = R("33", "rp", near="U16", fp=R0402), C("4.7uF", "rp", near="U16", fp=C0402)

@@ -1,0 +1,28 @@
+(footprint "C_0402_1005Metric_RP"
+	(version 20241229)
+	(generator "other-m68k")
+	(layer "F.Cu")
+	(descr "0402 capacitor with its pads further apart (0.56 mm between them), for the two 4.7 uF capacitors of the RP2350's core regulator, between whose pads the switching node runs. Land pattern as in Raspberry Pi's RP2350 minimal design R4 (RPI_COMPILED:generic_capc1005x50_w): pads 0.47 x 0.55 mm, 1.03 mm between centers, pad clearance 0.125 mm")
+	(tags "capacitor 0402")
+	(property "Reference" "REF**"
+		(at 0 -1.16 0)
+		(layer "F.SilkS")
+		(effects (font (size 1 1) (thickness 0.15)))
+	)
+	(property "Value" "C_0402_1005Metric_RP"
+		(at 0 1.16 0)
+		(layer "F.Fab")
+		(effects (font (size 1 1) (thickness 0.15)))
+	)
+	(attr smd)
+	(fp_rect (start -0.85 -0.4) (end 0.85 0.4) (stroke (width 0.05) (type solid)) (fill no) (layer "F.CrtYd"))
+	(fp_rect (start -0.5 -0.25) (end 0.5 0.25) (stroke (width 0.1) (type solid)) (fill no) (layer "F.Fab"))
+	(fp_text user "${REFERENCE}"
+		(at 0 0 0)
+		(layer "F.Fab")
+		(effects (font (size 0.25 0.25) (thickness 0.04)))
+	)
+	(pad "1" smd rect (at -0.515 0) (size 0.47 0.55) (layers "F.Cu" "F.Mask" "F.Paste") (clearance 0.125))
+	(pad "2" smd rect (at 0.515 0) (size 0.47 0.55) (layers "F.Cu" "F.Mask" "F.Paste") (clearance 0.125))
+	(embedded_fonts no)
+)

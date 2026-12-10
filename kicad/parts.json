@@ -544,7 +544,7 @@
       "lcsc": "C42411119",
       "jlc": "extended",
       "desc": "3.3 uH inductor 2.0 x 1.6 x 1.0 mm with a polarity dot (RP2354B core regulator)",
-      "note": "The part Raspberry Pi names in \"Hardware design with RP2350\": it must be this one, placed with its dot as their layout shows. The footprint is a 2016 land pattern from the library, to be checked against Abracon's drawing when the board is laid out. LCSC number from the title of LCSC's page, by a web search on 2026-12-05",
+      "note": "The part Raspberry Pi names in \"Hardware design with RP2350\": it must be this one, placed with its dot as their layout shows. The footprint (other-m68k:L_Abracon_AOTA-B201610S, since 2026-12-09) has the pads of Raspberry Pi's own minimal design R4, 0.7 x 1.7 mm and 1.4 mm between centers, with pad 1 the dotted end on the 1.1 V side; check in JLCPCB's placement preview that the dot is at pad 1. LCSC number from the title of LCSC's page, by a web search on 2026-12-05",
       "assembly": "pcba"
     },
     "12MHz|*": {
@@ -653,6 +653,14 @@
       "lcsc": "C23733",
       "jlc": "basic",
       "desc": "4.7 uF 10 V X5R 0402 (RP2354B core regulator: in, out, analog supply)",
+      "assembly": "pcba"
+    },
+    "4.7uF|other-m68k:C_0402_1005Metric_RP": {
+      "mfr": "Samsung",
+      "mpn": "CL05A475MP5NRNC",
+      "lcsc": "C23733",
+      "jlc": "basic",
+      "desc": "4.7 uF 10 V X5R 0402 (RP2354B core regulator, in and out: the same part on pads further apart, between which the switching node runs)",
       "assembly": "pcba"
     },
     "15pF|Capacitor_SMD:C_0402_1005Metric": {
