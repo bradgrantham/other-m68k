@@ -708,6 +708,8 @@ def build(args):
             if isl["net"] not in netinfo:
                 raise SystemExit(f"island net {isl['net']!r} is not in the netlist")
             add_zone(board, isl["layer"], netinfo[isl["net"]], bw, bh, 0.5, rects=isl["rects"], priority=1)
+        for c in pl["board"].get("cutouts", []):
+            add_cutout(board, c["layer"], c["points"], c.get("why", ""))
         for t in pl.get("texts", []):
             add_text(board, t["text"], t["x"], t["y"], t.get("size", 2.0), t.get("layer", "F.SilkS"))
         hand = add_copper(board, pl.get("copper", {}), netinfo)
@@ -817,6 +819,26 @@ def add_keepout(board, fp, rect, why):
     z.SetZoneName(f"keepout {fp.GetReference()} {why}")
     board.Add(z)
     return Rect(min(p[0] for p in pts), min(p[1] for p in pts), max(p[0] for p in pts), max(p[1] for p in pts))
+
+
+def add_cutout(board, layer_name, points, why):
+    """A rule area on one copper layer that keeps the zone fill out of a polygon (points in
+    board mm): a hole in a plane, where a part's maker asks for no copper under a node.
+    Tracks, vias and pads stay allowed, so the fanout and the router do not see it."""
+    z = pcbnew.ZONE(board)
+    z.SetIsRuleArea(True)
+    z.SetDoNotAllowCopperPour(True)
+    z.SetDoNotAllowFootprints(False)
+    z.SetDoNotAllowTracks(False)
+    z.SetDoNotAllowVias(False)
+    z.SetDoNotAllowPads(False)
+    z.SetLayer(layer_id(layer_name))
+    outline = z.Outline()
+    outline.NewOutline()
+    for x, y in points:
+        outline.Append(mm(x), mm(y))
+    z.SetZoneName(f"cutout {why}")
+    board.Add(z)
 
 
 def build_placed(board, fps, pl, bw, bh):

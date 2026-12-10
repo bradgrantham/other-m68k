@@ -601,6 +601,10 @@ distributor listing; clear the flag once it has.
   the solder mask covers. A hand via that only the router will connect (one end of a pair
   that leaves the chip by a via) is a "via dangling" to the rule check until the board is
   routed; `make pcb-board` counts those apart and does not stop for them.
+* **Cut-outs.** `"board": {"cutouts": [{"layer": "In1.Cu", "points": [[x, y], ...], "why":
+  "..."}]}`: a rule area that keeps the zone fill out of a polygon on one layer and allows
+  everything else, for a hole in a plane where a part's maker asks for one. Revision 2 has
+  one, under the RP2354B's core regulator.
 * **Followers wait for their anchor.** A part whose `PcbNear` anchor is itself placed
   automatically is placed after it (C35 follows U15, which follows U7); before 2026-12-08 the
   parts went in reference order and such a follower landed wherever the board was empty.
@@ -752,8 +756,10 @@ supply and ground pad on the board; the rule check has no violation.
   `L_Abracon_AOTA-B201610S`, whose pad 1 is the end with the dot. **L1's pad 1 is now
   +1V1** (it was LX): the dot goes to the output capacitor (data sheet Figure 26), and pad
   1 is the dotted end in Raspberry Pi's design as well. The data sheet also asks for no
-  copper under the LX node on the layer below; that layer here is the ground plane and
-  nothing cuts it yet (open).
+  copper under the LX node on the layer below (Figure 27): `"board": "cutouts"` cuts the
+  ground plane there in the figure's shape, which takes in the LX track, the inductor,
+  the output's two vias and the VIN and FB pins and leaves the capacitors' ground pads and
+  their two vias on solid plane. The 3.3 V island two layers down is not cut.
 * *1.1 V* reaches the three DVDD pins (10, 32, 51) by a via under the chip at each, joined
   on the bottom layer to the regulator's two; each pin also has its 100 nF on a track
   straight out from the pin (C65 right, C64 behind, C66 left).
