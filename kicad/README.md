@@ -801,6 +801,58 @@ Not done: the texts; the capacitors and pull-ups of the two CPLD sockets, which 
 places (CPLD1's are mostly along its left and bottom edges now); and the footprint paper
 checks before the order.
 
+**The board is 200 x 140 mm** (Brad, 2026-12-10: "I am in favor of adding more depth,
+ballooning parts apart, etc.", having offered that size for $4 more on five boards). The
+room goes where the first routed trial was fullest and where the big parts stood a
+millimeter apart, not to the edges. A map of that trial's copper in 5 mm squares showed the
+two routing layers 21 % used over the whole board, the front 25 mm almost empty, and the
+band between the CPLD sockets and the CPU, with the CPU's upper pin row, at 50 to 70 %.
+Across: 2 mm more between the analyzer block and the DUART, 3 between the DUART and CPLD2,
+3 between CPLD1 and the bus transceivers, 2 between those and the flash sockets (those
+gaps were 1.0, 1.3, 0.5 and 0.8 mm between courtyards). So the DUART's column is 2 mm
+further right, the CPLD sockets with everything behind and in front of them 5 (the
+RP2354B's block and the back connectors from serial B on among them, moved as one piece
+with their hand copper, island and cut-out), the transceivers 8, the memory 10. In depth:
+7 mm more between the CPLD sockets and the CPU, which moves the CPU and the flash sockets,
+and 3 more between the CPU and the front connectors. The analyzer block, the DUART, the
+USB-C socket and serial A are where they were. The plates printed before this fit only
+the left edge and the back left corner.
+
+### Routing revision 2 (2026-12-09 and 10)
+
+Four trial routes of the 190 x 130 mm board with the block placed by hand, each on a copy
+in a scratch directory (freerouting 2.5.0, no optimizer), and what they settled:
+
+| trial | vias | router's neckdown | router clearance | passes, time | left unconnected (KiCad's check) |
+|---|---|---|---|---|---|
+| 1 | 0.8 / 0.4 mm | on | 0.15 mm | 40, 68 min | 6 |
+| 2 | 0.6 / 0.3 for the RP2354B's nets only | off | 0.16 | stopped at 26, 60 min | 33 (the router's count) |
+| 3 | 0.6 / 0.3 | off | 0.16 | stopped itself at 27, 57 min | 21 |
+| 4 | 0.6 / 0.3 | on | 0.17 | stopped itself at 40, 48 min | 0 |
+
+* **Neckdown stays on.** freerouting's "automatic neckdown" narrows a track where it is
+  squeezed: to 75 % (0.2 mm to 0.15, about a meter of the 26 m in trial 1) and in a few
+  dozen short places to 60 or 50 % (0.12 and 0.10 mm). No setting holds it at 0.15
+  (`neck_width_um` does not). Without it the router leaves bus lines unconnected. So
+  `gen_pcb.py ses --min-track 0.15` widens what is narrower back to 0.15 mm when the route
+  is brought in (40 segments in trial 4), and the rule check after says whether that fits.
+  The board's rules are then: tracks 0.2 mm, necked to 0.15 where the router is squeezed.
+* **Vias are 0.6 mm on 0.3 mm holes**, the router's and the fanout's (`b.rules` in
+  `board.py`, `"fanout"` in the placement); rev C3 had 0.8 on 0.4, and the project's limits
+  always allowed 0.6 and 0.3. By reports of JLCPCB's order form a hole of 0.3 mm or more
+  costs nothing extra (to be seen on the form).
+* **The router is given 0.02 mm more clearance than the rule** (`dsn --clearance-margin`),
+  because it rounds: trial 1 had a via 0.139 mm from a track under the 0.15 mm rule. Trial
+  4 still had one at 0.144 mm.
+* **Export faults found on the way**, fixed in `gen_pcb.py`: KiCad joins track segments
+  end to end into one wire of three points, which `island_nets` did not read, so two hand
+  wires and a via lost their net; and the outline given to the router was shrunk by scaling
+  toward the board's center, which moved the sides of the composite jack's notches the
+  wrong way (a track of trial 3 stood 0.43 mm from a notch). It is a true inward offset now.
+* **Trial 4 says the 190 x 130 mm board can be routed**: nothing unconnected, and two faults
+  left, the 0.144 mm clearance and a ground pin of CPLD2's socket with one spoke to the
+  plane. The larger board was decided while it ran, for margin and not from need.
+
 **Not settled:** the small parts. The first run of the
 tool showed that the strip behind the back connectors does not hold the RP2354B's parts the
 way the sketch had them: the automatic placement pushed the crystal, the HDMI resistors and

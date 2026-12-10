@@ -19,7 +19,7 @@ KICAD_CLI   ?= kicad-cli
 JAVA        ?= $(HOME)/.local/jre25/bin/java
 FREEROUTING_JAR ?= $(HOME)/.local/share/freerouting/freerouting-2.5.0.jar
 FREEROUTING ?= $(JAVA) -jar $(FREEROUTING_JAR)
-ROUTE_PASSES ?= 40
+ROUTE_PASSES ?= 60
 ROUTE_WATCH  ?= 900
 # freerouting's own SMD fanout stage only adds dangling vias on this board (the GND/VCC
 # fanout is already done by gen_pcb.py); keep it off
@@ -54,7 +54,7 @@ pcb-board: sch-board placement.json
 	$(PYTHON) gen_pcb.py build $(B)/$(BN).net $(B)/$(BN).kicad_pcb --placement placement.json
 	$(KICAD_CLI) pcb drc --format json --severity-all -o $(B)/drc.json $(B)/$(BN).kicad_pcb
 	$(PYTHON) -c "import json,sys; r=json.load(open('$(B)/drc.json')); w=[v for v in r['violations'] if v['type']=='via_dangling']; e=[v for v in r['violations'] if v['type']!='via_dangling']; print('DRC violations:', len(e), 'unconnected:', len(r['unconnected_items']), 'hand vias waiting for the router:', len(w)); [print(' ', v['type'], v['description'][:120]) for v in e[:20]]; sys.exit(1 if e else 0)"
-	$(PYTHON) gen_pcb.py dsn $(B)/$(BN).kicad_pcb $(B)/$(BN).dsn --power-layers In1.Cu,In2.Cu --plane-nets GND,VCC,+3V3_RP
+	$(PYTHON) gen_pcb.py dsn $(B)/$(BN).kicad_pcb $(B)/$(BN).dsn --power-layers In1.Cu,In2.Cu --plane-nets GND,VCC,+3V3_RP --clearance-margin 0.02
 	$(KICAD_CLI) pcb export svg --layers F.Cu,B.Cu,F.SilkS,Edge.Cuts,F.Fab --page-size-mode 2 -o $(B)/$(BN)-placement.svg $(B)/$(BN).kicad_pcb
 
 # a printable stand-in for the placed board: outline, every hole, the larger parts' outlines
@@ -69,7 +69,7 @@ mock: $(B)/$(BN).kicad_pcb
 route: pcb-board
 	$(PYTHON) route_watch.py --log $(B)/route.log --interval $(ROUTE_WATCH) -- $(FREEROUTING) -de $(B)/$(BN).dsn -do $(B)/$(BN).ses $(ROUTE_ARGS)
 	@grep -E 'pass #' $(B)/route.log | tail -3 | cut -c1-200
-	$(PYTHON) gen_pcb.py ses $(B)/$(BN).kicad_pcb $(B)/$(BN).ses $(B)/$(BN)-routed.kicad_pcb
+	$(PYTHON) gen_pcb.py ses $(B)/$(BN).kicad_pcb $(B)/$(BN).ses $(B)/$(BN)-routed.kicad_pcb --min-track 0.15
 	cp $(B)/$(BN).kicad_pro $(B)/$(BN)-routed.kicad_pro
 	$(KICAD_CLI) pcb drc --format json --severity-all -o $(B)/drc-routed.json $(B)/$(BN)-routed.kicad_pcb
 	$(PYTHON) -c "import json,sys; r=json.load(open('$(B)/drc-routed.json')); print('DRC violations:', len(r['violations']), 'unrouted:', len(r['unconnected_items'])); [print(' ', v['type'], v['description'][:120]) for v in r['violations'][:20]]; sys.exit(1 if r['violations'] else 0)"

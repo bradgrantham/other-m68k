@@ -137,7 +137,11 @@ def build():
     # multilayer board is 0.09 mm for both.  The supplies that are routed and reach no
     # fine-pitch pad are 0.5 mm; +1V1, RP_LX, RP_AVDD and HDMI_5V stay in the default class
     # because they end on 0.2 and 0.3 mm pads that a 0.5 mm track cannot leave.
-    b.rules = dict(track=0.2, clearance=0.15, wide=0.5,
+    # Vias are 0.6 mm on 0.3 mm holes (rev C3: 0.8 on 0.4; the project's limits always allowed
+    # 0.6 and 0.3).  With the RP2354B's block placed by hand the router left six connections
+    # of 610 at 0.8 mm, most of them at the chip's pins, where its vias stood shoulder to
+    # shoulder; by reports of JLCPCB's order form a hole of 0.3 mm or more costs nothing extra.
+    b.rules = dict(track=0.2, clearance=0.15, wide=0.5, via=(0.6, 0.3),
                    wide_nets=["+3V3", "VBUS", "USB_A_VBUS", "USB_B_VBUS", "JOY_5V"])
     for name, title in (("cpu", "68000 CPU"), ("memory", "SRAM, flash, bus transceivers"),
                         ("cpld1", "CPLD1 MMU, clock, JTAG"), ("cpld2", "CPLD2 I/O, link, SD, LEDs"),

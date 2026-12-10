@@ -1087,15 +1087,18 @@ def island_nets(text, board, plane_nets):
                              p.GetNetname(), f"{fp.GetReference()}-{n}" + (f"@{k}" if k else ""),
                              {ln for ln in ("F.Cu", "B.Cu") if p.IsOnLayer(layer_id(ln))}))
     num = r"(-?\d+(?:\.\d+)?)"          # the export writes half-um pad positions as 57302.5
-    wire_re = re.compile(r"^(\s*\(wire \(path (\S+) \d+\s+)%s %s\s+%s %s\)\(net (\S+)\)(\(type fix\)\))\s*$" % (num, num, num, num), re.M)
+    # a wire's path has two points, or more where the export has joined segments end to end
+    wire_re = re.compile(r"^(\s*\(wire \(path (\S+) \d+)((?:\s+%s %s){2,})\)\(net (\S+)\)(\(type fix\)\))\s*$" % (num, num), re.M)
     via_re = re.compile(r"^(\s*\(via \S+\s+)%s %s \(net (\S+)\)(\(type fix\)\))\s*$" % (num, num), re.M)
     nets = set(plane_nets)
     items = []                # (net, [(x, y), ...], layer or None)
     order = {"wire": [], "via": []}     # for each match of a kind, in the text's order: its item or None
     for m in wire_re.finditer(text):
-        order["wire"].append(len(items) if m.group(7) in nets else None)
-        if m.group(7) in nets:
-            items.append((m.group(7), [(float(m.group(3)), -float(m.group(4))), (float(m.group(5)), -float(m.group(6)))], m.group(2)))
+        net = m.group(6)
+        order["wire"].append(len(items) if net in nets else None)
+        if net in nets:
+            v = [float(t) for t in m.group(3).split()]
+            items.append((net, [(v[k], -v[k + 1]) for k in range(0, len(v), 2)], m.group(2)))
     for m in via_re.finditer(text):
         order["via"].append(len(items) if m.group(4) in nets else None)
         if m.group(4) in nets:
@@ -1139,7 +1142,7 @@ def island_nets(text, board, plane_nets):
         name = name_of("wire")
         if name is None:
             return m.group(0)
-        return f"{m.group(1)}{m.group(3)} {m.group(4)}  {m.group(5)} {m.group(6)})(net {name}){m.group(8)}"
+        return f"{m.group(1)}{m.group(3)})(net {name}){m.group(7)}"
 
     def via(m):
         name = name_of("via")
@@ -1150,7 +1153,8 @@ def island_nets(text, board, plane_nets):
     text = via_re.sub(via, text)
     used = {n for n in item_name if n}
     if loose:
-        print(f"dsn: {loose} locked wires or vias on the plane nets touch no pad and stay without a net")
+        where = ", ".join(f"{net} at {pts[0][0] / 1000:.2f}, {pts[0][1] / 1000:.2f}" for (net, pts, _), n in zip(items, item_name) if n is None)
+        print(f"dsn: {loose} locked wires or vias on the plane nets touch no pad and stay without a net: {where}")
     entries = "".join(f"    (net {name}\n      (pins {' '.join(pins)})\n    )\n" for name, pins in pins_by_net.items() if name in used)
     text = text.replace("  (network\n", "  (network\n" + entries, 1)
     return text, len(used)
@@ -1234,20 +1238,26 @@ def synth_obstacles(text, board):
 
 
 def inset_boundary(text, inset_mm=0.6):
-    """Shrink the (boundary (path pcb ...)) polygon toward its centre by inset_mm so the
-    router's zero-clearance-to-outline becomes KiCad's edge clearance (0.5 mm + margin).
-    Good enough for a rounded rectangle: corners move slightly inside the true arc."""
+    """Move the (boundary (path pcb ...)) polygon inward by inset_mm on every side, so the
+    router's zero clearance to the outline becomes KiCad's edge clearance (0.5 mm and a
+    margin).  A true offset since 2026-12-09: it was a scaling toward the center, which
+    is right for a rectangle and wrong at a notch, whose sides it moved a few hundredths
+    the wrong way (a routed track then stood 0.43 mm from the composite jack's notch)."""
     m = re.search(r"\(boundary\s*\(path pcb (\d+)\s+([-\d.\s]+)\)\s*\)", text)
     if not m:
         return text
     nums = [float(v) for v in m.group(2).split()]
-    pts = list(zip(nums[0::2], nums[1::2]))
-    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
-    cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
-    d = inset_mm * 1000
-    sx = (max(xs) - min(xs) - 2 * d) / (max(xs) - min(xs))
-    sy = (max(ys) - min(ys) - 2 * d) / (max(ys) - min(ys))
-    new = " ".join(f"{cx + (x - cx) * sx:.0f} {cy + (y - cy) * sy:.0f}" for x, y in pts)
+    ps = pcbnew.SHAPE_POLY_SET()
+    ps.NewOutline()
+    for x, y in zip(nums[0::2], nums[1::2]):          # um -> nm
+        ps.Append(int(round(x * 1000)), int(round(y * 1000)))
+    ps.Deflate(mm(inset_mm), pcbnew.CORNER_STRATEGY_ALLOW_ACUTE_CORNERS, mm(0.01))
+    if ps.OutlineCount() != 1:
+        raise SystemExit(f"the outline inset by {inset_mm} mm is {ps.OutlineCount()} pieces")
+    ol = ps.Outline(0)
+    pts = [(ol.CPoint(i).x / 1000, ol.CPoint(i).y / 1000) for i in range(ol.PointCount())]
+    pts.append(pts[0])
+    new = " ".join(f"{x:.0f} {y:.0f}" for x, y in pts)
     return text[:m.start(2)] + new + text[m.end(2):]
 
 
@@ -1267,6 +1277,13 @@ def dsn(args):
             text = drop_layers(text, [s for s in args.power_layers.split(",") if s])
         text = synth_obstacles(text, board)
         text = inset_boundary(text)
+        if args.clearance_margin:
+            # the router rounds: it left a via 0.139 mm from a track under a 0.15 mm rule
+            # (trial of 2026-12-09), which KiCad's check then refuses.  So it is told a
+            # little more than the rule; the smd_smd figure (typed) is left alone
+            um = args.clearance_margin * 1000
+            text, n = re.subn(r"\(clearance (\d+(?:\.\d+)?)\)", lambda m: f"(clearance {float(m.group(1)) + um:g})", text)
+            print(f"dsn: {n} clearance rules raised by {um:g} um for the router")
         with open(args.out, "w", encoding="utf-8") as f:
             f.write(text)
     print("dsn", "ok" if ok else "FAILED", args.out)
@@ -1298,10 +1315,19 @@ def ses(args):
     ok = pcbnew.ImportSpecctraSES(board, ses_path)
     if not ok:
         sys.exit("SES import failed")
+    widened = 0
     for t in board.GetTracks():
         if t.GetClass() == "PCB_VIA":
             t.SetViaType(pcbnew.VIATYPE_THROUGH)
             t.SetLayerPair(pcbnew.F_Cu, pcbnew.B_Cu)
+        elif args.min_track and not t.IsLocked() and t.GetWidth() < mm(args.min_track):
+            # freerouting's automatic neckdown narrows a track to 75 % where it is squeezed
+            # (0.2 mm to 0.15) and in a few places to 60 or 50 %; those few are brought back
+            # up to the narrowest track allowed, and the rule check after says if that fits
+            t.SetWidth(mm(args.min_track))
+            widened += 1
+    if widened:
+        print(f"ses: {widened} track segments narrower than {args.min_track} mm widened to it")
     pcbnew.SaveBoard(args.out, board)
     if len(board.Zones()):
         board = fill_zones_in_file(args.out)
@@ -1323,8 +1349,10 @@ def main():
                    help="keep footprint outlines in the DSN (crashes freerouting-cli 2.5.0)")
     d.add_argument("--power-layers", default="", help="comma list of plane layers to leave out of the DSN, e.g. In1.Cu,In2.Cu")
     d.add_argument("--plane-nets", default="", help="comma list of nets served by zones: removed from the routed network")
+    d.add_argument("--clearance-margin", type=float, default=0.0, help="mm added to every clearance rule the router is given")
     d.set_defaults(func=dsn)
     s = sub.add_parser("ses"); s.add_argument("board"); s.add_argument("ses"); s.add_argument("out"); s.set_defaults(func=ses)
+    s.add_argument("--min-track", type=float, default=0.0, help="widen routed tracks narrower than this (mm) to it")
     args = ap.parse_args()
     args.func(args)
 

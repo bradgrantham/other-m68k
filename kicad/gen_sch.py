@@ -946,15 +946,16 @@ def label_shape(etype):
             "unspecified": "passive", "free": "passive", "no_connect": "passive"}.get(etype, "passive")
 
 
-def project_json(name, track=0.25, clearance=0.2, wide=0.5, wide_nets=()):
+def project_json(name, track=0.25, clearance=0.2, wide=0.5, wide_nets=(), via=(0.8, 0.4)):
     """A minimal .kicad_pro: netclass defaults so kicad-cli pcb drc has rules to apply, and
     the router export its widths.  track and clearance are the default class's (Board.rules
     sets them; rev C3 had 0.25 and 0.2); the nets named in wide_nets are a second class,
-    "Power", with tracks of wide mm."""
+    "Power", with tracks of wide mm.  via is the routed vias' diameter and drill, for both
+    classes."""
     cls = {"bus_width": 12, "clearance": clearance, "diff_pair_gap": 0.25, "diff_pair_via_gap": 0.25,
            "diff_pair_width": 0.2, "line_style": 0, "microvia_diameter": 0.3, "microvia_drill": 0.1,
            "pcb_color": "rgba(0, 0, 0, 0.000)", "schematic_color": "rgba(0, 0, 0, 0.000)",
-           "via_diameter": 0.8, "via_drill": 0.4, "wire_width": 6}
+           "via_diameter": via[0], "via_drill": via[1], "wire_width": 6}
     classes = [dict(cls, name="Default", priority=2147483647, track_width=track)]
     if wide_nets:
         classes.append(dict(cls, name="Power", priority=0, track_width=wide))
