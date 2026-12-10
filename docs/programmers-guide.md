@@ -3701,9 +3701,10 @@ register. With OPR bit 0 clear (the reset state) OP0 is high and the transistors
 paddle capacitors; `DUART_OPR_SET = JOY_OP_DISCHARGE` releases them to charge.
 
 **How the BIOS times the paddles** (`fw/joy.c`). The first `sys_paddles` call shorts the
-capacitors, presets the counter/timer to 0xFFFF, writes ACR = `JOY_ACR_PADDLES` 0x73 (bit 7 =
-0 keeps baud-rate set 1; bits 6..4 = 111, timer mode from X1/16, 230.4 kHz or 4.34 us a count,
-so the free-running 16-bit count wraps every 284 ms; bits 1..0 enable change interrupts on IP0
+capacitors, presets the counter/timer to 0xFFFF, writes ACR = `JOY_ACR_PADDLES` 0x33 (bit 7 =
+0 keeps baud-rate set 1; bits 6..4 = 011, counter mode from X1/16, 230.4 kHz or 4.34 us a count,
+so the 16-bit count, which rolls over and keeps counting, comes round every 284 ms; it is
+counter mode because the data sheet says the count should not be read in timer mode; bits 1..0 enable change interrupts on IP0
 and IP1), starts the counter/timer, reads IPCR to drop stale changes and writes IMR =
 `IMR_RXRDYA | IMR_IPC`; the capacitors stay shorted until the next VBLANK. Every VBLANK
 interrupt then

@@ -96,8 +96,9 @@ README.md for usage, the exact emulator commands and their output.
   {a, b 0..1023, valid bits, frame}. Paddle timing: the VBLANK handler shorts the two 15 nF
   capacitors through OP0; the lines that had charged rise, the DUART reports the rise through
   its change interrupt once its 38.4 kHz sampler has seen it, and that level-3 handler releases
-  the capacitors and notes the free-running counter/timer (timer mode, X1/16 = 230.4 kHz); the
-  74HC14 gates pull IP0/IP1 low at end of charge and the handler timestamps the fall (ACR 0x73,
+  the capacitors and notes the running counter/timer (counter mode, X1/16 = 230.4 kHz; it was timer mode until
+  2026-12-09, in which the data sheet says the count should not be read and the first board read 0); the
+  74HC14 gates pull IP0/IP1 low at end of charge and the handler timestamps the fall (ACR 0x33,
   IMR.IPC). If nothing rose during a frame the next VBLANK releases directly. 1023 = 12 ms =
   2764 counts. Measuring starts with the first `sys_paddles` call and stops with
   `sys_paddles(NULL)` or program exit. The first version waited 20 us in the VBLANK handler and

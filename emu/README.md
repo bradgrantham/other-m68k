@@ -187,7 +187,10 @@ function code comes from the zero-cost `M68K_SET_FC_CALLBACK` macro in `m68kconf
   (OP0 drives the paddle discharge). The
   counter/timer works in counter mode (START loads the preload and counts, terminal count sets
   CTR and rolls over, STOP stops and clears CTR, CUR/CLR read the count) and timer mode (runs
-  continuously, CTR every 2*N source clocks, START restarts the phase, STOP only clears CTR)
+  continuously, CTR every 2*N source clocks, START restarts the phase, STOP only clears CTR;
+  CUR/CLR return the preload, a value that does not move, with a warning, because the data
+  sheet says the count should not be read in timer mode and the first board read paddles
+  timed that way as 0)
   from the crystal (X1) or X1/16; the IP2 sources never tick; TxCA/TxCB 1X sources count at
   the channel's bit rate. Bit times come from the data-sheet CSR table (set 1 with ACR[7] = 0,
   set 2 with ACR[7] = 1; code 0xD from the timer; 0xE/0xF external = console rate) and the

@@ -1,8 +1,11 @@
 /* See joy.h and spec "joystick". The 68681 OP pins carry the complement of the OPR bits, so
  * OPR_RESET of the discharge bit drives the pin high = transistors on = capacitors shorted
- * (the reset state), OPR_SET releases them. The counter/timer runs free in timer mode from
- * X1/16 (230.4 kHz) while paddles are measured; reading CUR/CLR gives the live count, which
- * runs down, so elapsed = start - now modulo 2^16.
+ * (the reset state), OPR_SET releases them. The counter/timer runs in counter mode from
+ * X1/16 (230.4 kHz) while paddles are measured: started from 0xFFFF it counts down, rolls
+ * over and keeps counting, and reading CUR/CLR gives the live count, so elapsed = start - now
+ * modulo 2^16. Counter mode and not timer mode: the data sheet says the count should not be
+ * read in timer mode (MC68681, 3.5.2 and 4.2.17), and with ACR = 0x73 (timer mode) the first
+ * board read every paddle as 0, a count that did not move (2026-12-09).
  *
  * A frame: the VBLANK handler shorts the capacitors. The lines of the paddles that had
  * charged rise; the DUART, which samples its inputs at 38.4 kHz, reports the rise through
@@ -60,9 +63,9 @@ void joy_paddles_set(int on)
     if (on && !paddles_on) {
         DUART_OPR_RESET = JOY_OP_DISCHARGE;         /* shorted while we set up */
         DUART_CTUR = 0xFF;
-        DUART_CTLR = 0xFF;                          /* free-running 16-bit count */
-        DUART_ACR = JOY_ACR_PADDLES;                /* timer X1/16, change interrupts on IP0/IP1 */
-        (void)DUART_START_CTR;
+        DUART_CTLR = 0xFF;                          /* the count starts from 0xFFFF and rolls over */
+        DUART_ACR = JOY_ACR_PADDLES;                /* counter mode X1/16, change interrupts on IP0/IP1 */
+        (void)DUART_START_CTR;                      /* load the preload and count */
         (void)DUART_IPCR;                           /* drop stale change bits */
         DUART_IMR = IMR_RXRDYA | IMR_IPC;
         pend_done[0] = pend_done[1] = 0;

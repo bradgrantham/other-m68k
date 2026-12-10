@@ -534,8 +534,9 @@ low (up, down, left, right, fire) against the 10 k pull-ups, so `joy_read` (`sys
 is one register read, inverted and masked. The paddles are timed: each pot charges a 15 nF
 capacitor, a 74HC14 gate pulls the up (A) or down (B) line low through a diode when it passes
 the threshold, and a dual transistor on OP0 shorts both capacitors (OP0 high, the reset state
-= shorted). `joy_paddles_set(1)` (the first `sys_paddles` call) runs the counter/timer free in
-timer mode from X1/16 (230.4 kHz), enables change-of-state interrupts on IP0/IP1 (ACR 0x73,
+= shorted). `joy_paddles_set(1)` (the first `sys_paddles` call) runs the counter/timer in
+counter mode from X1/16 (230.4 kHz; the data sheet says the count should not be read in timer
+mode, and the first board read every paddle as 0 that way), enables change-of-state interrupts on IP0/IP1 (ACR 0x33,
 IMR.IPC) and lets `irq_vblank` drive a measurement every frame: short the capacitors; the lines of the paddles that had
 charged rise, the DUART reports the rise through the change interrupt once its 38.4 kHz
 sampler has seen it, and that handler releases the capacitors and notes the count (if nothing

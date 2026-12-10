@@ -84,7 +84,7 @@ def gen_hw_h(d):
         A("#define JOY_OP_DISCHARGE (1u << %d)" % jy["op_discharge"])
         A("#define PADDLE_C_NF %d" % jy["pot_c_nf"])
         A("#define PADDLE_FULL_SCALE_US %d" % jy["pot_full_scale_us"])
-        A("#define JOY_ACR_PADDLES %s /* ACR while paddles are measured: timer X1/16, IP0/IP1 change interrupts */" % jy["acr_paddles"])
+        A("#define JOY_ACR_PADDLES %s /* ACR while paddles are measured: counter mode X1/16, IP0/IP1 change interrupts */" % jy["acr_paddles"])
     A("\n/* ---- RAM layout ---- */")
     for r in d["ram_layout"]:
         nm = cident(r["name"])

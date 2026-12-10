@@ -65,7 +65,7 @@
 #define JOY_OP_DISCHARGE (1u << 0)
 #define PADDLE_C_NF 15
 #define PADDLE_FULL_SCALE_US 12000
-#define JOY_ACR_PADDLES 0x73 /* ACR while paddles are measured: timer X1/16, IP0/IP1 change interrupts */
+#define JOY_ACR_PADDLES 0x33 /* ACR while paddles are measured: counter mode X1/16, IP0/IP1 change interrupts */
 
 /* ---- RAM layout ---- */
 #define VECTORS_BASE 0x000000UL

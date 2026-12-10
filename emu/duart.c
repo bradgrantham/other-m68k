@@ -412,8 +412,14 @@ static void ct_run(uint64_t now)
     }
 }
 
+/* What CUR/CLR read.  In timer mode the data sheet says the count value should not be read
+ * (MC68681, 3.5.2 and 4.2.17) and does not say what a read gives.  The model returns the
+ * preload, a value that does not move: the first board read every paddle as 0 while the
+ * BIOS timed them from the count in timer mode (2026-12-09), which is what that gives. */
 static unsigned ct_count(uint64_t now)
 {
+    if (acr & ACR_CT_TIMER)
+        return ct_preload() & 0xFFFF;
     if (!(acr & ACR_CT_TIMER) && !ct.running)
         return ct.stopped_count;
     uint64_t src = ct_src_hz();
@@ -588,7 +594,7 @@ uint8_t duart_peek(unsigned rs)
 
 uint8_t duart_read(unsigned rs)
 {
-    static int warned_dna;
+    static int warned_dna, warned_timer_read;
     uint64_t now = emu_cycles();
     duart_tick(now);
     rs &= 0xF;
@@ -624,10 +630,11 @@ uint8_t duart_read(unsigned rs)
         v = isr_value();
         break;
     case RS(DUART_CUR_OFFSET):
-        v = (uint8_t)(ct_count(now) >> 8);
-        break;
     case RS(DUART_CLR_OFFSET):
-        v = (uint8_t)ct_count(now);
+        if (acr & ACR_CT_TIMER)
+            warn_once(&warned_timer_read, "read of the count in timer mode: the data sheet says it should not be read, and "
+                      "the value returned here does not move", rs);
+        v = (uint8_t)(rs == RS(DUART_CUR_OFFSET) ? ct_count(now) >> 8 : ct_count(now));
         break;
     case RS(DUART_IVR_OFFSET):
         v = ivr;
