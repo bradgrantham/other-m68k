@@ -1002,7 +1002,7 @@
   },
   "rp": {
     "part": "RP2354B",
-    "desc": "The RP2354B's 48 pins for use, and what each is on this board. It is an RP2350B with 2 MB of flash in its package (QFN-80), in the A4 stepping. Every pin that listens to the board's 5 V logic does so through a 74LVC541 buffer on 3.3 V (25 inputs, four buffers); the two wires of the link and everything else are at 3.3 V already. The numbers are chosen for the chip's PIO blocks, each of which sees 32 pins in a row, GPIO 0 to 31 or GPIO 16 to 47 (the PIO GPIOBASE register, RP2350 data sheet): the pixel byte is GPIO 0 to 7 with the three timing signals at 20 to 22, which both windows include; the thirteen bus signals are GPIO 32 to 44 in a row, so that one PIO instruction takes them together, with the clock and the reset line in the same window; the two USB host ports are below 32, where the PIO USB library that was tried on the bench puts them. HSTX, the serializer for HDMI, is GPIO 12 to 19 in the chip, in the order the bench test used. CPUCLK is on GPIO 20 because that pin can also be a clock input of the chip (CLOCK GPIN0), which lets its firmware measure the board's clock against its own crystal.",
+    "desc": "The RP2354B's 48 pins for use, and what each is on this board. It is an RP2350B with 2 MB of flash in its package (QFN-80), in the A4 stepping. Every pin that listens to the board's 5 V logic does so through a 74LVC541 buffer on 3.3 V (25 inputs, four buffers); the two wires of the link and everything else are at 3.3 V already. The numbers are chosen for the chip's PIO blocks, each of which sees 32 pins in a row, GPIO 0 to 31 or GPIO 16 to 47 (the PIO GPIOBASE register, RP2350 data sheet): the pixel byte is GPIO 0 to 7 with the three timing signals at 20 to 22, which both windows include; the thirteen bus signals are GPIO 32 to 44 in a row, so that one PIO instruction takes them together, with the clock and the reset line in the same window; the two USB host ports are below 32, where the PIO USB library that was tried on the bench puts them. HSTX, the serializer for HDMI, is GPIO 12 to 19 in the chip, with the pairs in the order of the HDMI socket's pins (2026-12-09; the bench test's order crossed them on the board). CPUCLK is on GPIO 20 because that pin can also be a clock input of the chip (CLOCK GPIN0), which lets its firmware measure the board's clock against its own crystal.",
     "pins": [
       {
         "gpio": 0,
@@ -1040,17 +1040,17 @@
       {
         "gpio": 12,
         "signals": [
-          "HDMI_D0P",
-          "HDMI_D0N",
-          "HDMI_CKP",
           "HDMI_CKN",
-          "HDMI_D2P",
-          "HDMI_D2N",
+          "HDMI_CKP",
+          "HDMI_D0N",
+          "HDMI_D0P",
+          "HDMI_D1N",
           "HDMI_D1P",
-          "HDMI_D1N"
+          "HDMI_D2N",
+          "HDMI_D2P"
         ],
         "dir": "out",
-        "desc": "the HDMI socket's four pairs from HSTX, each wire through 270 ohms: data 0 (blue and the syncs), the clock, data 2 (red), data 1 (green)"
+        "desc": "the HDMI socket's four pairs from HSTX, each wire through 270 ohms: the clock, data 0 (blue and the syncs), data 1 (green), data 2 (red), the N wire of each pair on the lower pin. This is the order of the socket's pins, so the eight wires reach it on the board without crossing; HSTX lets each of its eight pins carry any wire, inverted or not (HSTX_CTRL BIT0 to BIT7)"
       },
       {
         "gpio": 20,

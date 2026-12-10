@@ -306,12 +306,28 @@ def layer_id(name):
         raise SystemExit(f"unknown layer {name!r}")
 
 
-def add_zone(board, layer_name, net, w, h, inset):
+def union_of_rects(rects):
+    """The outline of several overlapping rectangles (x0, y0, x1, y1 in mm) as one polygon."""
+    ps = pcbnew.SHAPE_POLY_SET()
+    for x0, y0, x1, y1 in rects:
+        ps.NewOutline()
+        for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1)):
+            ps.Append(mm(x), mm(y))
+    ps.Simplify()
+    if ps.OutlineCount() != 1:
+        raise SystemExit(f"island rectangles {rects} do not make one piece")
+    return ps
+
+
+def add_zone(board, layer_name, net, w, h, inset, rects=None, priority=0):
+    """A copper zone for net on a layer: the whole board less inset, or with rects (a list
+    of overlapping x0, y0, x1, y1) their union, an island that a higher priority cuts out
+    of the layer's own plane."""
     layer = layer_id(layer_name)
     z = pcbnew.ZONE(board)
     z.SetLayer(layer)
     z.SetNet(net)
-    z.SetAssignedPriority(0)
+    z.SetAssignedPriority(priority)
     z.SetPadConnection(pcbnew.ZONE_CONNECTION_THERMAL)
     z.SetMinThickness(mm(0.25))
     z.SetThermalReliefGap(mm(0.4))
@@ -321,8 +337,14 @@ def add_zone(board, layer_name, net, w, h, inset):
     pts = [(inset, inset), (w - inset, inset), (w - inset, h - inset), (inset, h - inset)]
     outline = z.Outline()
     outline.NewOutline()
-    for x, y in pts:
-        outline.Append(mm(x), mm(y))
+    if rects is not None:
+        ps = union_of_rects(rects)             # kept in a name: Outline(0) points into it
+        pts = [(ps.Outline(0).CPoint(i).x, ps.Outline(0).CPoint(i).y) for i in range(ps.Outline(0).PointCount())]
+        for x, y in pts:
+            outline.Append(x, y)
+    else:
+        for x, y in pts:
+            outline.Append(mm(x), mm(y))
     z.SetZoneName(f"{layer_name}_{net.GetNetname()}")
     board.Add(z)
     return z
@@ -359,11 +381,47 @@ def strip_silk_outside(fp, board_rect):
             fp.Remove(g)
 
 
-def fanout(board, netnames, via_dia=0.8, via_drill=0.4, track_w=0.25, clearance=0.2, dists=(1.1, 1.3, 1.5, 1.8, 2.1, 2.4, 2.8)):
+def check_islands(board, islands, base_nets, margin=0.75):
+    """Every via and plated hole of an island's net must stand inside the island, and none
+    of the plane's own net (base_nets[layer]) may: the first would touch nothing and the
+    second would be cut off from its plane.  margin is the copper a hole needs around it.
+    Returns a list of complaints."""
+    out = []
+    holes = []
+    for fp in board.GetFootprints():
+        for p in fp.Pads():
+            if p.GetAttribute() == pcbnew.PAD_ATTRIB_PTH:
+                holes.append((p.GetNetname(), to_mm(p.GetPosition().x), to_mm(p.GetPosition().y), f"{fp.GetReference()}-{p.GetNumber()}"))
+    near = lambda x, y: min(((to_mm(q.GetPosition().x) - x) ** 2 + (to_mm(q.GetPosition().y) - y) ** 2, f"{fp.GetReference()}-{q.GetNumber()}")
+                            for fp in board.GetFootprints() for q in fp.Pads())[1]
+    for t in board.GetTracks():
+        if t.GetClass() == "PCB_VIA":
+            x, y = to_mm(t.GetPosition().x), to_mm(t.GetPosition().y)
+            holes.append((t.GetNetname(), x, y, f"via at {x:.2f}, {y:.2f} (by {near(x, y)})"))
+    for isl in islands:
+        small, big = union_of_rects(isl["rects"]), union_of_rects(isl["rects"])
+        small.Deflate(mm(margin), pcbnew.CORNER_STRATEGY_ALLOW_ACUTE_CORNERS, mm(0.01))
+        big.Inflate(mm(margin), pcbnew.CORNER_STRATEGY_ALLOW_ACUTE_CORNERS, mm(0.01))
+        base = base_nets.get(isl["layer"])
+        for net, x, y, what in holes:
+            inside = small.Contains(pcbnew.VECTOR2I_MM(x, y))
+            touching = big.Contains(pcbnew.VECTOR2I_MM(x, y))
+            if net == isl["net"] and not inside:
+                out.append(f"{what} is on {net} but outside its island on {isl['layer']}")
+            elif net == base and touching:
+                out.append(f"{what} is on {net} but inside the {isl['net']} island on {isl['layer']}")
+    return out
+
+
+def fanout(board, netnames, via_dia=0.8, via_drill=0.4, track_w=0.25, clearance=0.2, dists=(1.1, 1.3, 1.5, 1.8, 2.1, 2.4, 2.8),
+           inward=()):
     """Give every SMD pad on the listed nets a locked via (to the inner planes) and a short
     locked track.  THT pads reach the planes through their barrels.  Returns (placed, failed).
     The via and its stub are checked against every other pad and via for copper and hole
-    clearance; candidates are tried outward from the footprint centre first."""
+    clearance; candidates are tried outward from the footprint centre first, or toward it
+    for the footprints named in inward (a QFN, whose supply pins have signal pins either
+    side and bare board between the pad row and the centre pad; a socket with free board
+    under its body)."""
     r_via = via_dia / 2
     pads = [(p, fp) for fp in board.GetFootprints() for p in fp.Pads()]
     pad_boxes = []
@@ -416,6 +474,27 @@ def fanout(board, netnames, via_dia=0.8, via_drill=0.4, track_w=0.25, clearance=
                 return False
         return True
 
+    def stub_ok(px, py, x, y, pad):
+        """The stub from the pad to the via, at its own width, clears every other pad, via
+        and stub."""
+        need = track_w / 2 + clearance
+        n = max(2, int(math.hypot(x - px, y - py) / 0.1))
+        for i in range(n + 1):
+            sx, sy = px + (x - px) * i / n, py + (y - py) * i / n
+            for q, box, _ in pad_boxes:
+                if q is not pad and box.grow(need).overlaps(Rect(sx, sy, sx, sy)):
+                    return False
+            for vx, vy in vias:
+                if math.hypot(vx - sx, vy - sy) < r_via + need:
+                    return False
+            for s in stubs:
+                if seg_dist(sx, sy, *s) < track_w + clearance:
+                    return False
+            for k in keepouts:
+                if k.grow(need).overlaps(Rect(sx, sy, sx, sy)):
+                    return False
+        return True
+
     for p, fp in pads:
         net = p.GetNetname()
         if net not in netnames or p.GetAttribute() != pcbnew.PAD_ATTRIB_SMD:
@@ -432,14 +511,14 @@ def fanout(board, netnames, via_dia=0.8, via_drill=0.4, track_w=0.25, clearance=
             if ux * (px - cx) + uy * (py - cy) < 0:
                 ux, uy = -ux, -uy
             ang = math.atan2(uy, ux)
+        if fp.GetReference() in inward:
+            ang += math.pi
         found = None
         for d in dists:
             for da in (0, 0.5, -0.5, 1.0, -1.0, 1.57, -1.57, 2.1, -2.1, 3.14):
                 x, y = px + d * math.cos(ang + da), py + d * math.sin(ang + da)
                 x, y = round(x, 2), round(y, 2)
-                # the stub must not run through foreign copper either: test its midpoint
-                mx, my = (px + x) / 2, (py + y) / 2
-                if ok(x, y, p, net) and ok(mx, my, p, net, own_dam=False):
+                if ok(x, y, p, net) and stub_ok(px, py, x, y, p):
                     found = (x, y)
                     break
             if found:
@@ -553,16 +632,23 @@ def build(args):
             if netname not in netinfo:
                 raise SystemExit(f"zone net {netname!r} is not in the netlist")
             add_zone(board, layer_name, netinfo[netname], bw, bh, 0.5)
+        islands = pl["board"].get("islands", [])
+        for isl in islands:
+            if isl["net"] not in netinfo:
+                raise SystemExit(f"island net {isl['net']!r} is not in the netlist")
+            add_zone(board, isl["layer"], netinfo[isl["net"]], bw, bh, 0.5, rects=isl["rects"], priority=1)
         for t in pl.get("texts", []):
             add_text(board, t["text"], t["x"], t["y"], t.get("size", 2.0), t.get("layer", "F.SilkS"))
         fo = pl.get("fanout")
         if fo:
             n, failed = fanout(board, set(fo["nets"]), fo.get("via_diameter", 0.8), fo.get("via_drill", 0.4),
-                               fo.get("track_width", 0.25))
+                               fo.get("track_width", 0.25), inward=set(fo.get("inward", [])))
             print(f"fanout: {n} vias for {', '.join(fo['nets'])}" + (f"; no room for {failed}" if failed else ""))
+        island_faults = check_islands(board, islands, pl["board"].get("zones", {}))
     else:
         bw, bh = build_grid(board, fps, args)
         add_outline(board, bw, bh, 0)
+        island_faults = []
 
     pcbnew.SaveBoard(args.out, board)
     nzones = len(board.Zones())
@@ -570,6 +656,8 @@ def build(args):
         fill_zones_in_file(args.out)
     print(f"wrote {args.out}: {len(fps)} footprints, {len(nets)} nets, outline {bw} x {bh} mm, "
           f"{board.GetCopperLayerCount()} copper layers, {nzones} zones")
+    if island_faults:
+        raise SystemExit("island check failed (the board is written, for looking at):\n  " + "\n  ".join(island_faults))
 
 
 def fp_description(fp):

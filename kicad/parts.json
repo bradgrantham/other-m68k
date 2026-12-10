@@ -832,7 +832,7 @@
     "TP2": {
       "mfr": "",
       "mpn": "",
-      "desc": "test pad, +3.3 V",
+      "desc": "test pad, +3.3 V (the SD card's, from U12)",
       "assembly": "dnp"
     },
     "TP3": {
@@ -863,6 +863,12 @@
       "mfr": "",
       "mpn": "",
       "desc": "test pad, audio input comparator output (AIN_CMP)",
+      "assembly": "dnp"
+    },
+    "TP8": {
+      "mfr": "",
+      "mpn": "",
+      "desc": "test pad, the RP2354B block's own +3.3 V (+3V3_RP, from U28)",
       "assembly": "dnp"
     }
   },

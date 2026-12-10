@@ -71,6 +71,11 @@ practice"): 8.2 k is the data sheet's cure for erratum E9, which it lists for th
 and as fixed in the A3, and 15 k is USB's figure and what the chip's own USB port has
 inside. The 3.3 V regulator U12 is an AP2114H-3.3 in SOT-223 in place of the AP2112K in
 SOT-23-5 ("Move U12 to a SOT-223 now"). `kicad/README.md` has both with their figures.
+**Since 2026-12-09 the RP2354B and its buffers have a regulator of their own, U28, the same
+part** (Brad, at the layout: "the second 3.3V regulator will be great"), on a net that is an
+island in the board's 5 V layer under the chip, and U12 feeds the SD card alone again; and
+the four HDMI pairs are on GPIO 12 to 19 in the order of the socket's pins ("HDMI pair swap
+is fine"), not the bench test's. `kicad/README.md` has the reasons.
 
 **Where the sockets go (Brad, 2026-12-04):** "HDMI on the back edge, two single USBs on
 the front edge." The back edge has the power socket, the serial headers and the composite

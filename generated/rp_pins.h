@@ -10,10 +10,10 @@
  * 20 to 22, which both windows include; the thirteen bus signals are GPIO 32 to 44 in a row, so
  * that one PIO instruction takes them together, with the clock and the reset line in the same
  * window; the two USB host ports are below 32, where the PIO USB library that was tried on the
- * bench puts them. HSTX, the serializer for HDMI, is GPIO 12 to 19 in the chip, in the order
- * the bench test used. CPUCLK is on GPIO 20 because that pin can also be a clock input of the
- * chip (CLOCK GPIN0), which lets its firmware measure the board's clock against its own
- * crystal.
+ * bench puts them. HSTX, the serializer for HDMI, is GPIO 12 to 19 in the chip, with the pairs
+ * in the order of the HDMI socket's pins (2026-12-09; the bench test's order crossed them on
+ * the board). CPUCLK is on GPIO 20 because that pin can also be a clock input of the chip
+ * (CLOCK GPIN0), which lets its firmware measure the board's clock against its own crystal.
  */
 #ifndef GENERATED_RP_PINS_H
 #define GENERATED_RP_PINS_H
@@ -35,16 +35,19 @@
 /* USB host port B (socket J17) (both) */
 #define RP_PIN_USB_B_DP   10
 #define RP_PIN_USB_B_DM   11
-/* the HDMI socket's four pairs from HSTX, each wire through 270 ohms: data 0 (blue and the
-   syncs), the clock, data 2 (red), data 1 (green) (out) */
-#define RP_PIN_HDMI_D0P   12
-#define RP_PIN_HDMI_D0N   13
-#define RP_PIN_HDMI_CKP   14
-#define RP_PIN_HDMI_CKN   15
-#define RP_PIN_HDMI_D2P   16
-#define RP_PIN_HDMI_D2N   17
-#define RP_PIN_HDMI_D1P   18
-#define RP_PIN_HDMI_D1N   19
+/* the HDMI socket's four pairs from HSTX, each wire through 270 ohms: the clock, data 0 (blue
+   and the syncs), data 1 (green), data 2 (red), the N wire of each pair on the lower pin. This
+   is the order of the socket's pins, so the eight wires reach it on the board without crossing;
+   HSTX lets each of its eight pins carry any wire, inverted or not (HSTX_CTRL BIT0 to BIT7)
+   (out) */
+#define RP_PIN_HDMI_CKN   12
+#define RP_PIN_HDMI_CKP   13
+#define RP_PIN_HDMI_D0N   14
+#define RP_PIN_HDMI_D0P   15
+#define RP_PIN_HDMI_D1N   16
+#define RP_PIN_HDMI_D1P   17
+#define RP_PIN_HDMI_D2N   18
+#define RP_PIN_HDMI_D2P   19
 /* the 68000's clock, 14.318 MHz: the pixel byte and the bus are sampled by it (in, buffered) */
 #define RP_PIN_CPUCLK     20
 /* CPLD1's horizontal and vertical sync, which place the captured bytes in the frame (in,

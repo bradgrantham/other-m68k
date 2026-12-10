@@ -87,6 +87,7 @@ R0603 = "Resistor_SMD:R_0603_1608Metric"
 R0402 = "Resistor_SMD:R_0402_1005Metric"
 C0603 = "Capacitor_SMD:C_0603_1608Metric"
 C0402 = "Capacitor_SMD:C_0402_1005Metric"
+V3RP = "+3V3_RP"       # the RP2354B block's own 3.3 V (U28): an island in the 5 V layer
 C0805 = "Capacitor_SMD:C_0805_2012Metric"
 CP_RADIAL = "Capacitor_THT:CP_Radial_D6.3mm_P2.50mm"
 LED0805 = "LED_SMD:LED_0805_2012Metric"
@@ -559,8 +560,9 @@ def build():
     b.power("VCC", r_pwr.pin(1))
     b.net("PWRLED_A", r_pwr.pin(2), d_pwr.pin("A"))
     b.power("GND", d_pwr.pin("K"))
-    # 3.3 V LDO for the SD card, the RP2354B and its buffers, 4.7 uF ceramic in and out (what
-    # its data sheet is specified with); VO is a power_out pin, so no PWR_FLAG
+    # 3.3 V LDO for the SD card, 4.7 uF ceramic in and out (what its data sheet is specified
+    # with); VO is a power_out pin, so no PWR_FLAG.  The RP2354B and its buffers have their
+    # own (U28, below)
     b.power("VCC", u12.pin("VI"))
     b.power("GND", u12.pin("GND"))
     b.power("+3V3", u12.pin("VO"), flag=False)
@@ -603,19 +605,30 @@ def build():
 
     # -- supplies, as Raspberry Pi's "Hardware design with RP2350" (release 3) and the data
     # sheet's Figure 22 (one 3.3 V supply for the regulator's input and its analog supply).
-    # IOVDD x8, USB_OTP_VDD, QSPI_IOVDD and ADC_AVDD on +3V3; the core regulator makes DVDD
+    # IOVDD x8, USB_OTP_VDD, QSPI_IOVDD and ADC_AVDD on 3.3 V; the core regulator makes DVDD
     # (+1V1) with a 3.3 uH inductor: VREG_VIN with 4.7 uF, VREG_LX -> L1 -> +1V1 with 4.7 uF,
-    # VREG_FB on +1V1, VREG_AVDD from +3V3 through 33 ohms with 4.7 uF.  0402 parts, placed
+    # VREG_FB on +1V1, VREG_AVDD from 3.3 V through 33 ohms with 4.7 uF.  0402 parts, placed
     # and routed as that document's layout: the regulator's corner first, and L1 the way
     # round its dot says.
-    b.power("+3V3", u16.pins("IOVDD"), u16.pin("USB_OTP_VDD"), u16.pin("QSPI_IOVDD"), u16.pin("ADC_AVDD"),
+    #
+    # The 3.3 V is the block's own (decided 2026-12-09): U28, a second AP2114H-3.3 beside the
+    # chip, on its own net +3V3_RP, which on the board is an island in the 5 V layer under
+    # U16 and the four buffers.  U16 has twelve 3.3 V pins among its signal pins on all four
+    # sides, which a plane under the chip reaches by a via each; U12 at the front edge keeps
+    # the SD card alone, as on rev C3.  4.7 uF in and out as U12 (made at the end of this
+    # description, so that no earlier capacitor's reference changed).
+    u28 = b.part("U28", "Regulator_Linear", "AZ1117-3.3", "Package_TO_SOT_SMD:SOT-223-3_TabPin2", "AP2114H-3.3", sheet="rp", PcbNear="U16")
+    b.power("VCC", u28.pin("VI"))
+    b.power("GND", u28.pin("GND"))
+    b.power(V3RP, u28.pin("VO"), flag=False)
+    b.power(V3RP, u16.pins("IOVDD"), u16.pin("USB_OTP_VDD"), u16.pin("QSPI_IOVDD"), u16.pin("ADC_AVDD"),
             u16.pin("VREG_VIN"))
     b.power("GND", u16.pin("GND"), u16.pin("VREG_PGND"))
     for _ in range(8):                                             # one a pin: 5, 15, 24, 29, 41, 50, 60, 76
-        cap("100nF", "rp", "U16", "+3V3", fp=C0402)
-    cap("100nF", "rp", "U16", "+3V3", fp=C0402)                    # USB_OTP_VDD and QSPI_IOVDD (68, 69) share one
-    cap("100nF", "rp", "U16", "+3V3", fp=C0402)                    # ADC_AVDD (59)
-    cap("4.7uF", "rp", "U16", "+3V3", fp=C0402)                    # VREG_VIN (64)
+        cap("100nF", "rp", "U16", V3RP, fp=C0402)
+    cap("100nF", "rp", "U16", V3RP, fp=C0402)                    # USB_OTP_VDD and QSPI_IOVDD (68, 69) share one
+    cap("100nF", "rp", "U16", V3RP, fp=C0402)                    # ADC_AVDD (59)
+    cap("4.7uF", "rp", "U16", V3RP, fp=C0402)                    # VREG_VIN (64)
     l1 = b.part("L1", "Device", "L", "Inductor_SMD:L_Murata_DFE201610P", "3.3uH", sheet="rp", PcbNear="U16")
     b.net("RP_LX", u16.pin("VREG_LX"), l1.pin(1))
     b.power("+1V1", l1.pin(2), u16.pin("VREG_FB"), u16.pins("DVDD"))
@@ -623,7 +636,7 @@ def build():
     for _ in range(3):                                             # DVDD 10, 32, 51
         cap("100nF", "rp", "U16", "+1V1", fp=C0402)
     r_avdd, c_avdd = R("33", "rp", near="U16", fp=R0402), C("4.7uF", "rp", near="U16", fp=C0402)
-    b.power("+3V3", r_avdd.pin(1))
+    b.power(V3RP, r_avdd.pin(1))
     b.power("RP_AVDD", r_avdd.pin(2), c_avdd.pin(1), u16.pin("VREG_AVDD"))
     b.power("GND", c_avdd.pin(2))
     # -- crystal: 12 MHz ABM8-272-T3, 15 pF each side, 1 k between XOUT and the crystal
@@ -679,9 +692,9 @@ def build():
     # U20 at CPLD1, which makes the clock and the syncs.  Unused inputs to ground.
     def buffer(ref, near, signals):
         u = b.part(ref, "74xx", "74LS541", "Package_SO:TSSOP-20_4.4x6.5mm_P0.65mm", "74LVC541A", sheet="rp", PcbNear=near)
-        b.power("+3V3", u.pin("VCC"))
+        b.power(V3RP, u.pin("VCC"))
         b.power("GND", u.pin("GND"), u.pin("G1"), u.pin("G2"))
-        cap("100nF", "rp", ref, "+3V3")
+        cap("100nF", "rp", ref, V3RP)
         for i in range(8):
             if i < len(signals):
                 net, sig = signals[i]
@@ -752,11 +765,13 @@ def build():
         c_hf = C("100nF", "sockets", near=jref)
         b.net(vbus, sw.pin("OUT"), j.pin("VBUS"), c_bulk_p.pin(1), c_hf.pin(1), esd.pin("5"))
         b.power("GND", c_bulk_p.pin(2), c_hf.pin(2))
-        r_en, r_flt = R("10k", "sockets", near=uref), R("10k", "sockets", near=uref)
+        # the fault line's pull-up is to the RP2354B's own 3.3 V and stands with that chip,
+        # inside its supply's island
+        r_en, r_flt = R("10k", "sockets", near=uref), R("10k", "sockets", near="U16")
         b.net(f"USB_{port}_EN", gp[f"USB_{port}_EN"], sw.pin("EN"), r_en.pin(1))
         b.power("GND", r_en.pin(2))
         b.net(f"USB_{port}_FLT", gp[f"USB_{port}_FLT"], sw.pin("3"), r_flt.pin(2))
-        b.power("+3V3", r_flt.pin(1))
+        b.power(V3RP, r_flt.pin(1))
         for wire, jpin, e1, e2 in (("DP", "D+", "1", "6"), ("DM", "D-", "3", "4")):
             r_s, r_pd = R("27", "sockets", near="U16"), R("15k", "sockets", near=jref)
             b.net(f"RP_USB_{port}_{wire}", gp[f"USB_{port}_{wire}"], r_s.pin(1))
@@ -794,9 +809,15 @@ def build():
         b.power("GND", sock.pin("1"), sock.pin("2"))
         sock.nc("3", "4", "5", "6", "7", "8")
     # test pads: composite video at the jack, the two rails and ground
-    for ref, net, near in (("TP1", "VIDEO", "J5"), ("TP2", "+3V3", "U12"), ("TP3", "VCC", "J1"), ("TP4", "GND", "J5")):
+    for ref, net, near in (("TP1", "VIDEO", "J5"), ("TP2", "+3V3", "U12"), ("TP3", "VCC", "J1"), ("TP4", "GND", "J5"),
+                           ("TP8", V3RP, "U28")):
         tp = b.part(ref, "Connector", "TestPoint", "TestPoint:TestPoint_Pad_D1.5mm", net, sheet="power", PcbNear=near)
-        (b.power if net in ("+3V3", "VCC", "GND") else b.net)(net, tp.pin("1"))
+        (b.power if net in ("+3V3", V3RP, "VCC", "GND") else b.net)(net, tp.pin("1"))
+    # U28's two capacitors, last so that they take the highest numbers
+    for net in ("VCC", V3RP):
+        c = C("4.7uF", "rp", near="U28")
+        b.power(net, c.pin(1))
+        b.power("GND", c.pin(2))
     apply_parts(b)
     return b
 

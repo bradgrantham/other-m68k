@@ -172,8 +172,18 @@ polarity is in `spec/board.json`. Rails: `VCC` (+5 V), `GND`, `+3V3` (SD card on
     release 3; data sheet Figure 22): 100 nF a supply pin, the core regulator with a 3.3 uH
     inductor that must be the Abracon part with its dot the right way round, 4.7 uF in,
     out and on the analog supply behind 33 ohms; the Abracon ABM8-272-T3 with 15 pF each
-    side and 1 k in series with XOUT. 0402 parts, to be placed as their layout shows. The
-    3.3 V comes from U12, which on rev C3 fed only the SD card and was an AP2112K in
+    side and 1 k in series with XOUT. 0402 parts, to be placed as their layout shows.
+    **The block has its own 3.3 V since 2026-12-09** (Brad: "the second 3.3V regulator will
+    be great"): U28, a second AP2114H-3.3, on its own net `+3V3_RP`, which on the board is
+    an island in the 5 V layer under U16 and the four buffers ("Revision 2: first pass").
+    The reason is the chip, not the current: U16 has twelve 3.3 V pins among its signal
+    pins on all four sides and the board had no 3.3 V plane to bring them to. The same part
+    as U12 adds no extended-part fee (the quote charged per kind). On the net: U16's 3.3 V
+    pins and their capacitors, the 33 ohms of its analog supply, the four buffers, the two
+    USB fault pull-ups (moved beside U16 for it), 4.7 uF, and the test pad TP8. U12 at the
+    front keeps the SD card alone, as on rev C3. What follows was written when U12 was to
+    feed both, and its figures for the part hold for U28:
+    the 3.3 V came from U12, which on rev C3 fed only the SD card and was an AP2112K in
     SOT-23-5. It is now an AP2114H-3.3 in SOT-223 (Brad, 2026-12-05: "Move U12 to a SOT-223
     now"): 1 A, a typical 450 mV of dropout at 1 A, 4.7 uF ceramic in and out, pins as the
     1117's (1 GND, 2 VOUT, 3 VIN, tab VOUT), so a 1117-3.3 fits the pads if this part cannot
@@ -560,6 +570,21 @@ distributor listing; clear the flag once it has.
   A follower placed by hand in `"parts"` loses its name the same way; `"hide_ref": false` on
   its entry keeps it (the BOOTSEL button, J18), and `"hide_ref": true` takes the name off any
   hand-placed part (U16, J15 and J5, whose names took a strip of board the small parts need).
+* **Islands.** `"board": {"islands": [{"layer": "In2.Cu", "net": "+3V3_RP", "rects": [[x0, y0,
+  x1, y1], ...]}]}`: the union of the overlapping rectangles is a zone of that net with a
+  higher priority than the layer's own plane, which the fill cuts out of it. The net is then
+  a plane net like the two others: name it in `"fanout": {"nets"}` and in the Makefile's
+  `--plane-nets`. The build ends with an error, after writing the board, if a via or plated
+  hole of the island's net stands outside the island (it would touch nothing) or one of the
+  plane's own net stands inside it (it would be cut off), each within 0.75 mm of the edge.
+  Parts placed by the tool move from build to build, so a part on either net near the
+  island's edge is better placed by hand.
+* **Fanout toward the part.** `"fanout": {"inward": [refs]}`: the stubs of these footprints
+  run toward the footprint's center instead of away from it: U16, whose supply pins have
+  signal pins either side and 2.8 mm of bare board between the pad row and the center pad,
+  and J15, whose ground pads between the pairs have free board only under the socket. A
+  stub is checked at its own width along its whole length since 2026-12-09 (it was checked
+  as a via at its midpoint, which refused every stub leaving a fine-pitch pad straight).
 * **Followers wait for their anchor.** A part whose `PcbNear` anchor is itself placed
   automatically is placed after it (C35 follows U15, which follows U7); before 2026-12-08 the
   parts went in reference order and such a follower landed wherever the board was empty.
@@ -598,7 +623,33 @@ socket J12 3.5 mm forward (y 122.0; the plugs in hand are 12.5 mm deep), the mic
 plate, the flash chips' most (their courtyards are 0.6 mm apart), and Brad allows up to 10 mm
 more board width for room; how to spend it is proposed and not decided.
 
-**Not settled, and `make pcb-board` stops at DRC:** the small parts. The first run of the
+**The board is 190 mm wide since 2026-12-09.** Brad, of the plate: "bring the two analyzer
+sockets 2mm inward, please", after "I think it's probably okay to relax up to 10mm in width
+if that helps give a little room", and with a proposal for the other 8 mm in front of him.
+Everything but the two left mounting holes is 2 mm further right, which is the analyzer
+sockets' 2 mm (J9 at 6.5, J19 at 21.5); the CPLD sockets are 4 mm further apart with J7
+midway (4.1 mm of bare board each side of its plastic); the flash sockets are 2 mm further
+from the CPU and from each other. So the positions above read, back edge: J1 18, J2 36,
+J11 62, J5 81, J15 111; front edge: J16 21, J17 40, J6 57, J14 71, J4 88, J12 119, the
+buttons at 148 and 162. `placement.json`'s comment has the same, and the generator of the
+file keeps the 180 mm numbers with the shifts applied after them.
+
+**Decided the same day** ("I think HDMI pair swap is fine, dropping silkscreen is fine, the
+second 3.3V regulator will be great"): the pairs are swapped in the spec's `rp` table (GPIO
+12 to 19 are now clock N, clock P, D0 N, D0 P, D1 N, D1 P, D2 N, D2 P, the socket's order);
+the names of the RP2354B block's small parts stay off the silkscreen; and U28 with its
+island is in ("The RP2354B's sheets" has the circuit). U28 stands between the composite
+jack and the crystal with its tab toward the back edge, its output capacitor under it. The
+island is the strip under the four buffers, the chip to just below its lower pads, a piece
+at U17's supply pin, one in the slot between the CPLD sockets for the chip's lower left
+corner, and the regulator; it keeps off the strip along the CPLD sockets' top edges, where
+their 5 V capacitors stand. With it the build passes the design rule check with no
+violation. Not done: the track rules (explained to Brad again, not decided), and the pads
+the fanout still finds no room for, which the build lists: the block's capacitors are
+packed too tightly for vias and want placing by hand, with U16's pins 5, 15, 60 and 62,
+its center pad, the protection arrays' ground pins and the USB-C socket's four ground pads.
+
+**Not settled:** the small parts. The first run of the
 tool showed that the strip behind the back connectors does not hold the RP2354B's parts the
 way the sketch had them: the automatic placement pushed the crystal, the HDMI resistors and
 protection, and the core regulator's inductor to the far side of the board. What was changed
@@ -607,8 +658,8 @@ socket to its upper right instead of straight behind it (that leaves room betwee
 the eight series resistors and the two protection parts, and puts the buffers' pins on its
 left); X1 3 mm right; the BOOTSEL button and the debug header J18 moved to the back left
 corner under the USB-C socket; the followers of U16, J15 and the four buffers packed as a
-compact group, which leaves their names off the silkscreen (tried here; Brad has not been
-asked yet). It is still not good enough: about fifty parts of that block want placing by
+compact group, which leaves their names off the silkscreen (a trial then; agreed
+2026-12-09). It is still not good enough: about fifty parts of that block want placing by
 hand, the crystal and the HDMI path first. Also open: the 3.3 V supply, which is a routed
 net from the regulator at the front and should get a wide track or a second regulator near
 U16; and the order of the four HDMI pairs on U16's pins, which crosses the socket's order

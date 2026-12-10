@@ -808,7 +808,10 @@ class Generator:
             if not net.power or not net.pins:
                 continue
             if self._power_libsym(net) is None:
-                # no power symbol: use a plain label + PWR_FLAG
+                # no power symbol: use a plain label + PWR_FLAG; a net with flag=False (a
+                # regulator's output drives it) and labels enough already needs neither
+                if not net.flag and self.label_count.get(net.name, 0) != 1:
+                    continue
                 flag = SymbolLibs.get("power", "PWR_FLAG")
                 pos = (grid(x), y)
                 self._global_label(sh, net.name, pos, (-1, 0), "passive", f"anchor/{net.name}")
