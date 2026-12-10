@@ -131,7 +131,7 @@
     [`mousetest [-p]`], [The mouse. `-p` draws],
     [`keyrate [MS RATE]`], [Key repeat, or `off`],
     [`term [-echo]`], [A terminal on serial port A. #k[ESC] leaves],
-    [`plasma`  `demo` \ `tune`  `hello`], [Moving color; a tour \ Music; facts],
+    [`plasma`  `demo`  `tune` \ `hello`  `lander`], [Color; a tour; music \ Facts; a landing game],
     [`sstv [FILE]`], [On the card. A picture as sound. `--mode r36`, `r72` or `m1`; `--loop`],
   )
   #qr-group("BASIC: working on a program", w: 44%,

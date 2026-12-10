@@ -1104,7 +1104,10 @@ both video modes: runs, rectangles, lines, circles and ellipses, filled polygons
 fill, copies with a see-through color, sprites, a pointer for the mouse, the BIOS's two
 sets of letters at any position and size, and BMP files written and read back. A program
 carries only the parts it calls. `examples/demo.c` (`demo` on C:) uses most of it, and the
-paint program (`examples/paint.c`, `paint` on C:) is a whole application built on it.
+paint program (`examples/paint.c`, `paint` on C:) is a whole application built on it, and the
+lander game (`examples/lander.c`, `lander` on C:) is a short one to read first: a sprite over a
+scene that is drawn once on both pages, shown by flipping them, with sound from the audio
+stream ([1.8](#18-sound-the-easy-way)) mixed a frame at a time.
 
 ```c
 #include "gfx.h"

@@ -44,8 +44,10 @@ emulator: `tests/console` (the console's two widths, margins, `help`, `info`, th
 keyboard and the mouse as the RP2354B delivers them: what `info` finds, `mousetest`, the queue
 through a program of the test's own, a damaged byte, the key repeat and `keyrate`'s
 setting of it, the Caps Lock light)
-and `tests/paint` (the paint program driven by the mouse, the keys and the joystick, its
-saved files compared with the same pictures drawn on the PC).
+`tests/paint` (the paint program driven by the mouse, the keys and the joystick, its
+saved files compared with the same pictures drawn on the PC)
+and `tests/lander` (the lander game flying itself on each world, its score compared with the
+same flights made on the PC; left alone; with the engine held on by a key and by the joystick).
 
 Toolchain: `~/x-tools/m68k-unknown-elf` (override `XTOOLS=/path/to/bin`). The BIOS is
 freestanding (`-ffreestanding -nostdlib`, own string/printf), `-m68000 -Os -Wall -Wextra`,
@@ -67,10 +69,10 @@ volume: an 0xFF-filled 768 KB file (erased flash), `mkfs.vfat -F 12 -s 8 -f 2 -r
 an 8 KB erase sector), then `mcopy` of the files, upper-cased. The top-level `make flash`
 puts `flashfs/AUTOEXEC.CMD`, `flashfs/README.TXT` and the programs in `FLASHFS_PROGRAMS`
 on it, each stripped with `m68k-unknown-elf-strip` into `fw/build/cfiles/NAME.ELF` (15-36 KB
-each, `demo` 50 KB and `paint` 80 KB: the SDK links them with the integer-only printf and without page padding, see
+each, `demo` 50 KB, `lander` 59 KB and `paint` 80 KB: the SDK links them with the integer-only printf and without page padding, see
 `../sdk/README.md`). When `../polybasic` has been built (`make griffinjr` there;
 `POLYBASIC=` names another place) its `BASIC.ELF` goes on too, 162 KB. Together they
-take 542 KB of the 768 KB (the editor, `edit`, is one of them, and `keyrate`, which sets
+take 589 KB of the 768 KB, which leaves 132 KB free once the files are rounded up to whole 4 KB clusters (the editor, `edit`, is one of them, and `keyrate`, which sets
 the key repeat). The optional programs in `CARD_PROGRAMS` (`sstv`, `fstest`, and `ls` and `cat`, which
 duplicate monitor commands)
 are not on C:; `make card` puts them, the user's guide's BASIC listings and `cardfs/README.TXT`

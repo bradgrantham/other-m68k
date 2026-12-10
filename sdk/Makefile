@@ -32,7 +32,7 @@ ASFLAGS = -m68000 -I$(GEN) -I. -x assembler-with-cpp
 LDFLAGS = -m68000 -nostartfiles -T user.ld -Wl,--gc-sections -Wl,-n -Wl,--no-warn-rwx-segments -L$(B)
 LDLIBS  = -Wl,--start-group -lc -lsys -Wl,--end-group -lgcc
 
-EXAMPLES = hello plasma ls cat fstest bmpview tune abench sdplay term joytest mousetest keyrate sstv ctors edit record demo gfxbench gfxtest paint
+EXAMPLES = hello plasma ls cat fstest bmpview tune abench sdplay term joytest mousetest keyrate sstv ctors edit record demo gfxbench gfxtest paint lander
 
 .PHONY: all clean check-sources host-bmpview test
 
@@ -85,6 +85,11 @@ $(B)/%.elf: $(B)/%.o $(B)/crt0.o $(B)/libsys.a user.ld $(GEN)/user.ld
 $(B)/%.srec: $(B)/%.elf
 	$(OBJCOPY) -O srec $< $@
 
+# lander is two files in the same way: the program, and the game without its screen
+$(B)/lander.elf: $(B)/lander.o $(B)/lander_core.o $(B)/crt0.o $(B)/libsys.a user.ld $(GEN)/user.ld
+	$(CC) $(LDFLAGS) -o $@ $(B)/crt0.o $(B)/lander.o $(B)/lander_core.o $(LDLIBS)
+	$(SIZE) $@
+
 # host build of the BMP viewer's scaler/dither pipeline (writes a PPM); see examples/bmpview.c
 host-bmpview: $(B)/host/bmpview
 
@@ -95,9 +100,10 @@ $(B)/host/bmpview: examples/bmpview.c bmp.c bmp.h $(GEN)/palette.h
 # the graphics library checked on the PC against slow, obvious versions of each call
 # (test/gfx_test.c), with the compiler's address and undefined-behavior checks on
 GFX_HOST = gfx_core.c gfx_shape.c gfx_blit.c gfx_text.c gfx_color.c gfx_bmp.c bmp.c
-test: $(B)/host/gfx_test $(B)/host/paint_test
+test: $(B)/host/gfx_test $(B)/host/paint_test $(B)/host/lander_test
 	$(B)/host/gfx_test
 	$(B)/host/paint_test
+	$(B)/host/lander_test
 
 $(B)/host/gfx_test: test/gfx_test.c $(GFX_HOST) gfx.h gfx_impl.h bmp.h $(GEN)/palette.h
 	mkdir -p $(B)/host
@@ -107,6 +113,11 @@ $(B)/host/gfx_test: test/gfx_test.c $(GFX_HOST) gfx.h gfx_impl.h bmp.h $(GEN)/pa
 $(B)/host/paint_test: test/paint_test.c examples/paint_core.c examples/paint.h gfx_pointer.c $(GFX_HOST) gfx.h gfx_impl.h
 	mkdir -p $(B)/host
 	gcc -std=gnu11 -O1 -g -fsanitize=address,undefined -Wall -Wextra -DHOST -I. -I$(GEN) -o $@ test/paint_test.c examples/paint_core.c gfx_pointer.c $(GFX_HOST) -lm
+
+# the lander game without its screen: the flight, the landing rules, the sites, the automatic pilot
+$(B)/host/lander_test: test/lander_test.c examples/lander_core.c examples/lander.h
+	mkdir -p $(B)/host
+	gcc -std=gnu11 -O1 -g -fsanitize=address,undefined -Wall -Wextra -DHOST -I. -Iexamples -I$(GEN) -o $@ test/lander_test.c examples/lander_core.c
 
 clean:
 	rm -rf $(B)

@@ -122,6 +122,24 @@
   "shot": true,
   "frames": 500
  },
+ "lander": {
+  "note": "The keys are held with the \\<+KEY> steps of the emulator's --type: tilted left against the drift with the engine on, then upright, then the engine again, and P to pause, because a picture taken while the game is drawing the next frame catches the lander half drawn.",
+  "keys": "lander\n\\p\\p\\p\\p\\p\\p\\p\\p\\<+left>\\p\\<-left>\\<+space>\\p\\p\\p\\p\\p\\p\\<-space>\\<+right>\\p\\<-right>\\p\\p\\p\\p\\<+space>\\pp",
+  "shot": true,
+  "frames": 1500
+ },
+ "lander_mars": {
+  "note": "It flies itself and has just landed: the frame is inside the two and a half seconds the box stays up.",
+  "keys": "lander -m -a\n",
+  "shot": true,
+  "frames": 2482
+ },
+ "lander_titan": {
+  "note": "Nothing is pressed, and the lander has just come down.",
+  "keys": "lander -t 5\n",
+  "shot": true,
+  "frames": 1700
+ },
  "bmpview": {
   "keys": "bmpview D:SUNSET.BMP\n",
   "sd": true,

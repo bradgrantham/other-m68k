@@ -54,6 +54,17 @@ builds `BASIC.ELF`) and is therefore not on this list.
    graphics, as an SDK library with a showpiece demo.
 8. **Paddle and joystick games.** A Breakout-style and a two-player Pong-style game for the
    paddles, plus an original joystick game, with the source on C: as worked examples.
+   PART DONE 2026-12-10: the joystick game is `lander` on C: (`sdk/examples/lander.c` and
+   `lander_core.c`; user's guide chapter 4): one screen, the Moon, Mars (`-m`) and Titan
+   (`-t`) as structs of gravity, engine, air and wind, ground made from a site number, three
+   landers with a full tank after each crash, the best five scores of each world in
+   `LANDER.DAT`, and `-a`, in which an automatic pilot flies. Decided by Brad on 2026-12-09:
+   one screen and no close-up, paddles left off for now, any gravity and ground by design
+   with options for Mars and Titan, three landers. The program is on C: (59 KB, which
+   leaves 132 KB free there); its source is not, because the two files are another 50 KB
+   and C: would then have room for no saved picture. Left for later: a throttle on a
+   paddle (`-p`), a close-up near the ground (needs scrolling in the library), and the two
+   paddle games.
 9. **System inspector.** Live memory map, DUART state, a logic-probe view of the joystick
    and paddle lines, video and audio timing, a benchmark.
 

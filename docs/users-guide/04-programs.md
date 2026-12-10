@@ -16,6 +16,7 @@ and the last section of this chapter describes that package.
 | `hello` | Prints a few facts about the machine |
 | `plasma` | A moving pattern of color |
 | `demo` | A tour of what the screen can do, a scene at a time |
+| `lander` | A game: set a lander down on the Moon, on Mars or on Titan |
 | `bmpview` | Shows a picture file |
 | `tune` | Plays a piece of music |
 | `sdplay` | Plays a sound file from the SD card |
@@ -111,6 +112,129 @@ library. It knows how to draw lines, circles, filled shapes and letters, how to 
 small picture onto a big one, and how to do all of it on either page and at either screen
 width. The source of `demo` is `sdk/examples/demo.c`, and it is the place to start if you
 want moving pictures in a program of your own. Chapter 12 says more.
+:::
+
+## lander {ix="`lander`; games; landing game; Moon, landing on the; Mars; Titan; joystick!in `lander`"}
+
+```
+lander
+```
+
+`lander` is a game. A lander is falling toward the Moon with an engine, one tank of fuel
+and three flat pads to choose from, and your job is to set it down on one of them gently
+enough to stand there.
+
+![`lander`, paused on the way down. The engine is firing, the speed across is nearly small enough to land with, and the speed down is not yet.](shots/lander.png){width=62%}
+
+The lander starts at the top left, drifting to the right, and the Moon pulls it down a
+little faster every second. You have two controls, and the joystick and the keyboard both
+work without anything to set up.
+
+| To | Joystick | Keyboard |
+|------|--------------|--------------|
+| Tilt the lander left or right | Push the stick left or right | [←]{.key} [→]{.key} |
+| Fire the engine | Hold the button, or push the stick up | Hold [Space]{.key} or [↑]{.key} |
+
+The engine pushes the lander toward wherever its top is pointing. Upright, it slows the
+fall. Tilted, it pushes you sideways as well, and that is the only way to stop the drift
+and to steer toward a pad. A tap tilts the lander by one step, and holding the stick keeps
+it turning, right over onto its back if you let it.
+
+The top left of the screen tells you how you are doing. `HEIGHT` is how far the lander's
+feet are above the ground beneath them, in meters. `ACROSS` and `DOWN` are its two speeds
+in meters a second, with a small arrow to say which way across. Each speed sits on a
+green block when it is slow enough to land with and on a red block when it is not. `FUEL`
+is the tank, and when it is nearly empty the game beeps at you once a second.
+
+To land, three things must be true at the moment the feet touch:
+
+- both feet are on a pad;
+- the lander is upright, or one step from it;
+- both speeds are on green, which is less than 2 down and less than 1 across.
+
+Anything else is a crash, and the game says which rule you broke.
+
+A landing scores 10 points for each percent of fuel still in the tank, times the number
+written under the pad. The pads marked `x2` and `x5` are narrower than the one marked
+`x1`, and the `x5` pad is seldom in an easy place. The pad also gives you a little fuel,
+a twentieth of a tank times its number, and then you go on to the next site with what you
+have. Each site is rougher than the one before and its pads are narrower, until site 10.
+
+You have three landers. A crash costs one of them, and the next one starts over the same
+site with a full tank. When the third is gone the game is over. If your score is one of
+the best five, the game asks for your initials and keeps them, with the score, in a file
+named `LANDER.DAT` beside the program.
+
+| Key | What it does |
+|------|--------------------|
+| [P]{.key} | Stops the game until you press it again |
+| [R]{.key} | Starts this site again. The fuel you have burned stays burned |
+| [ESC]{.key} | Leaves |
+
+::: try
+**A first landing**
+
+Aim for the ground before you aim for a pad. Tap left twice, so that the lander leans
+against its drift, and hold the engine on until `ACROSS` is near zero. Tap right twice to
+stand it up again, and let it fall. From then on fire the engine in short bursts whenever
+`DOWN` is more than a tenth of `HEIGHT`: no more than 10 when the height is 100, no more
+than 3 when it is 30, and about 1 for the last few meters.
+
+You will probably come down between the pads, and the game will call that a crash. But
+"Missed the pad" is a far better thing to read than "Too fast", and once you can come
+down softly anywhere, steering is the only thing left to learn.
+:::
+
+### Mars and Titan {ix="`lander`!on Mars and Titan; gravity; wind, in `lander`"}
+
+| Type | Where | What is different |
+|--------|------|--------------------|
+| `lander` | The Moon | No air at all. Nothing slows the lander but its engine |
+| `lander -m` | Mars | More than twice the Moon's gravity, so everything happens sooner. The air is thin, but there is wind, and it pushes the lander sideways all the way down |
+| `lander -t` | Titan, the largest moon of Saturn | A little less gravity than the Moon and very thick air. A lander that does nothing settles to a steady 9 meters a second, and loses its drift by itself. The wind is gentle, and the air is thick enough for it to carry you along |
+
+![`lander -m -a`: Mars, with the machine flying. It has just landed on the easy pad.](shots/lander_mars.png){width=62%}
+
+On Mars and Titan a line under the fuel says how strong the wind is at this site and
+which way it blows. The engine is stronger on Mars, to match the gravity, and the scores
+for each world are kept apart.
+
+![`lander -t 5`: Titan, and what is left of a lander that nobody was flying.](shots/lander_titan.png){width=62%}
+
+There are three more things you can put after the name.
+
+| Type | What it does |
+|--------|--------------------|
+| `lander 7` | Starts at site 7. A site is the same ground every time, so two people can take turns at one and compare |
+| `lander -a` | The machine flies, to show how it is done, until you press a key. It flies carefully and wastes fuel, and you will soon beat it |
+| `lander -q` | No sound |
+
+They can be put together: `lander -t -a 9` watches the machine land on the ninth site of
+Titan.
+
+::: curious
+[]{.ix t="`lander`!how it works; fixed point"}**What is real and what is not**
+
+The three gravities are the real ones: 1.62 meters a second, every second, on the Moon,
+3.71 on Mars and 1.35 on Titan. The engine is not any real engine. On each world it is
+about one and a half times as strong as gravity with a full tank and more than twice as
+strong with an empty one, because an empty lander is lighter. The air and the wind are
+right in kind and made up in amount.
+
+One pixel of the screen is one meter, which makes the lander 16 meters across, nearly
+twice the size of the one that went to the Moon, so that you can see which way it leans.
+
+The game works out the flight sixty times a second, once for every picture the
+television shows, and it does so in whole numbers. The 68000 has no arithmetic for
+fractions, so a speed is kept as a count of 65,536ths of a meter a second, and the
+fraction is thrown away only when the lander is drawn.
+
+The speeds are black figures on colored blocks, and not colored figures, for the reason
+chapter 8 gives: a colored line one pixel wide loses its color on a television, and the
+strokes of these letters are one pixel wide.
+
+The source is `sdk/examples/lander.c`, with the flight and the rules apart from the
+screen in `lander_core.c`. Chapter 12 says how programs like it are built.
 :::
 
 ## bmpview {ix="`bmpview`; BMP file; pictures!from a file; dithering"}

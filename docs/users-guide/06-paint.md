@@ -133,7 +133,7 @@ without saving.
 
 The file is an ordinary BMP picture. `bmpview` shows it, `sstv` sends it, and a PC or a
 phone can open it. It takes 77 KB, so the SD card is the place for pictures: drive C: has
-room for only a few.
+room for only one.
 
 [Ctrl]{.key} + [O]{.key} asks for a name in the same way and opens that picture. You can
 also name the picture when you start the program:
