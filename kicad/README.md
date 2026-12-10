@@ -781,8 +781,8 @@ supply and ground pad on the board; the rule check has no violation.
   wires, with its capacitor C70 beside its supply pin; the eight pixel wires from pins 1
   to 4 and 77 to 80 reach its pads in order, left to the router.
 * *USB*: the device pair runs past the regulator to its 27 ohms below the chip, as in
-  Raspberry Pi's layout; the two host pairs leave pins 6 to 9 by a staircase of four vias
-  and their 27 ohms stand right of U17, about 20 mm of track from the chip (Raspberry Pi
+  Raspberry Pi's layout; the two host pairs run on the top layer from pins 6 to 9 to
+  their 27 ohms right of U17, about 25 mm of track from the chip (Raspberry Pi
   asks for them close to the chip; at 12 Mbit/s that length is not a transmission line,
   my judgment and not a measured one). The system clock leaves pin 20 by a via, being
   boxed in by the HDMI wires.
@@ -814,9 +814,16 @@ further right, the CPLD sockets with everything behind and in front of them 5 (t
 RP2354B's block and the back connectors from serial B on among them, moved as one piece
 with their hand copper, island and cut-out), the transceivers 8, the memory 10. In depth:
 7 mm more between the CPLD sockets and the CPU, which moves the CPU and the flash sockets,
-and 3 more between the CPU and the front connectors. The analyzer block, the DUART, the
-USB-C socket and serial A are where they were. The plates printed before this fit only
-the left edge and the back left corner.
+and 3 mm between the back strip and the RP2354B: the chip and everything in front of it
+(buffers, composite network, analyzer block, DUART, CPLD sockets and on) stand 3 mm
+further from the back connectors, the crystal, the regulator U28 and the HDMI parts, which
+stay with the BOOTSEL button, the debug header, the oscillator and the two SRAM sockets.
+Those 3 mm were first put in front of the CPU and moved the same day: the pockets behind
+the chip, where its top row's sixteen signals turn away or drop to the bottom layer, were
+1.8 mm (left) and 3.2 mm (right) deep, and two routes of the larger board each left two
+or three of exactly those pins unconnected. The front connectors are 10 mm further
+forward than on the 190 x 130 mm board and 5 mm further right from audio out on; the
+USB-C socket and serial A are where they were. No plate printed before this fits.
 
 ### Routing revision 2 (2026-12-09 and 10)
 
@@ -852,6 +859,41 @@ in a scratch directory (freerouting 2.5.0, no optimizer), and what they settled:
 * **Trial 4 says the 190 x 130 mm board can be routed**: nothing unconnected, and two faults
   left, the 0.144 mm clearance and a ground pin of CPLD2's socket with one spoke to the
   plane. The larger board was decided while it ran, for margin and not from need.
+
+**The 200 x 140 mm board is routed** (`make route`, 2026-12-10): nothing unconnected and
+no rule violation; 27.8 m of track, 26.3 m of it 0.2 mm wide, 1.0 m necked to 0.15 mm (864
+segments, 32 of them widened from less), the supplies 0.5 mm; 956 vias, all 0.6 mm on
+0.3 mm holes. It took four runs of about 35 minutes, and what each left says what the
+router cannot do by itself around the RP2354B:
+
+| run | change | left unconnected |
+|---|---|---|
+| 1 | the larger board, router clearance 0.17 | 2 (debug pin 34; one USB host line), and a widened track 0.147 mm from its neighbor |
+| 2 | C64 straight behind pin 32 with the crystal's two tracks drawn; router clearance 0.18 | 5, then 3 after a second stage (pins 28, 39, 52) |
+| 3 | 3 mm between the back strip and the chip; C66 off pin 52's height | 2 (pin 28; a USB host line whose via the pruning had wrongly taken) |
+| 4 | the USB host pairs and the back-right pins drawn by hand | 0 |
+
+* **Two stages.** The router stops itself when its score no longer improves, which is
+  with half a dozen connections still open (by its own count, which runs a few high).
+  `make route` then exports the routed board and runs the router again from its own
+  result, where it has only the leftovers to solve; that took run 2 from 5 to 3 and
+  costs about 8 minutes.
+* **Router clearance 0.18 mm** against the 0.15 mm rule (`--clearance-margin 0.03`): a
+  track necked to 0.11 mm and widened back to 0.15 comes 0.02 mm nearer its neighbors,
+  and the router's own rounding takes up to 0.01 more.
+* **Hand vias the router did not use are taken out** (`gen_pcb.py prune`, from the rule
+  check's "via dangling" list, with the track end that led to them), except on a net that
+  is not fully routed, where the via is where the missing connection would arrive.
+* **Drawn by hand since the block's first placement:** the crystal's two tracks (XOUT a
+  quarter millimeter right of its pin and back to the 1 k, XIN over pin 29's column to the
+  crystal), because C64 stands straight behind pin 32 and reaches over pin 31's column;
+  the two USB host pairs as four top-layer tracks from pins 6 to 9 past C65, over the
+  pixel buffer's top edge and down to their resistors, as nested corners with no via
+  (the staircase of vias first drawn left one or another of the four unrouted in every
+  run); and the seven signals behind the chip's right half (pins 21 to 23 and 25 to 28),
+  each straight back to a via of its own, the vias in a staircase 0.7 mm apart so that
+  each stands where the tracks of the pins to its right have ended. C65 stands close
+  beside pin 10 and C54 below the chip's right corner, out of the USB tracks' way.
 
 **Not settled:** the small parts. The first run of the
 tool showed that the strip behind the back connectors does not hold the RP2354B's parts the

@@ -1336,6 +1336,51 @@ def ses(args):
     print(f"ses ok: {len(tracks) - nvia} track segments, {nvia} vias -> {args.out}")
 
 
+def prune(args):
+    """Take out of a routed board the hand vias that the rule check reports as dangling:
+    a via drawn in the placement for the router to use (one end of a pair that leaves a
+    chip) which the router then passed on one layer.  It is a stub of copper and a hole
+    for nothing.  The zones are filled again, since a via gone is a hole in each plane gone."""
+    with open(args.drc, encoding="utf-8") as f:
+        report = json.load(f)
+    at = set()
+    for v in report["violations"]:
+        if v["type"] == "via_dangling":
+            for it in v["items"]:
+                at.add((round(it["pos"]["x"] * 1000), round(it["pos"]["y"] * 1000)))
+    # a via of a net that is not fully routed is not a leftover: it is where the missing
+    # connection would arrive
+    open_nets = set()
+    for u in report["unconnected_items"]:
+        for it in u["items"]:
+            m = re.search(r"\[([^\]]+)\]", it["description"])
+            if m:
+                open_nets.add(m.group(1))
+    board = pcbnew.LoadBoard(args.board)
+    gone = [t for t in board.GetTracks() if t.GetClass() == "PCB_VIA" and t.GetNetname() not in open_nets
+            and (round(to_mm(t.GetPosition().x) * 1000), round(to_mm(t.GetPosition().y) * 1000)) in at]
+    # the hand track that led to such a via ends in the air if the router joined it before
+    # its last corner: that last piece goes too (one track end at the via's place, no more)
+    stubs = []
+    for v in gone:
+        p = v.GetPosition()
+        ends = [t for t in board.GetTracks() if t.GetClass() != "PCB_VIA"
+                and (abs(t.GetStart().x - p.x) + abs(t.GetStart().y - p.y) < 2000 or abs(t.GetEnd().x - p.x) + abs(t.GetEnd().y - p.y) < 2000)]
+        if len(ends) == 1:
+            stubs.append(ends[0])
+    for t in gone + stubs:
+        board.Remove(t)
+    pro = os.path.splitext(args.board)[0] + ".kicad_pro"
+    rules = open(pro, encoding="utf-8").read() if os.path.exists(pro) else None
+    pcbnew.SaveBoard(args.board, board)
+    if len(board.Zones()):
+        fill_zones_in_file(args.board)
+    if rules is not None:
+        with open(pro, "w", encoding="utf-8") as f:
+            f.write(rules)
+    print(f"prune: {len(gone)} dangling vias and {len(stubs)} track ends that led to them removed from {args.board}")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -1353,6 +1398,7 @@ def main():
     d.set_defaults(func=dsn)
     s = sub.add_parser("ses"); s.add_argument("board"); s.add_argument("ses"); s.add_argument("out"); s.set_defaults(func=ses)
     s.add_argument("--min-track", type=float, default=0.0, help="widen routed tracks narrower than this (mm) to it")
+    pr = sub.add_parser("prune"); pr.add_argument("board"); pr.add_argument("drc"); pr.set_defaults(func=prune)
     args = ap.parse_args()
     args.func(args)
 
