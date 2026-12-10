@@ -414,14 +414,15 @@ def check_islands(board, islands, base_nets, margin=0.75):
 
 
 def fanout(board, netnames, via_dia=0.8, via_drill=0.4, track_w=0.25, clearance=0.2, dists=(1.1, 1.3, 1.5, 1.8, 2.1, 2.4, 2.8),
-           inward=()):
+           inward=(), hand=((), ())):
     """Give every SMD pad on the listed nets a locked via (to the inner planes) and a short
     locked track.  THT pads reach the planes through their barrels.  Returns (placed, failed).
     The via and its stub are checked against every other pad and via for copper and hole
     clearance; candidates are tried outward from the footprint centre first, or toward it
     for the footprints named in inward (a QFN, whose supply pins have signal pins either
     side and bare board between the pad row and the centre pad; a socket with free board
-    under its body)."""
+    under its body).  hand is the copper drawn by hand (add_copper): the fanout keeps clear
+    of it, and a pad that a hand track or via of its own net touches is left to it."""
     r_via = via_dia / 2
     pads = [(p, fp) for fp in board.GetFootprints() for p in fp.Pads()]
     pad_boxes = []
@@ -431,8 +432,10 @@ def fanout(board, netnames, via_dia=0.8, via_drill=0.4, track_w=0.25, clearance=
                           to_mm(p.GetDrillSize().x) / 2 if p.GetAttribute() in (pcbnew.PAD_ATTRIB_PTH, pcbnew.PAD_ATTRIB_NPTH) else 0.0))
     outline = board.GetBoardEdgesBoundingBox()
     brd = Rect(to_mm(outline.GetLeft()), to_mm(outline.GetTop()), to_mm(outline.GetRight()), to_mm(outline.GetBottom())).grow(-1.0)
-    vias = []           # (x, y)
-    stubs = []          # (x0, y0, x1, y1)
+    vias = [(x, y, r) for x, y, r, _ in hand[0]]            # (x, y, radius)
+    stubs = [(x0, y0, x1, y1, w) for x0, y0, x1, y1, w, _ in hand[1]]     # (x0, y0, x1, y1, width)
+    hand_points = [(x, y, net) for x, y, _, net in hand[0]] + \
+                  [(x, y, net) for x0, y0, x1, y1, _, net in hand[1] for x, y in ((x0, y0), (x1, y1))]
     placed, failed = 0, []
     # rule areas that forbid tracks or vias (the microSD socket's footprint keepouts)
     keepouts = []
@@ -453,11 +456,11 @@ def fanout(board, netnames, via_dia=0.8, via_drill=0.4, track_w=0.25, clearance=
         want solder dams), and at least a 0.25 mm dam from its own pad."""
         if not Rect(x - r_via, y - r_via, x + r_via, y + r_via).inside(brd):
             return False
-        for vx, vy in vias:
-            if math.hypot(vx - x, vy - y) < via_dia + clearance:
+        for vx, vy, vr in vias:
+            if math.hypot(vx - x, vy - y) < r_via + vr + clearance:
                 return False
         for s in stubs:
-            if seg_dist(x, y, *s) < r_via + track_w / 2 + clearance:
+            if seg_dist(x, y, *s[:4]) < r_via + s[4] / 2 + clearance:
                 return False
         for k in keepouts:
             if k.grow(r_via + clearance).overlaps(Rect(x, y, x, y)):
@@ -484,11 +487,11 @@ def fanout(board, netnames, via_dia=0.8, via_drill=0.4, track_w=0.25, clearance=
             for q, box, _ in pad_boxes:
                 if q is not pad and box.grow(need).overlaps(Rect(sx, sy, sx, sy)):
                     return False
-            for vx, vy in vias:
-                if math.hypot(vx - sx, vy - sy) < r_via + need:
+            for vx, vy, vr in vias:
+                if math.hypot(vx - sx, vy - sy) < vr + need:
                     return False
             for s in stubs:
-                if seg_dist(sx, sy, *s) < track_w + clearance:
+                if seg_dist(sx, sy, *s[:4]) < s[4] / 2 + need:
                     return False
             for k in keepouts:
                 if k.grow(need).overlaps(Rect(sx, sy, sx, sy)):
@@ -500,6 +503,10 @@ def fanout(board, netnames, via_dia=0.8, via_drill=0.4, track_w=0.25, clearance=
         if net not in netnames or p.GetAttribute() != pcbnew.PAD_ATTRIB_SMD:
             continue
         px, py = to_mm(p.GetPosition().x), to_mm(p.GetPosition().y)
+        bb = p.GetBoundingBox()
+        box = Rect(to_mm(bb.GetLeft()), to_mm(bb.GetTop()), to_mm(bb.GetRight()), to_mm(bb.GetBottom()))
+        if any(n == net and box.x0 <= x <= box.x1 and box.y0 <= y <= box.y1 for x, y, n in hand_points):
+            continue
         cx, cy = to_mm(fp.GetPosition().x), to_mm(fp.GetPosition().y)
         ang = math.atan2(py - cy, px - cx) if (px, py) != (cx, cy) else 0.0
         # an elongated pad (SOIC, SOT, connector) fans out along its own long axis, away
@@ -543,10 +550,74 @@ def fanout(board, netnames, via_dia=0.8, via_drill=0.4, track_w=0.25, clearance=
         tr.SetNet(p.GetNet())
         tr.SetLocked(True)
         board.Add(tr)
-        vias.append((x, y))
-        stubs.append((px, py, x, y))
+        vias.append((x, y, r_via))
+        stubs.append((px, py, x, y, track_w))
         placed += 1
     return placed, failed
+
+
+def add_copper(board, cu, netinfo):
+    """Tracks and vias drawn by hand (placement.json's "copper"), locked, for what neither
+    the fanout nor the router does: vias in a QFN's center pad, a pin joined to the pad
+    beside it, the two rows of a USB-C socket joined pin to pin.  A point is [x, y] in mm,
+    or a pad "U16-62" (its center; "J1-S1@2" for the third pad of that number), or
+    ["U16-62", dx, dy] for a point that far from the pad's center, so the copper follows
+    its part when the part moves.  A track or via takes its net from "net", or from the
+    first pad among its points.  Returns (vias, segments) for the fanout:
+    [(x, y, radius, net)], [(x0, y0, x1, y1, width, net)]."""
+    pad_at = {}
+    for fp in board.GetFootprints():
+        seen = {}
+        for p in fp.Pads():
+            k = seen.get(p.GetNumber(), 0)
+            seen[p.GetNumber()] = k + 1
+            pad_at[f"{fp.GetReference()}-{p.GetNumber()}" + (f"@{k}" if k else "")] = p
+
+    def point(v):
+        """-> (x, y, pad's net name or None)"""
+        if isinstance(v, str) or isinstance(v[0], str):
+            name, dx, dy = (v, 0.0, 0.0) if isinstance(v, str) else (v[0], v[1], v[2])
+            if name not in pad_at:
+                raise SystemExit(f"copper: there is no pad {name}")
+            p = pad_at[name]
+            return to_mm(p.GetPosition().x) + dx, to_mm(p.GetPosition().y) + dy, p.GetNetname()
+        return float(v[0]), float(v[1]), None
+
+    def net_of(item, pts):
+        name = item.get("net") or next((n for _, _, n in pts if n), None)
+        if name not in netinfo:
+            raise SystemExit(f"copper: {item} names no net in the netlist")
+        return name
+    size = cu.get("via", {})
+    vias, segs = [], []
+    for v in cu.get("vias", []):
+        pt = point(v["at"])
+        name = net_of(v, [pt])
+        dia, drill = v.get("diameter", size.get("diameter", 0.8)), v.get("drill", size.get("drill", 0.4))
+        via = pcbnew.PCB_VIA(board)
+        via.SetViaType(pcbnew.VIATYPE_THROUGH)
+        via.SetPosition(pcbnew.VECTOR2I_MM(pt[0], pt[1]))
+        via.SetWidth(mm(dia))
+        via.SetDrill(mm(drill))
+        via.SetNet(netinfo[name])
+        via.SetLocked(True)
+        board.Add(via)
+        vias.append((pt[0], pt[1], dia / 2, name))
+    for t in cu.get("tracks", []):
+        pts = [point(v) for v in t["points"]]
+        name = net_of(t, pts)
+        w = t.get("width", cu.get("track_width", 0.2))
+        for (x0, y0, _), (x1, y1, _) in zip(pts, pts[1:]):
+            tr = pcbnew.PCB_TRACK(board)
+            tr.SetStart(pcbnew.VECTOR2I_MM(x0, y0))
+            tr.SetEnd(pcbnew.VECTOR2I_MM(x1, y1))
+            tr.SetWidth(mm(w))
+            tr.SetLayer(layer_id(t.get("layer", "F.Cu")))
+            tr.SetNet(netinfo[name])
+            tr.SetLocked(True)
+            board.Add(tr)
+            segs.append((x0, y0, x1, y1, w, name))
+    return vias, segs
 
 
 def add_text(board, text, x, y, size=2.0, layer="F.SilkS"):
@@ -639,10 +710,13 @@ def build(args):
             add_zone(board, isl["layer"], netinfo[isl["net"]], bw, bh, 0.5, rects=isl["rects"], priority=1)
         for t in pl.get("texts", []):
             add_text(board, t["text"], t["x"], t["y"], t.get("size", 2.0), t.get("layer", "F.SilkS"))
+        hand = add_copper(board, pl.get("copper", {}), netinfo)
+        if hand[0] or hand[1]:
+            print(f"copper by hand: {len(hand[0])} vias, {len(hand[1])} track segments")
         fo = pl.get("fanout")
         if fo:
             n, failed = fanout(board, set(fo["nets"]), fo.get("via_diameter", 0.8), fo.get("via_drill", 0.4),
-                               fo.get("track_width", 0.25), fo.get("clearance", 0.2), inward=set(fo.get("inward", [])))
+                               fo.get("track_width", 0.25), fo.get("clearance", 0.2), inward=set(fo.get("inward", [])), hand=hand)
             print(f"fanout: {n} vias for {', '.join(fo['nets'])}" + (f"; no room for {failed}" if failed else ""))
         island_faults = check_islands(board, islands, pl["board"].get("zones", {}))
     else:
@@ -965,13 +1039,19 @@ def planes_to_kicad_only(text, power_layers, plane_nets):
 
 
 def island_nets(text, board, plane_nets):
-    """Keep every locked fanout stub (SMD pad + track + via) on a plane net together under
-    its own DSN net name per footprint (GND__C12 ...).  Without this the stubs become netless obstacles
-    once the plane net is dropped, and freerouting reports each via sitting on its own
-    track as an 'unfixable clearance violation' (309 of them on this board).  THT pads on
-    the plane nets stay netless: their barrels reach the planes in KiCad.  Returns
-    (text, number of islands)."""
-    pads = {}
+    """Keep the locked copper on the plane nets (the fanout's pad + stub + via, and what
+    placement.json's "copper" draws by hand) under a DSN net of its own per connected piece
+    (GND__C12-2 ...).  Without this the pieces become netless obstacles once the plane net
+    is dropped, and freerouting reports each via sitting on its own track as an 'unfixable
+    clearance violation' (309 of them on this board).  A piece is the wires and vias that
+    share an end point, with every pad of the same plane net that one of those points lies
+    in; it is named for its first pad.  Pads of one footprint stay in separate pieces unless
+    copper joins them, or the router would wire them to each other.  Pads no copper touches
+    (the THT ones, whose barrels reach the planes in KiCad) stay netless.  Positions are
+    matched within 2 um: the export writes a pad at 10.1625 mm as 10162.5 and a footprint
+    placed a nanometer off lands on the other side of the rounding (three stubs lost their
+    net that way in the trial of 2026-12-09).  Returns (text, number of pieces)."""
+    pads = []                 # (x0, y0, x1, y1, net, name, layers) in um, board sense (y down)
     for fp in board.GetFootprints():
         seen = {}
         for p in fp.Pads():
@@ -980,44 +1060,78 @@ def island_nets(text, board, plane_nets):
             k = seen.get(n, 0)
             seen[n] = k + 1
             if p.GetNetname() in plane_nets:
-                pos = p.GetPosition()
-                pads[(round(pos.x / 1000), round(pos.y / 1000))] = f"{fp.GetReference()}-{n}" + (f"@{k}" if k else "")
-
-    def key(xu, yu):          # DSN um, y up  ->  board um, y down
-        return (round(float(xu)), -round(float(yu)))
+                bb = p.GetBoundingBox()
+                pads.append((bb.GetLeft() / 1000 - 2, bb.GetTop() / 1000 - 2, bb.GetRight() / 1000 + 2, bb.GetBottom() / 1000 + 2,
+                             p.GetNetname(), f"{fp.GetReference()}-{n}" + (f"@{k}" if k else ""),
+                             {ln for ln in ("F.Cu", "B.Cu") if p.IsOnLayer(layer_id(ln))}))
     num = r"(-?\d+(?:\.\d+)?)"          # the export writes half-um pad positions as 57302.5
-    wire_re = re.compile(r"^(\s*\(wire \(path \S+ \d+\s+)%s %s\s+%s %s\)\(net (\S+)\)(\(type fix\)\))\s*$" % (num, num, num, num), re.M)
+    wire_re = re.compile(r"^(\s*\(wire \(path (\S+) \d+\s+)%s %s\s+%s %s\)\(net (\S+)\)(\(type fix\)\))\s*$" % (num, num, num, num), re.M)
     via_re = re.compile(r"^(\s*\(via \S+\s+)%s %s \(net (\S+)\)(\(type fix\)\))\s*$" % (num, num), re.M)
-    islands = {}              # via position -> (name, pin)
     nets = set(plane_nets)
+    items = []                # (net, [(x, y), ...], layer or None)
+    order = {"wire": [], "via": []}     # for each match of a kind, in the text's order: its item or None
+    for m in wire_re.finditer(text):
+        order["wire"].append(len(items) if m.group(7) in nets else None)
+        if m.group(7) in nets:
+            items.append((m.group(7), [(float(m.group(3)), -float(m.group(4))), (float(m.group(5)), -float(m.group(6)))], m.group(2)))
+    for m in via_re.finditer(text):
+        order["via"].append(len(items) if m.group(4) in nets else None)
+        if m.group(4) in nets:
+            items.append((m.group(4), [(float(m.group(2)), -float(m.group(3)))], None))
+    parent = list(range(len(items) + len(pads)))
+
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    def union(i, j):
+        i, j = find(i), find(j)
+        if i != j:
+            parent[max(i, j)] = min(i, j)
+    for i, (net, pts, layer) in enumerate(items):
+        for j in range(i):
+            net2, pts2, layer2 = items[j]
+            if net2 == net and (layer is None or layer2 is None or layer == layer2) and \
+                    any(abs(x - x2) <= 2 and abs(y - y2) <= 2 for x, y in pts for x2, y2 in pts2):
+                union(i, j)
+        for k, (x0, y0, x1, y1, pnet, _, layers) in enumerate(pads):
+            if pnet == net and (layer is None or layer in layers) and any(x0 <= x <= x1 and y0 <= y <= y1 for x, y in pts):
+                union(i, len(items) + k)
+    names, pins_by_net = {}, {}
+    for k, pad in enumerate(pads):          # a piece is named for its first pad
+        root = find(len(items) + k)
+        name = names.setdefault(root, f"{pad[4]}__{pad[5].replace('@', '_')}")
+        pins_by_net.setdefault(name, []).append(pad[5])
+    item_name = [names.get(find(i)) for i in range(len(items))]
+    loose = item_name.count(None)       # copper that touches no pad stays a netless obstacle
+    count = {"wire": 0, "via": 0}
+
+    def name_of(kind):
+        i = order[kind][count[kind]]
+        count[kind] += 1
+        return None if i is None else item_name[i]
 
     def wire(m):
-        net = m.group(6)
-        if net not in nets:
+        name = name_of("wire")
+        if name is None:
             return m.group(0)
-        a, b = key(m.group(2), m.group(3)), key(m.group(4), m.group(5))
-        pin, via = (pads.get(a), b) if a in pads else (pads.get(b), a)
-        if pin is None:
-            return m.group(0)
-        # one island per pad: pad, stub and via are one finished net (GND__C12-2); pads of
-        # the same footprint stay separate, or the router would wire them to each other
-        name = islands.setdefault(via, (f"{net}__{pin.replace('@', '_')}", pin))[0]
-        return f"{m.group(1)}{m.group(2)} {m.group(3)}  {m.group(4)} {m.group(5)})(net {name}){m.group(7)}"
-    text = wire_re.sub(wire, text)
+        return f"{m.group(1)}{m.group(3)} {m.group(4)}  {m.group(5)} {m.group(6)})(net {name}){m.group(8)}"
 
     def via(m):
-        isl = islands.get(key(m.group(2), m.group(3)))
-        if m.group(4) not in nets or isl is None:
+        name = name_of("via")
+        if name is None:
             return m.group(0)
-        return f"{m.group(1)}{m.group(2)} {m.group(3)} (net {isl[0]}){m.group(5)}"
+        return f"{m.group(1)}{m.group(2)} {m.group(3)} (net {name}){m.group(5)}"
+    text = wire_re.sub(wire, text)
     text = via_re.sub(via, text)
-    pins_by_net = {}
-    for name, pin in islands.values():
-        if pin not in pins_by_net.setdefault(name, []):
-            pins_by_net[name].append(pin)
-    entries = "".join(f"    (net {name}\n      (pins {' '.join(pins)})\n    )\n" for name, pins in pins_by_net.items())
+    used = {n for n in item_name if n}
+    if loose:
+        print(f"dsn: {loose} locked wires or vias on the plane nets touch no pad and stay without a net")
+    entries = "".join(f"    (net {name}\n      (pins {' '.join(pins)})\n    )\n" for name, pins in pins_by_net.items() if name in used)
     text = text.replace("  (network\n", "  (network\n" + entries, 1)
-    return text, len(islands)
+    return text, len(used)
 
 
 def drop_layers(text, layers):

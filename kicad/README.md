@@ -585,6 +585,21 @@ distributor listing; clear the flag once it has.
   and J15, whose ground pads between the pairs have free board only under the socket. A
   stub is checked at its own width along its whole length since 2026-12-09 (it was checked
   as a via at its midpoint, which refused every stub leaving a fine-pitch pad straight).
+* **Copper by hand.** `"copper": {"via": {"diameter", "drill"}, "vias": [{"at": point}],
+  "tracks": [{"points": [point, ...], "width", "layer"}]}`: locked vias and tracks for what
+  neither the fanout nor the router does. A point is `[x, y]` in mm, a pad (`"U16-62"`, its
+  center; `"J1-S1@2"` is the third pad numbered S1), or `["U16-62", dx, dy]`, that far from
+  the pad's center, so the copper moves with its part. The net is that of the first pad
+  named, or `"net"`. The fanout keeps clear of this copper and leaves alone any pad that a
+  hand track or via of the pad's own net touches. Revision 2 uses it (2026-12-09) for five
+  vias in U16's center pad (0.6 mm with a 0.3 mm hole, inside the project's limits as they
+  already stood), U16's regulator ground pin 62 run to the center pad, the USB-C socket's
+  two pairs of ground pads run to the shell's plated holes beside them, and the socket's
+  two rows of data pins joined pin to pin: D+ (A6 and B6) by a loop below the pads and D-
+  (A7 and B7) by a loop above them, under the back of the socket's body, which needs no via
+  (the router had left both unconnected, having only 0.8 mm vias for pads 0.5 mm apart).
+  Not checked against GCT's drawing: that nothing bare under the USB4105's body reaches
+  the D- loop, which the solder mask covers.
 * **Followers wait for their anchor.** A part whose `PcbNear` anchor is itself placed
   automatically is placed after it (C35 follows U15, which follows U7); before 2026-12-08 the
   parts went in reference order and such a follower landed wherever the board was empty.
@@ -671,13 +686,46 @@ else changed left 22 pads without a via against 19, because the tool gives each 
 the nearest free spot to its anchor however much board there is. `compact_gap` of 0.8 and
 1.2 mm in place of 0.2 gave every capacitor pad its via at 1.2, but the capacitors then
 stand 0.9 to 1.3 mm from the pad row on all four sides, in front of the signal pins, and
-five to seven vias fell across the island's edge. So the block is placed by hand, and the
-board stays 125 mm deep.
+five to seven vias fell across the island's edge. So the block is placed by hand.
+
+**Depth for placing by hand is asked and not answered.** Working the hand placement
+through from U16's pin map showed the bottleneck: between the chip's bottom edge (y 24.55)
+and the CPLD sockets (their names at y 26.1, courtyards at 27.45) there is 1.6 mm of free
+board, and that strip is where the core regulator's inductor and capacitors, the USB
+device pair's resistors and a row of 3.3 V capacitors want to stand. Each 3.3 V capacitor
+needs a via at each end along its axis, a cell of about 4.3 x 1.25 mm with 0.8 mm vias.
+Put to Brad 2026-12-09 as a recommendation, a judgment from the pin map and not from a
+routed board: 5 mm more in that strip (the board 190 x 130 mm; the back edge and what is
+behind the CPLD sockets stay, the sockets and everything in front move 5 mm forward, so a
+new plate). The alternative is to squeeze the cells into the corners left and right of
+the chip.
+
+**Trial route of the board as it stood** (2026-12-09, a copy in a scratch directory, the
+block's small parts where the tool put them and 19 plane-net pads without a via;
+freerouting 2.5.0, 40 passes allowed, no optimizer). It stopped itself after 35 passes and
+2 hours with 60 connections unrouted, where rev C3 finished in 12 minutes with none. 37 of
+the 60 touch U16 (its bus, pixel, HDMI, USB, debug and crystal pins), 17 touch CPLD1's
+socket, and three are the USB-C socket's data pins. Passes took about 4 minutes each. It
+also showed two faults in the export, since fixed: three ground stubs (Q1-4, U21-2, U22-2)
+had lost their net, because a footprint placed a nanometer off put its pad on the other
+side of a rounding from what the export wrote (`island_nets` now matches within 2 um and
+works by connected piece, which hand copper also needs); and 13 of the 19 clearance
+faults the router reports before it starts are the USB-C socket's two plastic-peg holes
+against the socket's own pads, 0.175 mm away in the footprint, inside the 0.3 mm ring the
+export draws round every unplated hole. Those are left: the ring is right everywhere else,
+and no track fits through that gap anyway. With the hand copper the router reports 16
+before it starts: 11 of those, and the five vias in U16's center pad, which it counts
+against the pad they are in.
 
 Not done: the pads
-the fanout still finds no room for, which the build lists: the block's capacitors are
-packed too tightly for vias and want placing by hand, with U16's pins 5, 15, 60 and 62,
-its center pad, the protection arrays' ground pins and the USB-C socket's four ground pads.
+the fanout still finds no room for, which the build lists (13 after the hand copper of
+2026-12-09, 19 before): nine pads of the block's capacitors, which are packed too tightly
+for vias and want placing by hand, and the two protection arrays' ground pins 3 and 8.
+Those four are a puzzle of their own: each ground pin stands between the two pairs its
+array protects, the pairs' wires run past it 0.5 mm apart on both sides, and the eight
+series resistors at 1.6 mm pitch do not leave a gap under each ground pin for a via or a
+track to one (the four resistors between the two ground pins need 3.8 mm and have 3.4).
+It wants the resistor row and the eight wires drawn by hand together.
 
 **Not settled:** the small parts. The first run of the
 tool showed that the strip behind the back connectors does not hold the RP2354B's parts the
@@ -818,7 +866,9 @@ and then in `kicad/lib/`.
     **2-layer DSN**: planes dropped, inner layers removed, GND/VCC taken out of the routed
     network, footprint `(outline)` and `(keepout)` groups stripped. Each fanout stub (SMD
     pad + track + via) is kept as its own one-pin net (`GND__12` ...) so the router sees a
-    finished connection (one net per pad, `GND__C12-2`; a footprint's GND pads are kept
+    finished connection (one net per connected piece of locked copper, named for its first
+    pad, `GND__C12-2`: a fanout stub is a piece of one pad, hand copper that joins pads is
+    one piece with them all; a footprint's GND pads are otherwise kept
     apart, or the router wires them to each other through the part) instead of netless
     items on top of each other, which freerouting counted as 309 "unfixable clearance
     violations" and scored against every pass. The fanout itself keeps every via 0.25 mm

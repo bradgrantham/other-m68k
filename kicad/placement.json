@@ -24,6 +24,125 @@
   "buffers alone, between the composite jack and the crystal; its net +3V3_RP is an island in the 5 V layer (\"islands\")",
   "under that block, which U16's supply pins reach by vias under the chip (\"fanout\": \"inward\")."
  ],
+ "copper": {
+  "via": {
+   "diameter": 0.6,
+   "drill": 0.3
+  },
+  "vias": [
+   {
+    "at": [
+     "U16-81",
+     0,
+     0
+    ]
+   },
+   {
+    "at": [
+     "U16-81",
+     -1.1,
+     -1.1
+    ]
+   },
+   {
+    "at": [
+     "U16-81",
+     1.1,
+     -1.1
+    ]
+   },
+   {
+    "at": [
+     "U16-81",
+     -1.1,
+     1.1
+    ]
+   },
+   {
+    "at": [
+     "U16-81",
+     1.1,
+     1.1
+    ]
+   }
+  ],
+  "tracks": [
+   {
+    "points": [
+     "U16-62",
+     [
+      "U16-62",
+      0,
+      -2.25
+     ],
+     [
+      "U16-62",
+      1.4,
+      -3.65
+     ],
+     [
+      "U16-62",
+      1.9,
+      -3.65
+     ]
+    ]
+   },
+   {
+    "width": 0.3,
+    "points": [
+     "J1-A1",
+     [
+      "J1-S1",
+      0,
+      0.575
+     ]
+    ]
+   },
+   {
+    "width": 0.3,
+    "points": [
+     "J1-A12",
+     [
+      "J1-S1@2",
+      0,
+      0.575
+     ]
+    ]
+   },
+   {
+    "points": [
+     "J1-A6",
+     [
+      "J1-A6",
+      0,
+      1.2
+     ],
+     [
+      "J1-B6",
+      0,
+      1.2
+     ],
+     "J1-B6"
+    ]
+   },
+   {
+    "points": [
+     "J1-A7",
+     [
+      "J1-A7",
+      0,
+      -1.0
+     ],
+     [
+      "J1-B7",
+      0,
+      -1.0
+     ],
+     "J1-B7"
+    ]
+   }
+  ]
+ },
  "board": {
   "width": 190,
   "height": 125,
