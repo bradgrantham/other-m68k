@@ -717,6 +717,28 @@ and no track fits through that gap anyway. With the hand copper the router repor
 before it starts: 11 of those, and the five vias in U16's center pad, which it counts
 against the pad they are in.
 
+**Placed by hand the same day**, in the parts of the board the depth question does not
+touch. The composite output's network stands under the serial B header beside its
+transistor Q2: the emitter's 470 ohms (R45) and the 75 ohm output resistor (R46) left of
+Q2 toward the 220 uF, Q2's capacitor C39 to its right, and below Q2 two columns of five
+resistors with their summing-node pads facing each other 1.5 mm apart: the bias pair in
+the top row (R43 to 5 V, R44 to ground), luma down the left (R35 to R38), sync and chroma
+down the right (R39 to R42). The tool had spread them from x 18 to x 73. The JTAG
+header's four resistors stand in the 3 mm either side of it (R10 and R9 toward CPLD2, R11
+and R12 toward CPLD1). All are without silkscreen names, which did not fit. The island's
+left edge moved from x 54 to 56.2 to leave C39's 5 V via outside it, with U20's capacitor
+C73 placed above the buffer's supply pin, and CPLD2's capacitors C22 and C23 are placed
+at the socket's top edge, from where the tool had sent them to its bottom edge.
+
+**The HDMI wires want U17 moved, which is the depth question again.** The eight series
+resistors are 0603 at 1.6 mm pitch, which is as close as they go. A via for each
+protection array's ground fits 0.6 mm below the array (0.6 mm via) if the resistor row
+moves 1 mm forward, to y 14.9, with the pairs' wires passing either side of it and one
+wire of each inner pair running under it. From the row's lower pads the eight wires then
+go down and left to pins 11 to 19 as nested corners, the lowest at y 18.9, and the four
+from the right half of the row drop through where the buffer U17 stands (its top edge is
+at y 17.45). U17 cannot move forward without the 5 mm. Not built: it waits for the answer.
+
 Not done: the pads
 the fanout still finds no room for, which the build lists (13 after the hand copper of
 2026-12-09, 19 before): nine pads of the block's capacitors, which are packed too tightly
