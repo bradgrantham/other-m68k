@@ -129,6 +129,15 @@ def build():
     sp = spec()
     b = Board("other-m68k", title="Griffin Jr.: 68000 SBC with 68681 DUART, framebuffer, USB keyboard and mouse, SD, audio",
               rev="2 (draft, spec rev %d)" % sp["board"]["revision"])
+    # Track rules (Brad, 2026-12-09: "Track changes sounds fine to me"): 0.2 mm tracks and
+    # 0.15 mm clearance, where rev C3 had 0.25 and 0.2.  The RP2354B's pads are 0.2 mm wide
+    # with 0.2 mm between them, so a 0.25 mm track comes within 0.175 mm of the next pad and
+    # a 0.2 mm one has nothing to spare at 0.2 mm clearance.  JLCPCB's limit for a 1 oz
+    # multilayer board is 0.09 mm for both.  The supplies that are routed and reach no
+    # fine-pitch pad are 0.5 mm; +1V1, RP_LX, RP_AVDD and HDMI_5V stay in the default class
+    # because they end on 0.2 and 0.3 mm pads that a 0.5 mm track cannot leave.
+    b.rules = dict(track=0.2, clearance=0.15, wide=0.5,
+                   wide_nets=["+3V3", "VBUS", "USB_A_VBUS", "USB_B_VBUS", "JOY_5V"])
     for name, title in (("cpu", "68000 CPU"), ("memory", "SRAM, flash, bus transceivers"),
                         ("cpld1", "CPLD1 MMU, clock, JTAG"), ("cpld2", "CPLD2 I/O, link, SD, LEDs"),
                         ("video", "Composite video from resistors"), ("audio", "Audio out and in"),

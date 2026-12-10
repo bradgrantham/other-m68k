@@ -104,7 +104,8 @@
   "inward": [
    "U16",
    "J15"
-  ]
+  ],
+  "clearance": 0.15
  },
  "texts": [
   {"text": "rev 2", "x": 170, "y": 43.4, "size": 1.3},

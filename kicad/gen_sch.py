@@ -427,6 +427,7 @@ class Board:
         self.parts = {}
         self.nets = {}
         self.sheet_order = []        # named sheets in creation order
+        self.rules = {}              # track rules for the project file: see project_json
         self.sheet_titles = {}
 
     # -- description API
@@ -920,7 +921,7 @@ class Generator:
         self._write_lib_tables(outdir, written)
         pro = os.path.join(outdir, self.board.name + ".kicad_pro")
         with open(pro, "w", encoding="utf-8") as f:
-            json.dump(project_json(self.board.name), f, indent=2)
+            json.dump(project_json(self.board.name, **self.board.rules), f, indent=2)
             f.write("\n")
         written.append(pro)
         return written
@@ -933,11 +934,21 @@ def label_shape(etype):
             "unspecified": "passive", "free": "passive", "no_connect": "passive"}.get(etype, "passive")
 
 
-def project_json(name):
-    """A minimal .kicad_pro: netclass defaults so kicad-cli pcb drc has rules to apply."""
+def project_json(name, track=0.25, clearance=0.2, wide=0.5, wide_nets=()):
+    """A minimal .kicad_pro: netclass defaults so kicad-cli pcb drc has rules to apply, and
+    the router export its widths.  track and clearance are the default class's (Board.rules
+    sets them; rev C3 had 0.25 and 0.2); the nets named in wide_nets are a second class,
+    "Power", with tracks of wide mm."""
+    cls = {"bus_width": 12, "clearance": clearance, "diff_pair_gap": 0.25, "diff_pair_via_gap": 0.25,
+           "diff_pair_width": 0.2, "line_style": 0, "microvia_diameter": 0.3, "microvia_drill": 0.1,
+           "pcb_color": "rgba(0, 0, 0, 0.000)", "schematic_color": "rgba(0, 0, 0, 0.000)",
+           "via_diameter": 0.8, "via_drill": 0.4, "wire_width": 6}
+    classes = [dict(cls, name="Default", priority=2147483647, track_width=track)]
+    if wide_nets:
+        classes.append(dict(cls, name="Power", priority=0, track_width=wide))
     return {
         "board": {"design_settings": {"defaults": {}, "rule_severities": {}, "rules": {
-            "min_clearance": 0.2, "min_track_width": 0.2, "min_via_diameter": 0.6,
+            "min_clearance": min(clearance, 0.2), "min_track_width": 0.2, "min_via_diameter": 0.6,
             "min_via_annular_width": 0.15, "min_through_hole_diameter": 0.3, "min_hole_clearance": 0.25,
             "min_copper_edge_clearance": 0.5, "solder_mask_clearance": 0.0, "solder_mask_min_width": 0.0,
             "min_hole_to_hole": 0.25, "min_microvia_diameter": 0.2, "min_microvia_drill": 0.1,
@@ -947,13 +958,9 @@ def project_json(name):
             "meta": {"version": 2}}, "layer_presets": [], "viewports": []},
         "boards": [], "cvpcb": {"equivalence_files": []}, "libraries": {"pinned_footprint_libs": [], "pinned_symbol_libs": []},
         "meta": {"filename": f"{name}.kicad_pro", "version": 3},
-        "net_settings": {"classes": [{
-            "bus_width": 12, "clearance": 0.2, "diff_pair_gap": 0.25, "diff_pair_via_gap": 0.25,
-            "diff_pair_width": 0.2, "line_style": 0, "microvia_diameter": 0.3, "microvia_drill": 0.1,
-            "name": "Default", "pcb_color": "rgba(0, 0, 0, 0.000)", "priority": 2147483647,
-            "schematic_color": "rgba(0, 0, 0, 0.000)", "track_width": 0.25, "via_diameter": 0.8,
-            "via_drill": 0.4, "wire_width": 6}],
-            "meta": {"version": 4}, "net_colors": None, "netclass_assignments": None, "netclass_patterns": []},
+        "net_settings": {"classes": classes,
+            "meta": {"version": 4}, "net_colors": None, "netclass_assignments": None,
+            "netclass_patterns": [{"netclass": "Power", "pattern": n} for n in wide_nets]},
         "pcbnew": {"last_paths": {"gencad": "", "idf": "", "netlist": "", "plot": "", "pos_files": "",
                                   "specctra_dsn": "", "step": "", "svg": "", "vrml": ""}, "page_layout_descr_file": ""},
         "schematic": {"legacy_lib_dir": "", "legacy_lib_list": []},

@@ -644,7 +644,37 @@ island is the strip under the four buffers, the chip to just below its lower pad
 at U17's supply pin, one in the slot between the CPLD sockets for the chip's lower left
 corner, and the regulator; it keeps off the strip along the CPLD sockets' top edges, where
 their 5 V capacitors stand. With it the build passes the design rule check with no
-violation. Not done: the track rules (explained to Brad again, not decided), and the pads
+violation.
+
+**Track rules (Brad, 2026-12-09: "Track changes sounds fine to me"):** tracks 0.2 mm,
+clearance 0.15 mm, and 0.5 mm tracks for the supplies that are routed and end on no
+fine-pitch pad (`+3V3` to the SD card, `VBUS`, the two USB sockets' 5 V, the joystick's
+5 V). They are `b.rules` in `board.py`, which `gen_sch.py` writes into the project file as
+the default class and a class "Power"; the design rule check and the router export both
+read them from there (the export has `(class Power ... (width 500))`). `+1V1`, `RP_LX`,
+`RP_AVDD` and `HDMI_5V` stay in the default class: they end on 0.2 and 0.3 mm pads that a
+0.5 mm track cannot leave, and nothing here narrows a track at a pad. The fanout stubs are
+0.2 mm with 0.15 mm clearance (`"fanout"` in `placement.json`).
+**A correction with it:** rev C3 was not checked and routed at 0.25 mm and 0.2 mm, as this
+file and Brad were told on 2026-12-08, but at 0.2 mm and 0.2 mm. The project file said 0.25,
+and saving the board, which the tool makes from nothing, wrote KiCad's defaults over it
+before the check and the export read it (rev C3's routed board has 5907 track segments, all
+0.2 mm wide). `gen_pcb.py build` now puts the project file back after each save. So the
+change for revision 2 is the clearance, 0.2 to 0.15 mm, and the wider supply class; the
+track width is what rev C3 already had. At 0.2 mm clearance a 0.2 mm track leaves a 0.2 mm
+pad between its neighbors with nothing to spare, which is why the clearance had to give.
+
+**More depth does not place the capacitors** (Brad, 2026-12-09: "If the board was deeper
+would that give more room to automatically place the capacitors?"; tried the same day on
+copies of the placement). 5 mm more between the back strip and the CPLD sockets with nothing
+else changed left 22 pads without a via against 19, because the tool gives each follower
+the nearest free spot to its anchor however much board there is. `compact_gap` of 0.8 and
+1.2 mm in place of 0.2 gave every capacitor pad its via at 1.2, but the capacitors then
+stand 0.9 to 1.3 mm from the pad row on all four sides, in front of the signal pins, and
+five to seven vias fell across the island's edge. So the block is placed by hand, and the
+board stays 125 mm deep.
+
+Not done: the pads
 the fanout still finds no room for, which the build lists: the block's capacitors are
 packed too tightly for vias and want placing by hand, with U16's pins 5, 15, 60 and 62,
 its center pad, the protection arrays' ground pins and the USB-C socket's four ground pads.
@@ -684,7 +714,8 @@ pin's source and inversion separately (`hstx_ctrl_hw->bit[n]` in pico-examples,
 
 What that pass showed, not acted on yet:
 
-* **The track rules must be finer than rev C3's.** U16's pads are 0.2 mm wide on a 0.4 mm
+* **The track rules must be finer than rev C3's** (decided 2026-12-09, below, where the
+  figures given here for rev C3 are corrected). U16's pads are 0.2 mm wide on a 0.4 mm
   pitch, so a 0.25 mm track with 0.2 mm clearance cannot leave a pad beside its neighbors.
   JLCPCB's limit for 1 oz multilayer boards is 0.09 mm track and gap (its capabilities page,
   read 2026-12-08), so 0.2 mm tracks with 0.15 mm clearance are well inside it. Neither

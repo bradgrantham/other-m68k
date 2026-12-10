@@ -642,7 +642,7 @@ def build(args):
         fo = pl.get("fanout")
         if fo:
             n, failed = fanout(board, set(fo["nets"]), fo.get("via_diameter", 0.8), fo.get("via_drill", 0.4),
-                               fo.get("track_width", 0.25), inward=set(fo.get("inward", [])))
+                               fo.get("track_width", 0.25), fo.get("clearance", 0.2), inward=set(fo.get("inward", [])))
             print(f"fanout: {n} vias for {', '.join(fo['nets'])}" + (f"; no room for {failed}" if failed else ""))
         island_faults = check_islands(board, islands, pl["board"].get("zones", {}))
     else:
@@ -650,10 +650,25 @@ def build(args):
         add_outline(board, bw, bh, 0)
         island_faults = []
 
+    # The project file beside the board (written with the schematic: gen_sch.project_json)
+    # holds the track rules and net classes.  Saving a board made from nothing writes
+    # KiCad's defaults over it (0.2 mm tracks and clearance, one class), which is what rev
+    # C3 was in fact checked and routed with; so it is put back after each save, and the
+    # zones are then filled and the board checked and exported under the rules meant.
+    pro = os.path.splitext(args.out)[0] + ".kicad_pro"
+    rules = open(pro, encoding="utf-8").read() if os.path.exists(pro) else None
+
+    def restore_rules():
+        if rules is not None:
+            with open(pro, "w", encoding="utf-8") as f:
+                f.write(rules)
+
     pcbnew.SaveBoard(args.out, board)
+    restore_rules()
     nzones = len(board.Zones())
     if nzones:
         fill_zones_in_file(args.out)
+        restore_rules()
     print(f"wrote {args.out}: {len(fps)} footprints, {len(nets)} nets, outline {bw} x {bh} mm, "
           f"{board.GetCopperLayerCount()} copper layers, {nzones} zones")
     if island_faults:
